@@ -1,0 +1,112 @@
+//! SQLite implementation of the [`CatalogRepository`] port.
+//!
+//! The catalog is the authoritative relational view of libraries, originals and
+//! jobs. It stores no original bytes and no thumbnails. Queries are built at
+//! runtime (no compile-time `DATABASE_URL`); the schema lives in
+//! `migrations/sqlite` and is applied on open.
+//!
+//! [`CatalogRepository`]: imgstow_application::ports::CatalogRepository
+
+mod convert;
+mod fsguard;
+mod repo;
+
+use imgstow_application::{AppError, AppResult};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/sqlite");
+
+/// File name of the catalog database inside the data directory.
+pub const CATALOG_FILE: &str = "catalog.sqlite3";
+
+/// SQLite-backed catalog.
+#[derive(Clone)]
+pub struct SqliteCatalog {
+    pool: SqlitePool,
+    path: PathBuf,
+}
+
+impl SqliteCatalog {
+    /// Opens (or creates) the catalog in `data_dir` and applies pending
+    /// migrations. Refuses data directories on network file systems.
+    pub async fn open(data_dir: &Path) -> AppResult<Self> {
+        std::fs::create_dir_all(data_dir)
+            .map_err(|e| AppError::Internal(format!("cannot create data directory {}: {e}", data_dir.display())))?;
+        let data_dir = data_dir
+            .canonicalize()
+            .map_err(|e| AppError::Internal(format!("cannot resolve data directory {}: {e}", data_dir.display())))?;
+        if let Some(fs_type) = fsguard::remote_fs_type(&data_dir) {
+            return Err(AppError::Unsupported(format!(
+                "the data directory {} is on a network file system ({fs_type}); the catalog must be on a local disk",
+                data_dir.display()
+            )));
+        }
+        let path = data_dir.join(CATALOG_FILE);
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(10))
+            .pragma("trusted_schema", "OFF");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot open catalog {}: {e}", path.display())))?;
+        MIGRATOR
+            .run(&pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("catalog migration failed: {e}")))?;
+        tracing::info!(path = %path.display(), "catalog opened");
+        Ok(Self { pool, path })
+    }
+
+    /// Location of the database file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes a consistent snapshot of the catalog to `target`, which must not
+    /// exist yet. Safe while the catalog is in use.
+    pub async fn backup_to(&self, target: &Path) -> AppResult<()> {
+        if target.exists() {
+            return Err(AppError::Conflict(format!(
+                "backup target {} already exists",
+                target.display()
+            )));
+        }
+        let target = target
+            .to_str()
+            .ok_or_else(|| AppError::InvalidInput("backup path is not valid UTF-8".into()))?;
+        sqlx::query("VACUUM INTO ?1")
+            .bind(target)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("catalog backup failed: {e}")))?;
+        Ok(())
+    }
+
+    /// Runs SQLite's integrity check and returns its findings (empty if ok).
+    pub async fn integrity_check(&self) -> AppResult<Vec<String>> {
+        let rows: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(convert::db_err)?;
+        Ok(rows.into_iter().filter(|r| r != "ok").collect())
+    }
+
+    /// Closes all connections and checkpoints the write-ahead log.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+}
+
+impl std::fmt::Debug for SqliteCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SqliteCatalog").field("path", &self.path).finish()
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "imgstow-catalog"
+description = "Relational catalog adapter (SQLite) for imgstow."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+imgstow-domain.workspace = true
+imgstow-application.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
