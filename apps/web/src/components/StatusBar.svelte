@@ -2,8 +2,9 @@
   import { isActive } from '../lib/api';
   import type { Job } from '../lib/api-types';
   import { app } from '../lib/state.svelte';
+  import Icon from './Icon.svelte';
 
-  let { onIssues }: { onIssues: (job: string) => void } = $props();
+  let { onIssues, onHistory }: { onIssues: (job: Job) => void; onHistory: () => void } = $props();
 
   const job = $derived<Job | undefined>(app.activeJobs[0] ?? app.jobs[0]);
 
@@ -42,7 +43,7 @@
       {/if}
       <span class:problem={job.status === 'failed' || job.status === 'completed_with_errors'}>{describe(job)}</span>
       {#if job.error_count + job.warning_count > 0}
-        <button class="button quiet small" type="button" onclick={() => onIssues(job.id)}>
+        <button class="button quiet small" type="button" onclick={() => onIssues(job)}>
           {app.t('status.showIssues', { count: job.error_count + job.warning_count })}
         </button>
       {/if}
@@ -52,6 +53,9 @@
         </button>
       {/if}
     </div>
+    <button class="icon-button small-icon" type="button" onclick={onHistory} aria-label={app.t('status.history')} title={app.t('status.history')}>
+      <Icon name="history" size={16} />
+    </button>
   {/if}
 </footer>
 
@@ -88,6 +92,10 @@
   progress {
     width: 120px;
     accent-color: var(--accent);
+  }
+  .small-icon {
+    width: 26px;
+    height: 26px;
   }
   .small {
     min-height: 24px;

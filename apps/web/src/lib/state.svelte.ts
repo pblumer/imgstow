@@ -24,6 +24,9 @@ export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready
 
 const PAGE = 300;
 const POLL_MS = 1000;
+/** Jobs kept in memory: enough for the status bar, more once the history is open. */
+const RECENT_JOBS = 20;
+export const HISTORY_JOBS = 100;
 /** While a scan runs, the grid and the folder tree are refreshed at most this often. */
 const REFRESH_MS = 1500;
 
@@ -69,6 +72,7 @@ export class AppState {
   error = $state<string | null>(null);
 
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private jobLimit = RECENT_JOBS;
   /** Job events of the open library; polling is the fallback without it. */
   private events: EventSource | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -187,7 +191,7 @@ export class AppState {
     this.view = { kind: 'all' };
     this.trees = {};
     this.resetTimeline();
-    const [folders, jobs] = await Promise.all([this.api.folders(id), this.api.jobs(id)]);
+    const [folders, jobs] = await Promise.all([this.api.folders(id), this.api.jobs(id, this.jobLimit)]);
     this.folders = folders;
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
@@ -243,8 +247,21 @@ export class AppState {
     }
   }
 
-  issues(job: string): Promise<JobItemIssue[]> {
-    return this.api.jobIssues(job);
+  issues(job: string, limit: number): Promise<JobItemIssue[]> {
+    return this.api.jobIssues(job, limit);
+  }
+
+  /** Loads the longer job list for the history; events keep it current. */
+  async loadJobHistory(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    this.jobLimit = HISTORY_JOBS;
+    try {
+      const jobs = await this.api.jobs(library, HISTORY_JOBS);
+      if (library === this.libraryId) this.jobs = jobs;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
   }
 
   // ----- views and folders ---------------------------------------------------
@@ -460,7 +477,7 @@ export class AppState {
     const library = this.libraryId;
     if (!library) return;
     try {
-      const jobs = await this.api.jobs(library);
+      const jobs = await this.api.jobs(library, this.jobLimit);
       if (library !== this.libraryId) return;
       const finished = this.jobs.some((old) => isActive(old) && !jobs.find((j) => j.id === old.id && isActive(j)));
       this.jobs = jobs;

@@ -1,17 +1,25 @@
 <script lang="ts">
-  import type { JobItemIssue } from '../lib/api-types';
+  import type { Job, JobItemIssue } from '../lib/api-types';
+  import { formatTimestamp } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
 
-  let dialog: Dialog;
-  let issues = $state<JobItemIssue[] | null>(null);
+  /** Issues shown at most; the job's counters tell how many there are. */
+  const SHOWN = 500;
 
-  export async function open(job: string) {
+  let dialog: Dialog;
+  let job = $state<Job | null>(null);
+  let issues = $state<JobItemIssue[] | null>(null);
+  const total = $derived(job ? job.error_count + job.warning_count : 0);
+
+  export async function open(target: Job) {
+    job = target;
     issues = null;
     dialog.open();
     try {
-      issues = await app.issues(job);
+      const loaded = await app.issues(target.id, SHOWN);
+      if (job?.id === target.id) issues = loaded;
     } catch (err) {
       app.error = app.describeError(err);
       issues = [];
@@ -19,10 +27,18 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title={app.t('issues.title')}>
+<Dialog bind:this={dialog} title={app.t('issues.title', { folder: app.folderName(job?.storage_root_id) })}>
+  {#if job}
+    <p class="meta">{app.t('issues.started', { time: formatTimestamp(app.locale, job.created_at) })}</p>
+  {/if}
   {#if issues === null}
     <p>{app.t('common.loading')}</p>
+  {:else if issues.length === 0}
+    <p>{app.t('issues.none')}</p>
   {:else}
+    {#if total > issues.length}
+      <p class="meta">{app.t('issues.truncated', { shown: issues.length, total })}</p>
+    {/if}
     <ul>
       {#each issues as issue, i (i)}
         <li class={issue.severity}>
@@ -39,6 +55,11 @@
 </Dialog>
 
 <style>
+  .meta {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
   ul {
     list-style: none;
     margin: 0;
@@ -50,6 +71,10 @@
     display: flex;
     gap: var(--space-2);
     align-items: flex-start;
+  }
+  li > :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
   }
   li.error {
     color: var(--danger);

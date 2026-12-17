@@ -14,6 +14,7 @@
     warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
     offline: 'M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 4.5-2.7M19 13a10 10 0 0 0-3-2.1M12 20h.01',
     lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
+    history: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2',
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

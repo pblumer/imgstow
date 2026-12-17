@@ -52,8 +52,8 @@ Order chosen by risk and dependency:
 1. DONE (partly) — exclusive lock per data directory; new data directories `0700`
    (desktop app data dir always); Windows UNC paths refused; desktop shows start
    errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
-2. DONE (job events) — job events via SSE instead of polling (API-02). Open: job
-   history view (LIB-02.3).
+2. DONE — job events via SSE instead of polling (API-02); scan history view
+   (LIB-02.3, job part).
 3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
    LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
 4. Ratings, favourites, tags, albums, smart albums, multi-select and batch operations
@@ -110,7 +110,7 @@ Order chosen by risk and dependency:
 | LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
 | LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | | In Progress: sorted timeline with source shown; grouping M1 |
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
-| LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | | Planned |
+| LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | In Progress: job history (scan history dialog with duration, counts, problems per scan, live via events); albums, favourites, trash, import open |
 | LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | | In Progress: virtualized grid, size, keyboard; list, sort/filter, multi-select M1 |
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
