@@ -46,6 +46,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
             .catalog
             .finish_job(job, JobStatus::Failed, &progress, Some(&message))
             .await;
+        app.publish_job(job).await;
         return;
     }
     let _ = inner.catalog.set_root_availability(root.id, Availability::Online).await;
@@ -126,6 +127,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         }
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             let _ = inner.catalog.update_job_progress(job, &progress).await;
+            app.publish_job(job).await;
             last_report = Instant::now();
         }
     }
@@ -145,6 +147,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
                 Some("cancelled; already cataloged items are kept"),
             )
             .await;
+        app.publish_job(job).await;
         return;
     }
     match walk_result {
@@ -155,6 +158,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
                 .catalog
                 .finish_job(job, JobStatus::Failed, &progress, Some(&message))
                 .await;
+            app.publish_job(job).await;
             return;
         }
         Err(err) => {
@@ -163,6 +167,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
                 .catalog
                 .finish_job(job, JobStatus::Failed, &progress, Some(&message))
                 .await;
+            app.publish_job(job).await;
             return;
         }
     }
@@ -202,6 +207,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         .catalog
         .finish_job(job, status, &progress, message.as_deref())
         .await;
+    app.publish_job(job).await;
     let _ = inner
         .catalog
         .append_audit(

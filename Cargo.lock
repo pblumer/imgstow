@@ -1741,6 +1741,7 @@ dependencies = [
  "async-trait",
  "axum",
  "dunce",
+ "futures-util",
  "hex",
  "http-body-util",
  "imgstow-application",

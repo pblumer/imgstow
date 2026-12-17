@@ -1,7 +1,7 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
 import { SvelteSet } from 'svelte/reactivity';
-import { Api, ApiError, accessKeyFromHash, isActive, type AssetFilter } from './api';
+import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, upsertJob, type AssetFilter } from './api';
 import type {
   AssetDetail,
   AssetSummary,
@@ -24,6 +24,8 @@ export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready
 
 const PAGE = 300;
 const POLL_MS = 1000;
+/** While a scan runs, the grid and the folder tree are refreshed at most this often. */
+const REFRESH_MS = 1500;
 
 function readStoredSettings(): Settings {
   try {
@@ -67,11 +69,15 @@ export class AppState {
   error = $state<string | null>(null);
 
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Job events of the open library; polling is the fallback without it. */
+  private events: EventSource | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private detailRequest = 0;
 
   constructor() {
     this.api.onUnauthenticated = () => {
       this.stopPolling();
+      this.disconnectEvents();
       this.phase = 'signin';
     };
   }
@@ -145,6 +151,7 @@ export class AppState {
 
   async signOut(): Promise<void> {
     this.stopPolling();
+    this.disconnectEvents();
     try {
       await this.api.signOut();
     } finally {
@@ -184,8 +191,9 @@ export class AppState {
     this.folders = folders;
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
+    this.connectEvents(id);
     await Promise.all([this.reloadAssets(), this.loadTrees()]);
-    if (jobs.some(isActive)) this.schedulePoll();
+    if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
   /** Onboarding: creates the library and, if a path is given, adds and scans it. */
@@ -219,8 +227,8 @@ export class AppState {
   async scan(folder: string): Promise<void> {
     try {
       const job = await this.api.startScan(folder);
-      this.jobs = [job, ...this.jobs.filter((j) => j.id !== job.id)];
-      this.schedulePoll();
+      this.jobs = upsertJob(this.jobs, job);
+      if (!this.events) this.schedulePoll();
     } catch (err) {
       this.error = this.describeError(err);
     }
@@ -367,7 +375,71 @@ export class AppState {
     }
   }
 
-  // ----- job polling ---------------------------------------------------------
+  // ----- job events (server-sent events, polling as fallback) ---------------
+
+  private connectEvents(library: string): void {
+    this.disconnectEvents();
+    if (typeof EventSource === 'undefined') return;
+    const source = new EventSource(eventsUrl(library));
+    let interrupted = false;
+    source.addEventListener('job', (event) => {
+      const job = JSON.parse((event as MessageEvent<string>).data) as Job;
+      this.onJob(library, job);
+    });
+    // Events were missed (slow client or reconnect): read the state again.
+    source.addEventListener('resync', () => void this.poll());
+    source.addEventListener('open', () => {
+      if (interrupted) void this.poll();
+      interrupted = false;
+    });
+    source.addEventListener('error', () => {
+      interrupted = true;
+      if (source.readyState === EventSource.CLOSED && this.events === source) {
+        // Not retried by the browser (e.g. signed out or server gone): poll,
+        // which also detects an expired session.
+        this.events = null;
+        this.schedulePoll();
+      }
+    });
+    this.events = source;
+  }
+
+  private disconnectEvents(): void {
+    this.events?.close();
+    this.events = null;
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+  }
+
+  private onJob(library: string, job: Job): void {
+    if (library !== this.libraryId) return;
+    const wasActive = this.jobs.some((j) => j.id === job.id && isActive(j));
+    this.jobs = upsertJob(this.jobs, job);
+    if (!isActive(job)) this.cancelling.delete(job.id);
+    if (wasActive && !isActive(job)) {
+      // Finished: show the final state at once.
+      if (this.refreshTimer) clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+      void this.refreshLibrary(library, true);
+    } else if (!this.refreshTimer) {
+      this.refreshTimer = setTimeout(() => {
+        this.refreshTimer = null;
+        void this.refreshLibrary(library, false);
+      }, REFRESH_MS);
+    }
+  }
+
+  /** New items and folders appear while a scan runs (onboarding promise). */
+  private async refreshLibrary(library: string, finished: boolean): Promise<void> {
+    try {
+      await Promise.all([this.reloadAssets(), this.loadTrees()]);
+      if (finished && library === this.libraryId) this.folders = await this.api.folders(library);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
+    }
+  }
+
+  // ----- job polling (fallback) ---------------------------------------------
 
   get activeJobs(): Job[] {
     return this.jobs.filter(isActive);
@@ -401,7 +473,7 @@ export class AppState {
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
     }
-    if (this.jobs.some(isActive)) this.schedulePoll();
+    if (this.jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 }
 

@@ -7,13 +7,17 @@ use crate::security::{LoginError, session_token};
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
+use futures_util::Stream;
 use imgstow_application::FolderPolicy;
+use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
     AssetDetail, AssetPage, FolderFilter, FolderNode, Job, JobItemIssue, Library, StorageRoot, ToolStatus,
 };
 use imgstow_domain::{AssetId, JobId, LibraryId, StorageRootId};
 use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
 
 /// Major version of this API. Breaking changes get a new path prefix.
@@ -250,6 +254,46 @@ pub async fn list_jobs(
     ApiQuery(query): ApiQuery<LimitQuery>,
 ) -> ApiResult<Json<Vec<Job>>> {
     Ok(Json(state.app.list_jobs(library, query.limit.unwrap_or(50)).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/events", tag = "jobs",
+    params(("library_id" = LibraryId, Path)),
+    responses(
+        (status = 200, content_type = "text/event-stream", body = Job,
+         description = "Server-sent events. `job`: a job of this library was created, made progress or \
+finished (data: the job). `resync`: events were missed; reload jobs and assets. A comment line is \
+sent every 15 s to keep the connection open."),
+        (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn library_events(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    headers: HeaderMap,
+) -> ApiResult<(
+    [(header::HeaderName, HeaderValue); 1],
+    Sse<impl Stream<Item = Result<Event, Infallible>>>,
+)> {
+    let events = state.app.subscribe(library).await?;
+    // The session is checked again before every event: signing out (or the idle
+    // timeout) ends the stream instead of leaking further progress.
+    let token = session_token(&headers).ok_or_else(ApiError::unauthenticated)?;
+    let sessions = state.sessions.clone();
+    let stream = futures_util::stream::unfold((events, sessions, token), |(mut events, sessions, token)| async move {
+        let delivery = events.next().await?;
+        if !sessions.touch(&token) {
+            return None;
+        }
+        let event = match delivery {
+            Delivery::Event(AppEvent::Job { job }) => Event::default()
+                .event("job")
+                .data(serde_json::to_string(&job).unwrap_or_default()),
+            Delivery::Missed => Event::default().event("resync").data("{}"),
+        };
+        Some((Ok(event), (events, sessions, token)))
+    });
+    let sse = Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15)));
+    // Like every API response: never stored (axum's default for SSE is no-cache).
+    Ok(([(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], sse))
 }
 
 #[utoipa::path(get, path = "/api/v1/jobs/{job_id}", tag = "jobs",

@@ -10,6 +10,7 @@ publish.workspace = true
 imgstow-domain.workspace = true
 imgstow-application.workspace = true
 axum.workspace = true
+futures-util.workspace = true
 hex.workspace = true
 mime_guess.workspace = true
 rand.workspace = true

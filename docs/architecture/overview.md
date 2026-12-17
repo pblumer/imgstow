@@ -103,7 +103,8 @@ sequenceDiagram
         Scan->>Cat: mark unseen locations missing (never delete)
     end
     Scan->>Cat: finish job (counts, issues)
-    UI->>API: GET /api/v1/jobs/{id} (polling)
+    Scan-->>API: job event (created, progress, finished)
+    API-->>UI: SSE on /api/v1/libraries/{id}/events
 ```
 
 Thumbnails are rendered lazily on `GET /api/v1/assets/{id}/thumbnail`: the cache key is

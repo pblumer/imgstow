@@ -73,6 +73,7 @@ flowchart LR
 | T-21 | Logs | I | Paths, GPS or keys in logs | No keys or cookies logged; errors with internal details only in local logs; no telemetry | Code review | Partially mitigated: file paths appear in local logs (local only) |
 | T-22 | Desktop | E | WebView navigates to a foreign site that then uses IPC | Navigation limited to the API origin; capability grants `select_folder` only to `http://127.0.0.1:*`; no shell/fs/http plugins | `apps/desktop/capabilities/main.json` | Mitigated; residual: any page on another loopback port could call `select_folder` if it were loaded in the window (navigation prevents this) |
 | T-23 | Supply chain | T | Compromised or vulnerable dependency | Exact versions and lock files; `cargo-deny` (advisories, sources, licenses) and `npm audit` in CI; actions pinned by SHA | `.github/workflows/ci.yml` | Mitigated for known advisories |
+| T-24 | B1 | I, D | Event stream (`/events`, SSE) keeps delivering after sign-out, is read cross-site, or keeps a graceful shutdown waiting | Session required to open; session re-checked before every event (sign-out or idle timeout ends the stream); same CORS/CORP rules as other reads (no CORS layer, so cross-origin `EventSource` cannot read it); `Cache-Control: no-store`; streams end on shutdown; events carry only job state of the requested library | `job_progress_is_streamed_as_server_sent_events` | Mitigated; open streams per session are not limited (local, authenticated clients only) |
 
 ## Residual risks and planned work
 

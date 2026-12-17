@@ -63,6 +63,7 @@ impl ThumbnailRenderer for StubRenderer {
 struct Env {
     _data: tempfile::TempDir,
     media: tempfile::TempDir,
+    app: App,
     router: Router,
 }
 
@@ -89,6 +90,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
     Env {
         _data: data,
         media,
+        app: app.clone(),
         router: router(app, security),
     }
 }
@@ -781,4 +783,184 @@ async fn folder_tree_and_folder_timeline() {
         .to_owned();
     let reply = get(format!("/api/v1/libraries/{other}/assets?folder={folder}")).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
+}
+
+/// Reads server-sent events from a streaming body until `want` events named
+/// `name` arrived; returns their data lines.
+async fn read_events(body: &mut Body, name: &str, want: usize) -> Vec<Value> {
+    let mut buffer = String::new();
+    let mut found = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while found.len() < want {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let frame = tokio::time::timeout(remaining, body.frame())
+            .await
+            .expect("events arrive in time")
+            .expect("stream stays open")
+            .unwrap();
+        let Ok(data) = frame.into_data() else { continue };
+        buffer.push_str(&String::from_utf8_lossy(&data));
+        while let Some(end) = buffer.find("\n\n") {
+            let block: String = buffer.drain(..end + 2).collect();
+            let mut event = None;
+            let mut payload = None;
+            for line in block.lines() {
+                if let Some(v) = line.strip_prefix("event: ") {
+                    event = Some(v.to_owned());
+                }
+                if let Some(v) = line.strip_prefix("data: ") {
+                    payload = Some(v.to_owned());
+                }
+            }
+            if event.as_deref() == Some(name) {
+                found.push(serde_json::from_str(&payload.unwrap()).unwrap());
+            }
+        }
+    }
+    found
+}
+
+#[tokio::test]
+async fn job_progress_is_streamed_as_server_sent_events() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let library = send(
+        r,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "L" })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/libraries/{library}/folders"),
+        Req::spa()
+            .cookie(&cookie)
+            .json(json!({ "path": env.media.path().to_str().unwrap() })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let events_request = |library: &str| {
+        Request::builder()
+            .uri(format!("/api/v1/libraries/{library}/events"))
+            .header(header::HOST, HOST)
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    // Without a session: refused like every other API route.
+    let anonymous = Request::builder()
+        .uri(format!("/api/v1/libraries/{library}/events"))
+        .header(header::HOST, HOST)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        r.clone().oneshot(anonymous).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    // Unknown library: 404, not an empty stream.
+    let unknown = r
+        .clone()
+        .oneshot(events_request("01900000-0000-7000-8000-000000000000"))
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+    let response = r.clone().oneshot(events_request(&library)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let mut body = response.into_body();
+
+    let job = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/folders/{folder}/scans"),
+        Req::spa().cookie(&cookie),
+    )
+    .await
+    .json();
+    // Events until the job is finished: the first one is the running job.
+    let mut events = Vec::new();
+    while !events
+        .last()
+        .is_some_and(|e: &Value| e["status"] != "running" && e["status"] != "queued")
+    {
+        events.extend(read_events(&mut body, "job", 1).await);
+    }
+    assert!(
+        events
+            .iter()
+            .all(|e| e["id"] == job["id"] && e["library_id"] == library.as_str())
+    );
+    assert_eq!(events[0]["status"], "running");
+    let last = events.last().unwrap();
+    assert_eq!(
+        (last["status"].as_str(), last["added"].as_u64()),
+        (Some("succeeded"), Some(3)),
+        "{last}"
+    );
+
+    // Signing out ends a stream at its next event: no progress after logout.
+    let response = r.clone().oneshot(events_request(&library)).await.unwrap();
+    let mut second = response.into_body();
+    let reply = send(r, Method::DELETE, "/api/v1/session", Req::spa().cookie(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    let cookie2 = login(&env.router).await;
+    send(
+        r,
+        Method::POST,
+        &format!("/api/v1/folders/{folder}/scans"),
+        Req::spa().cookie(&cookie2),
+    )
+    .await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut data = Vec::new();
+        while let Some(frame) = second.frame().await {
+            if let Ok(chunk) = frame.unwrap().into_data() {
+                data.extend_from_slice(&chunk);
+            }
+        }
+        data
+    })
+    .await
+    .expect("the stream of a signed-out session ends");
+    assert!(
+        !String::from_utf8_lossy(&ended).contains("event: job"),
+        "no job event after sign-out"
+    );
+
+    // Shutdown ends the stream (of a valid session, without further events), so
+    // a graceful shutdown does not wait forever.
+    drop(body);
+    let request = Request::builder()
+        .uri(format!("/api/v1/libraries/{library}/events"))
+        .header(header::HOST, HOST)
+        .header(header::COOKIE, &cookie2)
+        .body(Body::empty())
+        .unwrap();
+    let mut third = r.clone().oneshot(request).await.unwrap().into_body();
+    env.app.close_events();
+    let end = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(frame) = third.frame().await {
+            frame.unwrap();
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "the stream ends after close_events");
 }

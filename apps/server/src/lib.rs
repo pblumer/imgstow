@@ -148,6 +148,7 @@ pub async fn start(
 
     let shutdown = CancellationToken::new();
     let stop = shutdown.clone();
+    let events = app.clone();
     let task = tokio::spawn(async move {
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
@@ -155,6 +156,8 @@ pub async fn start(
                     () = shutdown_signal => {}
                     () = stop.cancelled() => {}
                 }
+                // Open event streams never end by themselves.
+                events.close_events();
             })
             .await
     });

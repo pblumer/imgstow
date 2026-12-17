@@ -47,6 +47,8 @@ imgstow-server = { path = "apps/server" }
 anyhow = "1.0.105"
 async-trait = "0.1"
 axum = { version = "0.8.9", features = ["macros"] }
+# Stream helpers for server-sent events (already used by axum/hyper).
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 kamadak-exif = "0.6.2"
 mime_guess = "2.0.5"

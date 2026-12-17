@@ -52,7 +52,8 @@ Order chosen by risk and dependency:
 1. DONE (partly) — exclusive lock per data directory; new data directories `0700`
    (desktop app data dir always); Windows UNC paths refused; desktop shows start
    errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
-2. Job events via SSE instead of polling (API-02); job history view (LIB-02.3).
+2. DONE (job events) — job events via SSE instead of polling (API-02). Open: job
+   history view (LIB-02.3).
 3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
    LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
 4. Ratings, favourites, tags, albums, smart albums, multi-select and batch operations
@@ -179,7 +180,7 @@ Order chosen by risk and dependency:
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
 | API-01 | REST/JSON with OpenAPI as primary interface; binary data via HTTP | M0 | Verified (drift tests in Rust and web) |
-| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Planned (M0 polls) |
+| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Implemented for job progress (`GET /api/v1/libraries/{id}/events`, SSE; UI polls only as fallback); catalog-change events follow with ratings/albums |
 | API-03 | Narrow desktop IPC for native dialogs and bootstrap only | M0 | Implemented (`select_folder`) |
 | API-04 | Server/client API compatibility negotiation | M5 | Planned |
 
