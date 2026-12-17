@@ -1,0 +1,672 @@
+//! HTTP behaviour of the API: authentication, request guards, error format and
+//! the M0 slice (library -> folder -> scan -> timeline -> thumbnail) over HTTP.
+//! Uses the real catalog and file system provider; metadata and thumbnails are
+//! simple stand-ins (their adapters have their own tests).
+
+use async_trait::async_trait;
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use imgstow_api::security::REQUEST_HEADER;
+use imgstow_api::{AccessKey, SecurityConfig, router};
+use imgstow_application::model::{ExtractedMetadata, ToolStatus};
+use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
+use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
+use imgstow_catalog::SqliteCatalog;
+use imgstow_domain::MediaFormat;
+use imgstow_storage::FilesystemStorage;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tower::ServiceExt;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef-test-key";
+const HOST: &str = "127.0.0.1:8787";
+const ORIGIN: &str = "http://127.0.0.1:8787";
+
+struct NoMetadata;
+
+#[async_trait]
+impl MetadataReader for NoMetadata {
+    async fn read(&self, _file: &Path, _format: MediaFormat) -> AppResult<ExtractedMetadata> {
+        Ok(ExtractedMetadata::default())
+    }
+}
+
+struct StubRenderer;
+
+#[async_trait]
+impl ThumbnailRenderer for StubRenderer {
+    fn generator(&self) -> String {
+        "stub 1".into()
+    }
+    async fn render(&self, file: &Path, _format: MediaFormat, _edge: u32, output: &Path) -> AppResult<()> {
+        if file.to_string_lossy().contains("broken") {
+            return Err(AppError::Unsupported("cannot decode".into()));
+        }
+        tokio::fs::write(output, b"\xff\xd8thumb")
+            .await
+            .map_err(AppError::internal)
+    }
+    async fn tools(&self) -> Vec<ToolStatus> {
+        vec![ToolStatus {
+            name: "stub".into(),
+            available: true,
+            version: Some("1".into()),
+            detail: None,
+        }]
+    }
+}
+
+struct Env {
+    _data: tempfile::TempDir,
+    media: tempfile::TempDir,
+    router: Router,
+}
+
+async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    std::fs::write(media.path().join("a.jpg"), b"first").unwrap();
+    std::fs::write(media.path().join("b.png"), b"second").unwrap();
+    std::fs::write(media.path().join("broken.jpg"), b"third").unwrap();
+    let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let app = App::new(
+        Arc::new(catalog),
+        Arc::new(FilesystemStorage::new()),
+        Arc::new(NoMetadata),
+        Arc::new(StubRenderer),
+        AppConfig {
+            folder_policy: policy(media.path()),
+            cache_dir: data.path().join("cache"),
+            thumbnail_concurrency: 2,
+        },
+    );
+    let security = SecurityConfig::loopback(HOST.parse().unwrap(), AccessKey::from_secret(KEY).unwrap());
+    Env {
+        _data: data,
+        media,
+        router: router(app, security),
+    }
+}
+
+async fn env() -> Env {
+    env_with(|_| FolderPolicy::AnyLocalFolder).await
+}
+
+struct Reply {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|_| panic!("not JSON: {:?}", String::from_utf8_lossy(&self.body)))
+    }
+    fn error_code(&self) -> String {
+        self.json()["error"]["code"].as_str().unwrap().to_owned()
+    }
+    fn header(&self, name: &str) -> &str {
+        self.headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
+    }
+}
+
+#[derive(Default)]
+struct Req {
+    host: Option<&'static str>,
+    origin: Option<&'static str>,
+    csrf: bool,
+    cookie: Option<String>,
+    json: Option<Value>,
+    extra: Vec<(&'static str, String)>,
+}
+
+impl Req {
+    /// A request as the SPA sends it (custom header, same origin).
+    fn spa() -> Self {
+        Self {
+            origin: Some(ORIGIN),
+            csrf: true,
+            ..Default::default()
+        }
+    }
+    fn cookie(mut self, cookie: &str) -> Self {
+        self.cookie = Some(cookie.to_owned());
+        self
+    }
+    fn json(mut self, value: Value) -> Self {
+        self.json = Some(value);
+        self
+    }
+}
+
+async fn send(router: &Router, method: Method, uri: &str, req: Req) -> Reply {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, req.host.unwrap_or(HOST));
+    if let Some(origin) = req.origin {
+        builder = builder.header(header::ORIGIN, origin);
+    }
+    if req.csrf {
+        builder = builder.header(REQUEST_HEADER, "1");
+    }
+    if let Some(cookie) = req.cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    for (name, value) in req.extra {
+        builder = builder.header(name, value);
+    }
+    let body = match req.json {
+        Some(v) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = router.clone().oneshot(builder.body(body).unwrap()).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+    Reply { status, headers, body }
+}
+
+/// Signs in and returns the `Cookie` header value.
+async fn login(router: &Router) -> String {
+    let reply = send(
+        router,
+        Method::POST,
+        "/api/v1/session",
+        Req::spa().json(json!({ "access_key": KEY })),
+    )
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::NO_CONTENT,
+        "{:?}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let set_cookie = reply.header("set-cookie").to_owned();
+    set_cookie.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn health_is_public_and_protected_routes_need_a_session() {
+    let env = env().await;
+    let reply = send(&env.router, Method::GET, "/api/v1/health", Req::default()).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json()["api_version"], "1");
+    assert_eq!(reply.header("cache-control"), "no-store");
+    assert_eq!(reply.header("x-content-type-options"), "nosniff");
+    assert!(
+        reply
+            .header("content-security-policy")
+            .contains("frame-ancestors 'none'")
+    );
+
+    let reply = send(&env.router, Method::GET, "/api/v1/libraries", Req::default()).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(reply.error_code(), "unauthenticated");
+
+    let reply = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/libraries",
+        Req::default().cookie("imgstow_session=forged"),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn foreign_host_headers_are_refused() {
+    let env = env().await;
+    for host in ["evil.example:8787", "127.0.0.1:9999", "127.0.0.1"] {
+        let reply = send(
+            &env.router,
+            Method::GET,
+            "/api/v1/health",
+            Req {
+                host: Some(host),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST, "{host}");
+    }
+    let reply = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/health",
+        Req {
+            host: Some("LOCALHOST:8787"),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn login_sets_a_strict_http_only_cookie_and_logout_revokes_it() {
+    let env = env().await;
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/session",
+        Req::spa().json(json!({ "access_key": KEY })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    let set_cookie = reply.header("set-cookie");
+    assert!(set_cookie.starts_with("imgstow_session="), "{set_cookie}");
+    assert!(set_cookie.contains("HttpOnly"));
+    assert!(set_cookie.contains("SameSite=Strict"));
+    assert!(!set_cookie.contains(KEY), "the cookie must not contain the access key");
+    let cookie = set_cookie.split(';').next().unwrap().to_owned();
+
+    let reply = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/session",
+        Req::default().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.json()["authenticated"], true);
+    let reply = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/libraries",
+        Req::default().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    let reply = send(
+        &env.router,
+        Method::DELETE,
+        "/api/v1/session",
+        Req::spa().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    assert!(reply.header("set-cookie").contains("Max-Age=0"));
+    let reply = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/libraries",
+        Req::default().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn state_changing_requests_need_the_custom_header_and_an_allowed_origin() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+
+    // Without the custom header (what a cross-site form or simple request sends).
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req {
+            origin: Some(ORIGIN),
+            cookie: Some(cookie.clone()),
+            json: Some(json!({ "name": "x" })),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    // With a foreign origin.
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req {
+            origin: Some("http://evil.example"),
+            csrf: true,
+            cookie: Some(cookie.clone()),
+            json: Some(json!({ "name": "x" })),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    // Same for sign-in: a foreign page cannot obtain a session for the user.
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/session",
+        Req {
+            origin: Some("http://evil.example"),
+            csrf: true,
+            json: Some(json!({ "access_key": KEY })),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "Family" })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(reply.json()["name"], "Family");
+}
+
+#[tokio::test]
+async fn repeated_wrong_keys_are_rate_limited() {
+    let env = env().await;
+    for _ in 0..10 {
+        let reply = send(
+            &env.router,
+            Method::POST,
+            "/api/v1/session",
+            Req::spa().json(json!({ "access_key": "wrong" })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    }
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/session",
+        Req::spa().json(json!({ "access_key": KEY })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn errors_use_one_json_format() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let get = |uri: &'static str| send(&env.router, Method::GET, uri, Req::default().cookie(&cookie));
+
+    let reply = get("/api/v1/libraries/not-a-uuid/assets").await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.error_code(), "invalid_input");
+
+    let reply = get("/api/v1/libraries/0190b7e4-0000-7000-8000-000000000000/assets").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    assert_eq!(reply.error_code(), "not_found");
+
+    let reply = get("/api/v1/nope").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    assert_eq!(reply.error_code(), "not_found");
+    let reply = get("/api/v2/libraries").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    assert_eq!(reply.error_code(), "not_found");
+
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "title": "missing name" })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.error_code(), "invalid_input");
+
+    let big = "x".repeat(imgstow_api::MAX_BODY_BYTES + 1);
+    let reply = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": big })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn web_ui_paths_never_fall_through_to_the_api_or_the_file_system() {
+    let env = env().await;
+    // Client-side routes get the SPA (or the "not built" notice), never a file.
+    let reply = send(&env.router, Method::GET, "/library/123", Req::default()).await;
+    assert!(
+        reply.status == StatusCode::OK || reply.status == StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.status
+    );
+    assert!(reply.header("content-type").starts_with("text/html"));
+    assert!(reply.header("content-security-policy").contains("default-src 'self'"));
+    for path in ["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/missing.js"] {
+        let reply = send(&env.router, Method::GET, path, Req::default()).await;
+        assert!(!String::from_utf8_lossy(&reply.body).contains("root:"), "{path}");
+        assert_ne!(reply.status, StatusCode::OK, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn media_slice_over_http() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+
+    let library = send(
+        r,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "Home" })),
+    )
+    .await
+    .json();
+    let library_id = library["id"].as_str().unwrap().to_owned();
+
+    let media = env.media.path().to_str().unwrap().to_owned();
+    let reply = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        Req::spa().cookie(&cookie).json(json!({ "path": media })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let folder = reply.json();
+    assert_eq!(folder["access_mode"], "read_only");
+    let folder_id = folder["id"].as_str().unwrap().to_owned();
+
+    // Same folder again: conflict.
+    let reply = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        Req::spa().cookie(&cookie).json(json!({ "path": media })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+
+    let reply = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/folders/{folder_id}/scans"),
+        Req::spa().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::ACCEPTED);
+    let job_id = reply.json()["id"].as_str().unwrap().to_owned();
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let job = loop {
+        let job = send(
+            r,
+            Method::GET,
+            &format!("/api/v1/jobs/{job_id}"),
+            Req::default().cookie(&cookie),
+        )
+        .await
+        .json();
+        if job["status"] != "running" && job["status"] != "queued" {
+            break job;
+        }
+        assert!(Instant::now() < deadline, "scan did not finish: {job}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(job["status"], "succeeded", "{job}");
+    assert_eq!(job["added"], 3);
+
+    let page = send(
+        r,
+        Method::GET,
+        &format!("/api/v1/libraries/{library_id}/assets?limit=2"),
+        Req::default().cookie(&cookie),
+    )
+    .await
+    .json();
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    let cursor = page["next_cursor"].as_str().unwrap().to_owned();
+    let rest = send(
+        r,
+        Method::GET,
+        &format!(
+            "/api/v1/libraries/{library_id}/assets?limit=2&cursor={}",
+            encode(&cursor)
+        ),
+        Req::default().cookie(&cookie),
+    )
+    .await
+    .json();
+    assert_eq!(rest["items"].as_array().unwrap().len(), 1);
+    assert!(rest["next_cursor"].is_null());
+
+    let mut items: Vec<Value> = page["items"].as_array().unwrap().clone();
+    items.extend(rest["items"].as_array().unwrap().iter().cloned());
+    let id_of = |name: &str| {
+        items
+            .iter()
+            .find(|i| i["file_name"] == name)
+            .unwrap_or_else(|| panic!("{name} missing"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let detail = send(
+        r,
+        Method::GET,
+        &format!("/api/v1/assets/{}", id_of("a.jpg")),
+        Req::default().cookie(&cookie),
+    )
+    .await
+    .json();
+    assert_eq!(detail["locations"][0]["relative_path"], "a.jpg");
+    assert_eq!(detail["locations"][0]["presence"], "present");
+
+    let uri = format!("/api/v1/assets/{}/thumbnail", id_of("a.jpg"));
+    let reply = send(r, Method::GET, &uri, Req::default().cookie(&cookie)).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header("content-type"), "image/jpeg");
+    assert_eq!(reply.body, b"\xff\xd8thumb");
+    let etag = reply.header("etag").to_owned();
+    assert!(etag.starts_with('"') && etag.len() > 10, "{etag}");
+    let reply = send(
+        r,
+        Method::GET,
+        &uri,
+        Req {
+            cookie: Some(cookie.clone()),
+            extra: vec![("if-none-match", etag)],
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_MODIFIED);
+
+    let reply = send(
+        r,
+        Method::GET,
+        &format!("/api/v1/assets/{}/thumbnail", id_of("broken.jpg")),
+        Req::default().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.error_code(), "unsupported");
+
+    // The thumbnail needs a session too.
+    let reply = send(r, Method::GET, &uri, Req::default()).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+
+    // Originals untouched.
+    assert_eq!(std::fs::read(env.media.path().join("a.jpg")).unwrap(), b"first");
+
+    let jobs = send(
+        r,
+        Method::GET,
+        &format!("/api/v1/libraries/{library_id}/jobs"),
+        Req::default().cookie(&cookie),
+    )
+    .await
+    .json();
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+
+    let reply = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/jobs/{job_id}/cancel"),
+        Req::spa().cookie(&cookie),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn server_folder_policy_is_enforced_over_http() {
+    let env = env_with(|media| FolderPolicy::AllowList(vec![media.canonicalize().unwrap()])).await;
+    let cookie = login(&env.router).await;
+    let system = send(
+        &env.router,
+        Method::GET,
+        "/api/v1/system",
+        Req::default().cookie(&cookie),
+    )
+    .await
+    .json();
+    assert_eq!(system["folder_policy"], "allow_list");
+    assert_eq!(system["media_roots"].as_array().unwrap().len(), 1);
+
+    let library = send(
+        &env.router,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "Server" })),
+    )
+    .await
+    .json();
+    let outside = tempfile::tempdir().unwrap();
+    let reply = send(
+        &env.router,
+        Method::POST,
+        &format!("/api/v1/libraries/{}/folders", library["id"].as_str().unwrap()),
+        Req::spa()
+            .cookie(&cookie)
+            .json(json!({ "path": outside.path().to_str().unwrap() })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN);
+    assert_eq!(reply.error_code(), "forbidden");
+}
+
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}

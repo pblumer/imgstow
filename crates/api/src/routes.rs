@@ -1,0 +1,382 @@
+//! `/api/v1` handlers. They translate HTTP to application calls and contain no
+//! business rules of their own.
+
+use crate::ApiState;
+use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery, ApiResult, ErrorBody};
+use crate::security::{LoginError, session_token};
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use imgstow_application::FolderPolicy;
+use imgstow_application::model::{AssetDetail, AssetPage, Job, JobItemIssue, Library, StorageRoot, ToolStatus};
+use imgstow_domain::{AssetId, JobId, LibraryId, StorageRootId};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+/// Major version of this API. Breaking changes get a new path prefix.
+pub const API_VERSION: &str = "1";
+
+// ----- health and session ----------------------------------------------------
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Health {
+    /// Always `ok` when the process answers.
+    pub status: String,
+    /// imgstow version of the answering process.
+    pub version: String,
+    /// Major API version (`1` for `/api/v1`).
+    pub api_version: String,
+}
+
+/// Liveness and version information. Does not require a session.
+#[utoipa::path(get, path = "/api/v1/health", tag = "system",
+    responses((status = 200, body = Health)))]
+pub async fn health() -> Json<Health> {
+    Json(Health {
+        status: "ok".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: API_VERSION.into(),
+    })
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionState {
+    pub authenticated: bool,
+}
+
+/// Whether the request carries a valid session.
+#[utoipa::path(get, path = "/api/v1/session", tag = "session",
+    responses((status = 200, body = SessionState)))]
+pub async fn session_state(State(state): State<ApiState>, headers: HeaderMap) -> Json<SessionState> {
+    let authenticated = session_token(&headers).is_some_and(|t| state.sessions.touch(&t));
+    Json(SessionState { authenticated })
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LoginRequest {
+    /// The access key printed by the server or handed over by the desktop host.
+    pub access_key: String,
+}
+
+/// Exchanges the access key for a session cookie (`HttpOnly`, `SameSite=Strict`).
+#[utoipa::path(post, path = "/api/v1/session", tag = "session",
+    request_body = LoginRequest,
+    responses(
+        (status = 204, description = "Signed in; the session cookie is set"),
+        (status = 401, body = ErrorBody, description = "Wrong access key"),
+        (status = 429, body = ErrorBody, description = "Too many failed attempts"),
+    ))]
+pub async fn login(State(state): State<ApiState>, ApiJson(body): ApiJson<LoginRequest>) -> ApiResult<Response> {
+    match state.sessions.login(&body.access_key) {
+        Ok(token) => {
+            let mut response = StatusCode::NO_CONTENT.into_response();
+            response
+                .headers_mut()
+                .insert(header::SET_COOKIE, state.sessions.session_cookie(&token));
+            Ok(response)
+        }
+        Err(LoginError::InvalidKey) => Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "the access key is not valid",
+        )),
+        Err(LoginError::TooManyAttempts) => Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "too many failed sign-in attempts; wait a minute",
+        )),
+    }
+}
+
+/// Ends the current session.
+#[utoipa::path(delete, path = "/api/v1/session", tag = "session",
+    responses((status = 204, description = "Signed out")))]
+pub async fn logout(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    if let Some(token) = session_token(&headers) {
+        state.sessions.logout(&token);
+    }
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response
+        .headers_mut()
+        .insert(header::SET_COOKIE, state.sessions.clear_cookie());
+    response
+}
+
+// ----- system ------------------------------------------------------------------
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderPolicyKind {
+    /// Any folder the local user can read (desktop).
+    AnyLocalFolder,
+    /// Only folders below the operator's media roots (server).
+    AllowList,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SystemInfo {
+    pub version: String,
+    pub api_version: String,
+    pub folder_policy: FolderPolicyKind,
+    /// Folders below which libraries may reference media (only for `allow_list`).
+    pub media_roots: Vec<String>,
+    /// External media tools and whether they were found.
+    pub tools: Vec<ToolStatus>,
+}
+
+/// Version, folder policy and media tool status.
+#[utoipa::path(get, path = "/api/v1/system", tag = "system",
+    responses((status = 200, body = SystemInfo), (status = 401, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn system(State(state): State<ApiState>) -> Json<SystemInfo> {
+    let (folder_policy, media_roots) = match &state.app.config().folder_policy {
+        FolderPolicy::AnyLocalFolder => (FolderPolicyKind::AnyLocalFolder, Vec::new()),
+        FolderPolicy::AllowList(roots) => (
+            FolderPolicyKind::AllowList,
+            roots.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+        ),
+    };
+    Json(SystemInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: API_VERSION.into(),
+        folder_policy,
+        media_roots,
+        tools: state.app.media_tools().await,
+    })
+}
+
+// ----- libraries and folders ---------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CreateLibrary {
+    pub name: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/libraries", tag = "libraries",
+    responses((status = 200, body = Vec<Library>), (status = 401, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_libraries(State(state): State<ApiState>) -> ApiResult<Json<Vec<Library>>> {
+    Ok(Json(state.app.list_libraries().await?))
+}
+
+#[utoipa::path(post, path = "/api/v1/libraries", tag = "libraries",
+    request_body = CreateLibrary,
+    responses((status = 201, body = Library), (status = 400, body = ErrorBody), (status = 401, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn create_library(
+    State(state): State<ApiState>,
+    ApiJson(body): ApiJson<CreateLibrary>,
+) -> ApiResult<(StatusCode, Json<Library>)> {
+    Ok((StatusCode::CREATED, Json(state.app.create_library(&body.name).await?)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AddFolder {
+    /// Absolute path of an existing folder on the machine that runs imgstow.
+    pub path: String,
+}
+
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/folders", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<StorageRoot>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_folders(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<StorageRoot>>> {
+    Ok(Json(state.app.list_storage_roots(library).await?))
+}
+
+/// References an existing folder read-only. Files in it are never modified.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/folders", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    request_body = AddFolder,
+    responses(
+        (status = 201, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Not an absolute path to a readable folder"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Already referenced or overlapping"),
+    ),
+    security(("session" = [])))]
+pub async fn add_folder(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<AddFolder>,
+) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
+    let root = state.app.add_referenced_folder(library, &body.path).await?;
+    Ok((StatusCode::CREATED, Json(root)))
+}
+
+// ----- jobs --------------------------------------------------------------------
+
+/// Starts an incremental scan of a referenced folder.
+#[utoipa::path(post, path = "/api/v1/folders/{folder_id}/scans", tag = "jobs",
+    params(("folder_id" = StorageRootId, Path)),
+    responses(
+        (status = 202, body = Job),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "A scan of this folder is already running"),
+    ),
+    security(("session" = [])))]
+pub async fn start_scan(
+    State(state): State<ApiState>,
+    ApiPath(folder): ApiPath<StorageRootId>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    Ok((StatusCode::ACCEPTED, Json(state.app.start_scan(folder).await?)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LimitQuery {
+    /// Maximum number of entries.
+    pub limit: Option<u32>,
+}
+
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/jobs", tag = "jobs",
+    params(("library_id" = LibraryId, Path), LimitQuery),
+    responses((status = 200, body = Vec<Job>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_jobs(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<LimitQuery>,
+) -> ApiResult<Json<Vec<Job>>> {
+    Ok(Json(state.app.list_jobs(library, query.limit.unwrap_or(50)).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/jobs/{job_id}", tag = "jobs",
+    params(("job_id" = JobId, Path)),
+    responses((status = 200, body = Job), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn get_job(State(state): State<ApiState>, ApiPath(job): ApiPath<JobId>) -> ApiResult<Json<Job>> {
+    Ok(Json(state.app.get_job(job).await?))
+}
+
+/// Requests cancellation. The job stops at the next file and ends as `cancelled`.
+#[utoipa::path(post, path = "/api/v1/jobs/{job_id}/cancel", tag = "jobs",
+    params(("job_id" = JobId, Path)),
+    responses(
+        (status = 202, body = Job),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "The job has already finished"),
+    ),
+    security(("session" = [])))]
+pub async fn cancel_job(
+    State(state): State<ApiState>,
+    ApiPath(job): ApiPath<JobId>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    Ok((StatusCode::ACCEPTED, Json(state.app.cancel_job(job).await?)))
+}
+
+#[utoipa::path(get, path = "/api/v1/jobs/{job_id}/issues", tag = "jobs",
+    params(("job_id" = JobId, Path), LimitQuery),
+    responses((status = 200, body = Vec<JobItemIssue>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn job_issues(
+    State(state): State<ApiState>,
+    ApiPath(job): ApiPath<JobId>,
+    ApiQuery(query): ApiQuery<LimitQuery>,
+) -> ApiResult<Json<Vec<JobItemIssue>>> {
+    Ok(Json(state.app.job_issues(job, query.limit.unwrap_or(200)).await?))
+}
+
+// ----- assets ------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AssetQuery {
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// Page size, 1 to 500.
+    pub limit: Option<u32>,
+}
+
+/// Timeline of a library, newest capture time first.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/assets", tag = "assets",
+    params(("library_id" = LibraryId, Path), AssetQuery),
+    responses((status = 200, body = AssetPage), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_assets(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<AssetQuery>,
+) -> ApiResult<Json<AssetPage>> {
+    let page = state
+        .app
+        .list_assets(library, query.cursor.as_deref(), query.limit.unwrap_or(200))
+        .await?;
+    Ok(Json(page))
+}
+
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses((status = 200, body = AssetDetail), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn get_asset(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+) -> ApiResult<Json<AssetDetail>> {
+    Ok(Json(state.app.get_asset(asset).await?))
+}
+
+/// Binary image data.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct ImageBytes(pub Vec<u8>);
+
+/// JPEG thumbnail (longer edge at most 320 px, orientation applied), rendered on
+/// first request and cached as a regenerable derivative.
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/thumbnail", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, content_type = "image/jpeg", body = ImageBytes),
+        (status = 304, description = "Not modified (matching If-None-Match)"),
+        (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "The original cannot be decoded"),
+        (status = 503, body = ErrorBody, description = "No reachable copy or a media tool is missing"),
+    ),
+    security(("session" = [])))]
+pub async fn thumbnail(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let path = state.app.thumbnail(asset).await?;
+    // The cache file name is "<sha256>-<edge>.jpg": a content-derived validator.
+    let etag = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| format!("\"{s}\""))
+        .and_then(|s| HeaderValue::from_str(&s).ok());
+    let cache_control = HeaderValue::from_static("private, max-age=300, must-revalidate");
+
+    if let Some(etag) = &etag
+        && headers
+            .get(header::IF_NONE_MATCH)
+            .is_some_and(|v| v.as_bytes() == etag.as_bytes())
+    {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        response.headers_mut().insert(header::ETAG, etag.clone());
+        response.headers_mut().insert(header::CACHE_CONTROL, cache_control);
+        return Ok(response);
+    }
+
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| ApiError::from(imgstow_application::AppError::internal(e)))?;
+    let mut response = bytes.into_response();
+    let h = response.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    h.insert(header::CACHE_CONTROL, cache_control);
+    if let Some(etag) = etag {
+        h.insert(header::ETAG, etag);
+    }
+    Ok(response)
+}
+
+/// Unknown `/api/...` path.
+pub async fn api_not_found() -> ApiError {
+    ApiError::not_found("no such API endpoint")
+}

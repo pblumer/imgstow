@@ -1,0 +1,65 @@
+//! OpenAPI document of `/api/v1`. The committed copy in `docs/api/openapi.json`
+//! is checked against this definition by a test (schema drift).
+
+use crate::error::{ErrorBody, ErrorDetail};
+use crate::routes::{self, *};
+use imgstow_application::model::{
+    AssetDetail, AssetLocationView, AssetPage, AssetSummary, IssueSeverity, Job, JobItemIssue, JobKind, Library,
+    ProviderKind, StorageRoot, ToolStatus,
+};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "imgstow API",
+        description = "Local and self-hosted HTTP API of imgstow. State-changing requests need the \
+            header `X-Imgstow-Request: 1`; all endpoints except health and session need the session cookie.",
+    ),
+    paths(
+        routes::health,
+        routes::session_state,
+        routes::login,
+        routes::logout,
+        routes::system,
+        routes::list_libraries,
+        routes::create_library,
+        routes::list_folders,
+        routes::add_folder,
+        routes::start_scan,
+        routes::list_jobs,
+        routes::get_job,
+        routes::cancel_job,
+        routes::job_issues,
+        routes::list_assets,
+        routes::get_asset,
+        routes::thumbnail,
+    ),
+    components(schemas(
+        ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
+        Library, CreateLibrary, AddFolder, StorageRoot, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
+        AssetPage, AssetSummary, AssetDetail, AssetLocationView,
+    )),
+    modifiers(&SessionCookie),
+    tags(
+        (name = "system", description = "Health, version and media tools"),
+        (name = "session", description = "Sign-in with the access key"),
+        (name = "libraries", description = "Libraries and referenced folders"),
+        (name = "jobs", description = "Scans and other background jobs"),
+        (name = "assets", description = "Timeline, details and thumbnails"),
+    )
+)]
+pub struct ApiDoc;
+
+struct SessionCookie;
+
+impl Modify for SessionCookie {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "session",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(crate::security::SESSION_COOKIE))),
+        );
+    }
+}

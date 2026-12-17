@@ -1,0 +1,1540 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "imgstow API",
+    "description": "Local and self-hosted HTTP API of imgstow. State-changing requests need the header `X-Imgstow-Request: 1`; all endpoints except health and session need the session cookie.",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0-m0"
+  },
+  "paths": {
+    "/api/v1/assets/{asset_id}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "get_asset",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "JPEG thumbnail (longer edge at most 320 px, orientation applied), rendered on\nfirst request and cached as a regenerable derivative.",
+        "operationId": "thumbnail",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (matching If-None-Match)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The original cannot be decoded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy or a media tool is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/folders/{folder_id}/scans": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Starts an incremental scan of a referenced folder.",
+        "operationId": "start_scan",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A scan of this folder is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Liveness and version information. Does not require a session.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "operationId": "get_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Requests cancellation. The job stops at the next file and ends as `cancelled`.",
+        "operationId": "cancel_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job has already finished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/issues": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "operationId": "job_issues",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of entries.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobItemIssue"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "list_libraries",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Library"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "create_library",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLibrary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/assets": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Timeline of a library, newest capture time first.",
+        "operationId": "list_assets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 500.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/folders": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "operationId": "list_folders",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StorageRoot"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "References an existing folder read-only. Files in it are never modified.",
+        "operationId": "add_folder",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an absolute path to a readable folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already referenced or overlapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/jobs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "operationId": "list_jobs",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of entries.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Job"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Whether the request carries a valid session.",
+        "operationId": "session_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Exchanges the access key for a session cookie (`HttpOnly`, `SameSite=Strict`).",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in; the session cookie is set"
+          },
+          "401": {
+            "description": "Wrong access key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Ends the current session.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        }
+      }
+    },
+    "/api/v1/system": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Version, folder policy and media tool status.",
+        "operationId": "system",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccessMode": {
+        "type": "string",
+        "description": "How imgstow may treat the original bytes below a storage root.",
+        "enum": [
+          "read_only",
+          "read_write"
+        ]
+      },
+      "AddFolder": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of an existing folder on the machine that runs imgstow."
+          }
+        }
+      },
+      "AssetDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AssetSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "library_id",
+              "locations"
+            ],
+            "properties": {
+              "audio_codec": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "camera_make": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "camera_model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gps_latitude": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "gps_longitude": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "lens_model": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library_id": {
+                "$ref": "#/components/schemas/LibraryId"
+              },
+              "locations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AssetLocationView"
+                }
+              },
+              "orientation": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "video_codec": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AssetId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a logical asset, independent of its physical copies."
+      },
+      "AssetLocationView": {
+        "type": "object",
+        "required": [
+          "id",
+          "storage_root_id",
+          "root_display_name",
+          "relative_path",
+          "size_bytes",
+          "content_sha256",
+          "presence",
+          "root_availability",
+          "access_mode"
+        ],
+        "properties": {
+          "access_mode": {
+            "$ref": "#/components/schemas/AccessMode"
+          },
+          "content_sha256": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/LocationId"
+          },
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "relative_path": {
+            "type": "string"
+          },
+          "root_availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "root_display_name": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "storage_root_id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          }
+        }
+      },
+      "AssetPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque cursor for the next page; absent on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AssetSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "format",
+          "file_name",
+          "capture_local",
+          "capture_source",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether at least one location is present on a reachable root."
+          },
+          "capture_local": {
+            "type": "string",
+            "description": "Local wall-clock capture time `YYYY-MM-DDTHH:MM:SS`."
+          },
+          "capture_offset": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC offset of the capture time, if known."
+          },
+          "capture_source": {
+            "$ref": "#/components/schemas/CaptureTimeSource"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MediaFormat"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MediaKind"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Display dimensions after applying the EXIF orientation.",
+            "minimum": 0
+          }
+        }
+      },
+      "Availability": {
+        "type": "string",
+        "description": "Reachability of a storage root as last observed.",
+        "enum": [
+          "unknown",
+          "online",
+          "offline"
+        ]
+      },
+      "CaptureTimeSource": {
+        "type": "string",
+        "enum": [
+          "exif_original",
+          "exif_digitized",
+          "container_creation",
+          "file_modified",
+          "cataloged"
+        ]
+      },
+      "CreateLibrary": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "Machine-readable error body of every failed API request.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable code: not_found, invalid_input, unauthenticated, forbidden,\nconflict, unavailable, unsupported, too_many_requests, misdirected, internal."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable English message. Never contains secrets."
+          }
+        }
+      },
+      "FolderPolicyKind": {
+        "type": "string",
+        "enum": [
+          "any_local_folder",
+          "allow_list"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "api_version"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "string",
+            "description": "Major API version (`1` for `/api/v1`)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Always `ok` when the process answers."
+          },
+          "version": {
+            "type": "string",
+            "description": "imgstow version of the answering process."
+          }
+        }
+      },
+      "ImageBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "Binary image data."
+      },
+      "IssueSeverity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "error"
+        ]
+      },
+      "Job": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "library_id",
+          "status",
+          "discovered",
+          "processed",
+          "added",
+          "updated",
+          "unchanged",
+          "missing",
+          "error_count",
+          "warning_count",
+          "created_at"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "discovered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files discovered so far.",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/JobId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/JobKind"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "processed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files processed (cataloged, unchanged or failed).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "storage_root_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageRootId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unchanged": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "warning_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "JobId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a durable background job."
+      },
+      "JobItemIssue": {
+        "type": "object",
+        "required": [
+          "severity",
+          "item",
+          "message"
+        ],
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/IssueSeverity"
+          }
+        }
+      },
+      "JobKind": {
+        "type": "string",
+        "enum": [
+          "scan"
+        ]
+      },
+      "JobStatus": {
+        "type": "string",
+        "description": "Lifecycle state of a durable job.",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "completed_with_errors",
+          "failed",
+          "cancelled",
+          "interrupted"
+        ]
+      },
+      "Library": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a library."
+      },
+      "LocationId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of one physical copy (file or object) of an asset."
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "access_key"
+        ],
+        "properties": {
+          "access_key": {
+            "type": "string",
+            "description": "The access key printed by the server or handed over by the desktop host."
+          }
+        }
+      },
+      "MediaFormat": {
+        "type": "string",
+        "description": "Container/file format as recognised from the extension. Codec information\nfor video is a separate property obtained by probing.",
+        "enum": [
+          "jpeg",
+          "png",
+          "webp",
+          "tiff",
+          "heif",
+          "avif",
+          "gif",
+          "dng",
+          "cr2",
+          "cr3",
+          "nef",
+          "arw",
+          "raf",
+          "orf",
+          "rw2",
+          "mp4",
+          "mov",
+          "mkv",
+          "webm",
+          "avi"
+        ]
+      },
+      "MediaKind": {
+        "type": "string",
+        "enum": [
+          "image",
+          "raw",
+          "video"
+        ]
+      },
+      "Presence": {
+        "type": "string",
+        "description": "Presence of one physical copy (location) of an asset.",
+        "enum": [
+          "present",
+          "missing"
+        ]
+      },
+      "ProviderKind": {
+        "type": "string",
+        "enum": [
+          "filesystem"
+        ]
+      },
+      "SessionState": {
+        "type": "object",
+        "required": [
+          "authenticated"
+        ],
+        "properties": {
+          "authenticated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StorageRoot": {
+        "type": "object",
+        "required": [
+          "id",
+          "library_id",
+          "provider",
+          "location",
+          "display_name",
+          "access_mode",
+          "availability",
+          "created_at"
+        ],
+        "properties": {
+          "access_mode": {
+            "$ref": "#/components/schemas/AccessMode"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          },
+          "last_scan_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "location": {
+            "type": "string",
+            "description": "Canonical location (absolute folder path for the filesystem provider)."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderKind"
+          }
+        }
+      },
+      "StorageRootId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a storage root (a referenced folder, later a bucket prefix)."
+      },
+      "SystemInfo": {
+        "type": "object",
+        "required": [
+          "version",
+          "api_version",
+          "folder_policy",
+          "media_roots",
+          "tools"
+        ],
+        "properties": {
+          "api_version": {
+            "type": "string"
+          },
+          "folder_policy": {
+            "$ref": "#/components/schemas/FolderPolicyKind"
+          },
+          "media_roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Folders below which libraries may reference media (only for `allow_list`)."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolStatus"
+            },
+            "description": "External media tools and whether they were found."
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "ToolStatus": {
+        "type": "object",
+        "description": "Availability of an external media tool.",
+        "required": [
+          "name",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "imgstow_session"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system",
+      "description": "Health, version and media tools"
+    },
+    {
+      "name": "session",
+      "description": "Sign-in with the access key"
+    },
+    {
+      "name": "libraries",
+      "description": "Libraries and referenced folders"
+    },
+    {
+      "name": "jobs",
+      "description": "Scans and other background jobs"
+    },
+    {
+      "name": "assets",
+      "description": "Timeline, details and thumbnails"
+    }
+  ]
+}

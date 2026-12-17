@@ -1,0 +1,40 @@
+//! Schema drift check: the committed `docs/api/openapi.json` must equal the
+//! document generated from the code. After an intended API change run
+//! `IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi` and
+//! commit the updated file.
+
+use imgstow_api::ApiDoc;
+use std::path::PathBuf;
+use utoipa::OpenApi;
+
+#[test]
+fn committed_openapi_document_matches_the_code() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/api/openapi.json");
+    let generated = ApiDoc::openapi().to_pretty_json().unwrap() + "\n";
+    if std::env::var_os("IMGSTOW_UPDATE_OPENAPI").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &generated).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == generated,
+        "docs/api/openapi.json is out of date; run IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi"
+    );
+}
+
+#[test]
+fn every_protected_operation_declares_the_session_scheme() {
+    let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let public = ["/api/v1/health", "/api/v1/session"];
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, op) in item.as_object().unwrap() {
+            let secured = op.get("security").is_some();
+            assert_eq!(
+                secured,
+                !public.contains(&path.as_str()),
+                "{method} {path}: security declaration does not match the router"
+            );
+        }
+    }
+}

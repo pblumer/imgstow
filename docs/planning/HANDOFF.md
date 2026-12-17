@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after step 5, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -58,6 +58,22 @@ Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-
 - `tests/integration/tests/media_slice.rs`: the M0 media slice with all real adapters
   (folder -> metadata -> catalog timeline -> thumbnails; media folder stays untouched).
   Workspace: 64 tests pass with `IMGSTOW_REQUIRE_MEDIA_TOOLS=1`.
+- `crates/api` (step 5, done): axum 0.8 router, `/api/v1` (health, session, system,
+  libraries, folders, scans, jobs, assets, thumbnail), one JSON error format
+  (`{"error":{"code","message"}}`; `Unavailable` -> 503, `Unsupported` -> 422, internal
+  details only logged). Security: access key (256 bit, constant-time check, 10 failures
+  per minute -> 429) -> in-memory session cookie (`HttpOnly`, `SameSite=Strict`, idle
+  timeout 7 days, `Secure` configurable), Host allow-list on every request (421),
+  `X-Imgstow-Request: 1` + Origin allow-list on state-changing API calls, no CORS layer,
+  CSP/nosniff/no-referrer/frame-deny/CORP same-origin, `no-store` on API responses,
+  64 KiB JSON limit. Thumbnails with ETag (content hash) and 304. SPA embedded via
+  rust-embed from `apps/web/dist` (`allow_missing`; a notice page when not built).
+  OpenAPI 3.1 via utoipa 6, committed at `docs/api/openapi.json`; drift test
+  (`IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi` to regenerate).
+  11 API tests incl. the slice over HTTP. Workspace: 75 tests pass.
+  Note: cookies are not port-isolated, so another local site on 127.0.0.1 is same-site;
+  the custom header (preflight never answered), Origin check and CORP cover this
+  (threat model to record).
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -83,11 +99,11 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    then vips (unverified: no licensed RAW fixtures reachable), video poster via
    `ffmpeg -nostdin -i file:<abs> -frames:v 1`. Rationale: crash isolation for untrusted
    media (ADR to write).
-5. NEXT — `crates/api`: axum 0.8, `/api/v1`, utoipa OpenAPI + drift test against
+5. DONE — `crates/api`: axum 0.8, `/api/v1`, utoipa OpenAPI + drift test against
    `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
    SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
    mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.
-6. `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
+6. NEXT — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
    prints login URL with key in fragment). `apps/desktop` Tauri 2.13: embedded API on
    127.0.0.1:0, window loads it with bootstrap key; single command `select_folder`
    granted to the loopback origin only.
@@ -107,5 +123,5 @@ On Arch Linux: `pacman -S libvips libraw ffmpeg perl-image-exiftool webkit2gtk-4
 Local check (2026-12-17, Arch Linux): Rust 1.100.1 from the Arch package (no rustup; equals
 the pin), Node 26.14 (not 22), libvips 8.19
 with HEIF loader, LibRaw 0.22.3 (`dcraw_emu` present), ffmpeg/ffprobe 9.1, WebKitGTK 4.1
-2.54.4, sqlite3 3.54. Missing: exiftool (Arch package `extra/perl-image-exiftool`; installation needs sudo,
-requested from the user; needed only for test fixtures).
+2.54.4, sqlite3 3.54. exiftool 13.68 installed by the user on 2026-12-17 (`pacman -Syu perl-image-exiftool`; system
+update brought WebKitGTK 2.54.5 and Node 26.15, Rust stayed 1.100.1; all tests still pass).
