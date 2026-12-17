@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17. Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -18,13 +18,21 @@ Status: 2026-12-17. Branch `claude/tender-edison-v2xcwc`. Source of requirements
   still-reachable root, never deletes), `thumbnails.rs` (cache keyed by
   library/sha256/edge, atomic temp+rename, failed-derivative memo per generator).
 
-NOTE: `Cargo.toml` members are temporarily restricted to domain+application so the
+- `crates/catalog` (step 1, done): SQLite adapter for `CatalogRepository`, sqlx 0.9 runtime
+  queries, schema in `migrations/sqlite/0001_init.sql` (STRICT tables, CHECK constraints,
+  timeline index). WAL, foreign keys, busy timeout, `trusted_schema=OFF`. Refuses a data
+  directory on a network FS (Linux, `/proc/self/mountinfo`; other OSes: no check yet).
+  `backup_to` (VACUUM INTO), `integrity_check`. 7 unit + 8 integration tests pass.
+- Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
+  untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
+
+NOTE: `Cargo.toml` members are temporarily restricted to the existing crates so the
 workspace compiles. The full member list is: domain, application, catalog, storage,
 metadata, media, api, apps/server, apps/desktop (default-members exclude desktop).
 
 ## Next steps (planned design)
 
-1. `crates/catalog`: sqlx 0.9 SQLite, runtime queries (no compile-time DATABASE_URL),
+1. DONE — `crates/catalog`: sqlx 0.9 SQLite, runtime queries (no compile-time DATABASE_URL),
    `migrations/0001_init.sql`: libraries, storage_roots, assets, asset_locations
    (UNIQUE(root, relative_path), collision_key, modified_at_ns INTEGER, last_seen_job,
    presence), derivatives(library_id, sha256, variant, status, generator, error),
@@ -58,3 +66,9 @@ Native tools needed locally: libvips (vipsthumbnail, vipsheader; HEIF module),
 LibRaw tools (dcraw_emu), ffmpeg/ffprobe, exiftool (fixtures), WebKitGTK 4.1 for Tauri.
 On Arch Linux: `pacman -S libvips libraw ffmpeg perl-image-exiftool webkit2gtk-4.1`
 (package names to verify).
+
+Local check (2026-12-17, Arch Linux): Rust 1.100.1 from the Arch package (no rustup, so
+`rust-toolchain.toml` 1.97.0 is not enforced locally), Node 26.14 (not 22), libvips 8.19
+with HEIF loader, LibRaw 0.22.3 (`dcraw_emu` present), ffmpeg/ffprobe 9.1, WebKitGTK 4.1
+2.54.4, sqlite3 3.54. Missing: exiftool (Arch package is `perl-image-exiftool`, not found
+in the configured repos; needed only for test fixtures). Nothing was installed.
