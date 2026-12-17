@@ -176,6 +176,8 @@ pub async fn tool_version(program: &Path, args: &[&str]) -> AppResult<String> {
         .chain(out.stderr.lines())
         .find(|l| !l.trim().is_empty())
         .unwrap_or("");
+    // "ffmpeg version n9.1 Copyright (c) ..." -> "ffmpeg version n9.1"
+    let line = line.split(" Copyright").next().unwrap_or(line);
     Ok(line.trim().chars().take(200).collect())
 }
 

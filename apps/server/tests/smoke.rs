@@ -1,0 +1,272 @@
+//! Starts the real `imgstow-server` binary and runs the M0 slice over TCP:
+//! sign-in with the printed link, library, folder, scan, timeline, thumbnail.
+//! Thumbnails need libvips; without it the test accepts 503 unless
+//! `IMGSTOW_REQUIRE_MEDIA_TOOLS=1`.
+
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Server {
+    child: Child,
+    addr: SocketAddr,
+    key: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start(data: &Path, media: &Path) -> Server {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args(["--bind", "127.0.0.1:0", "--data-dir"])
+        .arg(data)
+        .arg("--media-root")
+        .arg(media)
+        .env_remove("IMGSTOW_ACCESS_KEY")
+        .env("RUST_LOG", "warn")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("server starts");
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut login_url = None;
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        if line.contains("/#key=") {
+            login_url = Some(line);
+            break;
+        }
+    }
+    let login_url = login_url.expect("server prints a sign-in link");
+    let rest = login_url.strip_prefix("http://").unwrap();
+    let (addr, key) = rest.split_once("/#key=").unwrap();
+    Server {
+        child,
+        addr: addr.parse().unwrap(),
+        key: key.to_owned(),
+    }
+}
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+}
+
+/// Minimal HTTP/1.1 client (one request per connection).
+fn http(server: &Server, method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Reply {
+    let mut stream = TcpStream::connect(server.addr).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let body = body.map(|b| b.to_string()).unwrap_or_default();
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nX-Imgstow-Request: 1\r\nConnection: close\r\n",
+        addr = server.addr
+    );
+    if let Some(cookie) = cookie {
+        request.push_str(&format!("Cookie: {cookie}\r\n"));
+    }
+    if !body.is_empty() {
+        request.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        ));
+    }
+    request.push_str("\r\n");
+    request.push_str(&body);
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).unwrap();
+
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("complete response head");
+    let head = String::from_utf8(raw[..split].to_vec()).unwrap();
+    let mut body = raw[split + 4..].to_vec();
+    let mut lines = head.split("\r\n");
+    let status = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned()))
+        .collect();
+    let chunked = headers
+        .iter()
+        .any(|(n, v)| n.eq_ignore_ascii_case("transfer-encoding") && v.contains("chunked"));
+    if chunked {
+        body = dechunk(&body);
+    }
+    Reply { status, headers, body }
+}
+
+fn dechunk(mut data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let line_end = data.windows(2).position(|w| w == b"\r\n").unwrap();
+        let size = usize::from_str_radix(std::str::from_utf8(&data[..line_end]).unwrap().trim(), 16).unwrap();
+        data = &data[line_end + 2..];
+        if size == 0 {
+            return out;
+        }
+        out.extend_from_slice(&data[..size]);
+        data = &data[size + 2..];
+    }
+}
+
+#[test]
+fn headless_server_runs_the_media_slice() {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media/exif-full-rot6.jpg");
+    std::fs::copy(&fixture, media.path().join("photo.jpg")).unwrap();
+    let original = std::fs::read(media.path().join("photo.jpg")).unwrap();
+
+    let server = start(data.path(), media.path());
+
+    let reply = http(&server, "GET", "/api/v1/health", None, None);
+    assert_eq!(reply.status, 200);
+    assert_eq!(http(&server, "GET", "/api/v1/libraries", None, None).status, 401);
+
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/session",
+        None,
+        Some(json!({ "access_key": server.key })),
+    );
+    assert_eq!(reply.status, 204);
+    let cookie = reply
+        .header("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let cookie = Some(cookie.as_str());
+
+    let system = http(&server, "GET", "/api/v1/system", cookie, None).json();
+    assert_eq!(system["folder_policy"], "allow_list");
+
+    let library = http(
+        &server,
+        "POST",
+        "/api/v1/libraries",
+        cookie,
+        Some(json!({ "name": "Smoke" })),
+    )
+    .json();
+    let library_id = library["id"].as_str().unwrap();
+
+    let outside = tempfile::tempdir().unwrap();
+    let reply = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        cookie,
+        Some(json!({ "path": outside.path() })),
+    );
+    assert_eq!(reply.status, 403, "folders outside --media-root are refused");
+
+    let reply = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        cookie,
+        Some(json!({ "path": media.path() })),
+    );
+    assert_eq!(reply.status, 201);
+    let folder_id = reply.json()["id"].as_str().unwrap().to_owned();
+
+    let job = http(
+        &server,
+        "POST",
+        &format!("/api/v1/folders/{folder_id}/scans"),
+        cookie,
+        None,
+    )
+    .json();
+    let job_id = job["id"].as_str().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let job = loop {
+        let job = http(&server, "GET", &format!("/api/v1/jobs/{job_id}"), cookie, None).json();
+        if job["status"] != "running" {
+            break job;
+        }
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(job["status"], "succeeded", "{job}");
+
+    let page = http(
+        &server,
+        "GET",
+        &format!("/api/v1/libraries/{library_id}/assets"),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(page["total"], 1);
+    let asset = &page["items"][0];
+    let asset_id = asset["id"].as_str().unwrap();
+
+    let reply = http(
+        &server,
+        "GET",
+        &format!("/api/v1/assets/{asset_id}/thumbnail"),
+        cookie,
+        None,
+    );
+    let require_tools = std::env::var("IMGSTOW_REQUIRE_MEDIA_TOOLS").is_ok_and(|v| v == "1");
+    if reply.status == 503 && !require_tools {
+        eprintln!(
+            "skipping thumbnail check: media tools missing ({})",
+            String::from_utf8_lossy(&reply.body)
+        );
+    } else {
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        assert_eq!(reply.header("content-type"), Some("image/jpeg"));
+        assert_eq!(&reply.body[..2], b"\xff\xd8", "a JPEG");
+        // Orientation 6 on a 64x48 sensor image: displayed portrait.
+        assert_eq!(asset["width"], 48);
+        assert_eq!(asset["height"], 64);
+    }
+
+    assert_eq!(
+        std::fs::read(media.path().join("photo.jpg")).unwrap(),
+        original,
+        "original unchanged"
+    );
+    assert!(data.path().join("catalog.sqlite3").exists());
+}
+
+#[test]
+fn non_loopback_bind_is_refused() {
+    let data = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args(["--bind", "0.0.0.0:0", "--data-dir"])
+        .arg(data.path())
+        .arg("--media-root")
+        .arg(data.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("loopback"));
+}

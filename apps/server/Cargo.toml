@@ -1,0 +1,33 @@
+[package]
+name = "imgstow-server"
+description = "Headless imgstow server and the host wiring shared with the desktop app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "imgstow-server"
+path = "src/main.rs"
+
+[dependencies]
+imgstow-application.workspace = true
+imgstow-api.workspace = true
+imgstow-catalog.workspace = true
+imgstow-storage.workspace = true
+imgstow-metadata.workspace = true
+imgstow-media.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after step 5, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after step 6a, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -74,6 +74,17 @@ Status: 2026-12-17 (updated after step 5, local session). Branch `claude/tender-
   Note: cookies are not port-isolated, so another local site on 127.0.0.1 is same-site;
   the custom header (preflight never answered), Origin check and CORP cover this
   (threat model to record).
+- `apps/server` (step 6a, done): crate `imgstow-server` = library with the host wiring
+  shared with the desktop app (`build_app`, `start` -> `RunningHost` with `login_url`,
+  graceful shutdown) + binary `imgstow-server` (clap: `--data-dir`, `--bind`
+  [default 127.0.0.1:8787, loopback only, others refused], `--media-root` (repeatable,
+  required -> `FolderPolicy::AllowList`), `--tools-dir`; key from `IMGSTOW_ACCESS_KEY`
+  (env only, never argv) or generated per start; sign-in link with the key in the URL
+  fragment printed to stdout only, never logged). Smoke test runs the real binary over
+  TCP with real libvips (sign-in, policy 403, scan, timeline, JPEG thumbnail, original
+  unchanged) and checks that 0.0.0.0 is refused. Workspace: 77 tests pass.
+  `tool_version` now cuts "Copyright ..." (changes the generator string once).
+  Open: no lock against two processes on one data directory yet.
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -103,11 +114,11 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
    SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
    mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.
-6. NEXT — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
+6. SERVER DONE, DESKTOP AFTER STEP 7 — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
    prints login URL with key in fragment). `apps/desktop` Tauri 2.13: embedded API on
    127.0.0.1:0, window loads it with bootstrap key; single command `select_folder`
    granted to the loopback origin only.
-7. `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
+7. NEXT — `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
    details panel, job status bar, i18n en + de-CH, dark/light/system.
 8. Docs: README, development-program (IDs, status), traceability matrix, architecture
    overview + ER, ADRs 0001-0009, threat model, design concept + wireframes + icon,
