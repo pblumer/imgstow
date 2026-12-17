@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after the folder tree, pulled forward from M1, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (M0 complete on Linux: step 8 docs + CI done, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -175,9 +175,23 @@ builds embed `apps/web/dist` at compile time).
    granted to the loopback origin only.
 7. DONE — `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
    details panel, job status bar, i18n en + de-CH, dark/light/system.
-8. NEXT — Docs: README, development-program (IDs, status), traceability matrix, architecture
-   overview + ER, ADRs 0001-0009, threat model, design concept + wireframes + icon,
-   license inventory (no product license chosen), PoC results, CI workflow.
+8. DONE — Docs: README, CONTRIBUTING, SECURITY, development program (requirement IDs,
+   status, M1 plan), traceability matrix, PoC results with measurements, architecture
+   overview + data model (mermaid), ADRs 0001-0010, threat model (T-01..T-23), design
+   concept + clickable wireframes (`docs/design/wireframes/index.html`), license
+   inventory. CI: `.github/workflows/ci.yml` (web checks; Arch container with media
+   tools, clippy, tests, desktop build; macOS/Windows core tests; cargo-deny via
+   `deny.toml`), actions pinned by SHA, `.gitattributes` forces LF.
+
+## M1 — next (order and details in development-program.md "M1 plan")
+
+Highest priority from the PoC: the first scan costs ~84 ms per file, dominated by one
+`vipsheader` process per file (~74 ms start-up). Batch header reads (`vipsheader`
+accepts many files: 200 in 0.1 s) and bounded parallel metadata extraction. Then: data
+dir lock, SSE job events, timeline grouping/sort/filter with 100k/1M benchmarks,
+ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
+metadata export, automated E2E (the CDP scripts used so far live only in the session
+scratchpad), synthetic HEIC fixture.
 
 ## Environment notes
 

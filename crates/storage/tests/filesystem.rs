@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 fn root_for(dir: &Path) -> StorageRoot {
-    let location = dir.canonicalize().unwrap().to_str().unwrap().to_owned();
+    let location = dunce::canonicalize(dir).unwrap().to_str().unwrap().to_owned();
     StorageRoot {
         id: StorageRootId::new(),
         library_id: LibraryId::new(),
@@ -237,8 +237,8 @@ async fn resolve_folder_validates_input() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "file.jpg", b"x");
     let storage = FilesystemStorage::new();
-    let canonical = dir.path().canonicalize().unwrap();
-    let with_dots = format!("{}/./sub/..", canonical.display());
+    let canonical = dunce::canonicalize(dir.path()).unwrap();
+    let with_dots = canonical.join(".").join("sub").join("..").display().to_string();
     fs::create_dir(dir.path().join("sub")).unwrap();
     assert_eq!(storage.resolve_folder(&with_dots).await.unwrap(), canonical);
 

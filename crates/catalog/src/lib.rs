@@ -34,8 +34,7 @@ impl SqliteCatalog {
     pub async fn open(data_dir: &Path) -> AppResult<Self> {
         std::fs::create_dir_all(data_dir)
             .map_err(|e| AppError::Internal(format!("cannot create data directory {}: {e}", data_dir.display())))?;
-        let data_dir = data_dir
-            .canonicalize()
+        let data_dir = dunce::canonicalize(data_dir)
             .map_err(|e| AppError::Internal(format!("cannot resolve data directory {}: {e}", data_dir.display())))?;
         if let Some(fs_type) = fsguard::remote_fs_type(&data_dir) {
             return Err(AppError::Unsupported(format!(

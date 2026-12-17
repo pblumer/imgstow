@@ -638,7 +638,7 @@ async fn media_slice_over_http() {
 
 #[tokio::test]
 async fn server_folder_policy_is_enforced_over_http() {
-    let env = env_with(|media| FolderPolicy::AllowList(vec![media.canonicalize().unwrap()])).await;
+    let env = env_with(|media| FolderPolicy::AllowList(vec![dunce::canonicalize(media).unwrap()])).await;
     let cookie = login(&env.router).await;
     let system = send(
         &env.router,

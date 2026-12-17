@@ -66,8 +66,7 @@ impl RunningHost {
 pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: Option<&Path>) -> anyhow::Result<App> {
     std::fs::create_dir_all(data_dir)
         .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
-    let data_dir = data_dir
-        .canonicalize()
+    let data_dir = dunce::canonicalize(data_dir)
         .with_context(|| format!("cannot resolve data directory {}", data_dir.display()))?;
     let catalog = SqliteCatalog::open(&data_dir).await?;
     let metadata = MediaMetadataReader::new(MetadataTools::discover(tools_dir));

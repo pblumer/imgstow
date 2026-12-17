@@ -1734,6 +1734,7 @@ version = "0.1.0-m0"
 dependencies = [
  "async-trait",
  "axum",
+ "dunce",
  "hex",
  "http-body-util",
  "imgstow-application",
@@ -1778,6 +1779,7 @@ name = "imgstow-catalog"
 version = "0.1.0-m0"
 dependencies = [
  "async-trait",
+ "dunce",
  "imgstow-application",
  "imgstow-domain",
  "serde_json",
@@ -1867,6 +1869,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "dunce",
  "imgstow-api",
  "imgstow-application",
  "imgstow-catalog",
@@ -1886,6 +1889,7 @@ name = "imgstow-storage"
 version = "0.1.0-m0"
 dependencies = [
  "async-trait",
+ "dunce",
  "hex",
  "imgstow-application",
  "imgstow-domain",

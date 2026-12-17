@@ -45,9 +45,8 @@ async fn main() -> anyhow::Result<()> {
 
     let mut media_roots = Vec::new();
     for root in &args.media_roots {
-        let canonical = root
-            .canonicalize()
-            .with_context(|| format!("media root {} does not exist", root.display()))?;
+        let canonical =
+            dunce::canonicalize(root).with_context(|| format!("media root {} does not exist", root.display()))?;
         if !canonical.is_dir() {
             bail!("media root {} is not a folder", root.display());
         }

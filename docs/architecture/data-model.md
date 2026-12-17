@@ -1,0 +1,145 @@
+# Data model
+
+Status: M0 (migrations `0001_init`, `0002_folders_and_metadata_version`). The relational
+catalog is the authoritative view; originals stay in their storage; thumbnails are
+derived and disposable. Entities from the specification that do not exist yet are
+listed at the end.
+
+## Entity relationship diagram (implemented)
+
+```mermaid
+erDiagram
+    libraries ||--o{ storage_roots : "has"
+    libraries ||--o{ assets : "contains"
+    libraries ||--o{ jobs : "runs"
+    libraries ||--o{ derivatives : "caches"
+    assets ||--|{ asset_locations : "has copies"
+    storage_roots ||--o{ asset_locations : "holds"
+    storage_roots ||--o{ jobs : "scanned by"
+    jobs ||--o{ job_issues : "reports"
+
+    libraries {
+        text id PK "UUIDv7"
+        text name
+        text created_at
+    }
+    storage_roots {
+        text id PK
+        text library_id FK
+        text provider "filesystem"
+        text location "canonical absolute path"
+        text display_name
+        text access_mode "read_only | read_write"
+        text availability "online | offline | unknown"
+        text last_scan_at
+    }
+    assets {
+        text id PK
+        text library_id FK
+        text kind "photo | raw | video"
+        text format
+        text capture_local "wall clock as recorded"
+        text capture_offset "nullable"
+        text capture_source "exif_original … cataloged"
+        text capture_sort "keyset key"
+        int width
+        int height
+        int orientation
+        int duration_ms
+        text camera_make
+        text camera_model
+        text lens_model
+        real gps_latitude
+        real gps_longitude
+        text video_codec
+        text audio_codec
+        int revision "optimistic concurrency"
+    }
+    asset_locations {
+        text id PK
+        text asset_id FK
+        text storage_root_id FK
+        text relative_path "UNIQUE per root"
+        text parent_path "folder tree"
+        text collision_key "NFC + lowercase"
+        int size_bytes
+        int modified_at_ns
+        text content_sha256
+        text presence "present | missing"
+        text last_seen_job
+        int metadata_version
+    }
+    jobs {
+        text id PK
+        text kind "scan"
+        text library_id FK
+        text storage_root_id FK
+        text status "queued … cancelled"
+        int discovered
+        int processed
+        int added
+        int updated
+        int unchanged
+        int missing
+        int error_count
+        int warning_count
+    }
+    job_issues {
+        int id PK
+        text job_id FK
+        text severity "warning | error"
+        text item
+        text message
+    }
+    derivatives {
+        text library_id FK
+        text sha256
+        text variant
+        text status "ready | failed"
+        text generator "tool versions"
+        text error
+    }
+    audit_events {
+        int id PK
+        text at
+        text action
+        text subject
+        text details
+    }
+```
+
+## Key constraints and indexes
+
+| Table | Constraint / index | Purpose |
+| --- | --- | --- |
+| `storage_roots` | `UNIQUE (library_id, provider, location)` | one root per folder and library (overlaps are refused by the use case) |
+| `assets` | `assets_timeline (library_id, capture_sort DESC, id DESC)` | keyset paging of the timeline |
+| `asset_locations` | `UNIQUE (storage_root_id, relative_path)` | one location per file |
+| `asset_locations` | `asset_locations_collision (storage_root_id, collision_key)` | detect case/Unicode collisions |
+| `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
+| `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
+| `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
+| all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |
+
+## Migration strategy
+
+- Numbered SQL migrations per database engine (`migrations/sqlite/NNNN_name.sql`),
+  embedded into the binary (`sqlx::migrate!`) and applied when the catalog is opened.
+- Released migrations are never edited; changes are new migrations, including data
+  backfills (e.g. `parent_path` in 0002).
+- Data that depends on extraction logic carries a version (`metadata_version`): a newer
+  binary refreshes it during the next scan instead of a blocking migration.
+- Before risky migrations (M1 onwards) the catalog is copied with `VACUUM INTO`; the
+  copy is the rollback path. Downgrades are not supported: an older binary
+  refuses a catalog with migrations it does not know (sqlx default).
+- PostgreSQL (M6) gets its own migration set with parity tests against the same
+  repository test suite.
+
+## Planned entities (not implemented)
+
+From the specification (section 5): Tenant/Household, User, Membership, Role (M5);
+AssetComponent (Live Photo, RAW+JPEG pairs, M1/M3); Album, AlbumMembership,
+SmartAlbumRule, Tag, Rating, Favorite (M1); EditRecipe, Revision, RenderedVariant (M2);
+ImportSource, ImportedItem (M1/M4); TrashEntry (M1); StorageProvider with credentials
+reference and capabilities (M4). `audit_events` records library/folder creation and scan start/end; there is no UI for
+it yet.

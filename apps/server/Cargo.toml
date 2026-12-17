@@ -11,6 +11,7 @@ name = "imgstow-server"
 path = "src/main.rs"
 
 [dependencies]
+dunce.workspace = true
 imgstow-application.workspace = true
 imgstow-api.workspace = true
 imgstow-catalog.workspace = true

@@ -1,0 +1,91 @@
+# Threat model
+
+Status: M0 (2026-12-17). Scope: desktop app and headless server on one machine,
+loopback only, read-only referenced folders. Multi-user, remote access, S3 and cloud
+are out of scope until M4–M6 and get their own sections then. Method: data flow +
+STRIDE per trust boundary; every threat lists the control in code and its evidence.
+
+## Assets to protect
+
+1. **Originals** (photos/videos of the user): integrity first (never modified or
+   deleted), confidentiality second.
+2. **Private metadata**: GPS positions, capture times, camera data, file paths.
+3. **Catalog** (`catalog.sqlite3`): integrity and availability; it is rebuildable from
+   the originals only partially (future albums/ratings/edits are not).
+4. **Access key and session IDs**: grant full API access.
+5. **The user's machine**: no code execution or file access beyond the chosen folders.
+
+## Trust boundaries and data flows
+
+```mermaid
+flowchart LR
+    subgraph untrusted [Untrusted]
+        web["Other web pages<br/>in the user's browser"]
+        lan["Network / LAN"]
+        files["Media files and<br/>their metadata"]
+        proc["Other local processes<br/>(same or other user)"]
+    end
+    subgraph imgstow [imgstow process]
+        api["HTTP API<br/>127.0.0.1"]
+        core["Core: scan, catalog"]
+        ui["SPA in WebView / browser"]
+    end
+    tools["Decoder subprocesses<br/>(vips, ffmpeg, ffprobe)"]
+    data[("Data directory")]
+    origin[("Referenced folders")]
+
+    web -. "B1: cross-origin requests,<br/>DNS rebinding" .-> api
+    lan -. "B2: blocked by loopback bind" .-> api
+    proc -. "B3: loopback port reachable" .-> api
+    ui -->|"session cookie"| api
+    api --> core
+    core -->|"B4: read-only, confined"| origin
+    files --> origin
+    core -->|"B5: argument list, timeout"| tools
+    tools -->|"output"| core
+    core --> data
+```
+
+## Threats and controls
+
+| ID | Boundary | STRIDE | Threat | Control (code) | Evidence | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| T-01 | B2 | I, T | API reachable from the LAN | Host refuses non-loopback bind addresses (`apps/server` `start`), desktop binds `127.0.0.1:0` | `apps/server/tests/smoke.rs` (0.0.0.0 refused) | Mitigated |
+| T-02 | B1 | S, T | Malicious page sends state-changing requests to the API (CSRF) | `SameSite=Strict` cookie; `X-Imgstow-Request: 1` (forces a preflight that is never answered, no CORS layer); Origin allow-list | `crates/api/tests/http.rs` (missing header/origin → 403) | Mitigated |
+| T-03 | B1 | I | DNS rebinding: attacker domain resolves to 127.0.0.1 and reads responses | Host header allow-list on every request (421) | `crates/api/tests/http.rs` | Mitigated |
+| T-04 | B1 | I, T | Another site on `127.0.0.1:<other port>` is same-site; cookies are not port-isolated | Custom header + Origin check on mutations; `Cross-Origin-Resource-Policy: same-origin` and no CORS on reads; COOP | `crates/api/tests/http.rs` (headers) | Mitigated, residual: a local site can still make *simple* GET requests that it cannot read |
+| T-05 | B3 | S, I | Other local process (or user) calls the API | 256-bit access key exchanged for a session; constant-time comparison; 10 failures/min → 429 | `crates/api/src/security.rs` tests | Mitigated; a process running as the same OS user can read the desktop key from memory — out of scope (same trust as the user) |
+| T-06 | B1 | I | Access key leaks via URL, logs or referrer | Key in URL fragment (`#key=`), removed from the address bar after sign-in; never logged; `Referrer-Policy: no-referrer`; server prints the link to stdout only; `IMGSTOW_ACCESS_KEY` via environment, not argv | Browser E2E (2026-12-17), log review | Mitigated |
+| T-07 | UI | T, E | Script injection into the UI (e.g. through file names or EXIF strings) | Svelte escapes text; no `{@html}`; CSP `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`; `nosniff` | `npm run lint`, CSP check in browser E2E | Mitigated |
+| T-08 | UI | I | Session theft via script | Cookie `HttpOnly`; no tokens in `localStorage` | Browser E2E (cookie not readable by JS) | Mitigated |
+| T-09 | UI | T | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` | `crates/api/tests/http.rs` | Mitigated |
+| T-10 | B4 | T | Original modified or deleted by imgstow | File system adapter has no write path; scan never deletes; missing only after a complete walk of a reachable, non-empty root | `tests/integration/tests/scan.rs`, `media_slice.rs` (bytes and mtime unchanged) | Mitigated |
+| T-11 | B4 | I, E | Path traversal / symlink escape out of a referenced folder | `RelativeMediaPath` rejects `..`, absolute, NUL; canonical confinement on every access; walk does not follow links; API never accepts file paths except when adding a folder | `crates/storage/tests/filesystem.rs`, `crates/domain` tests, API path tests | Mitigated (Unix verified; Windows symlink/junction tests open) |
+| T-12 | API | I, E | Adding an arbitrary folder through the server API (e.g. `/etc`, `~/.ssh`) | Server: folder must lie below a `--media-root` allow-list; desktop: native dialog chosen by the user | `apps/server/tests/smoke.rs` (policy 403) | Mitigated |
+| T-13 | API | I | UI files outside `dist/` served | rust-embed serves embedded files only; requests with `..`, `.`, `\`, `%` refused | `crates/api/tests/http.rs` | Mitigated |
+| T-14 | B5 | E, D | Malicious media exploits a decoder | Decoders run as subprocesses (crash isolation), argument lists only, `file:` prefix for FFmpeg, null stdin, timeout and kill, bounded output; EXIF parsed by a memory-safe crate | `crates/metadata`, `crates/media` tests with broken fixtures | Partially mitigated: subprocesses run with the user's privileges (no sandbox yet) |
+| T-15 | B5 | T | File names interpreted as options (`-x.jpg`, `name[opts]`) | Absolute paths; `file:` for FFmpeg; neutral symlink for names with `[` | Tests with bracket names | Mitigated |
+| T-16 | B5 | D | Decompression bomb / huge image exhausts memory or CPU | Timeouts; shrink-only thumbnails; bounded concurrency | — | Partially mitigated: no explicit pixel/byte limits yet (M1) |
+| T-17 | API | D | Large request bodies or request floods | 64 KiB JSON limit; scan per root at most once; paging limits | `crates/api/tests/http.rs` | Partially mitigated: no general rate limit (loopback only) |
+| T-18 | Data | T | Catalog corruption on a network share | Data directory on a network FS refused (Linux) | `crates/catalog` tests | Partially mitigated: macOS/Windows check missing |
+| T-19 | Data | T | Two processes write the same catalog | — | — | Open (lock file planned) |
+| T-20 | Data | I | Catalog or thumbnails readable by other OS users | Data directory in the user's app data folder (OS permissions) | — | Relies on OS defaults; explicit `0700` not yet enforced |
+| T-21 | Logs | I | Paths, GPS or keys in logs | No keys or cookies logged; errors with internal details only in local logs; no telemetry | Code review | Partially mitigated: file paths appear in local logs (local only) |
+| T-22 | Desktop | E | WebView navigates to a foreign site that then uses IPC | Navigation limited to the API origin; capability grants `select_folder` only to `http://127.0.0.1:*`; no shell/fs/http plugins | `apps/desktop/capabilities/main.json` | Mitigated; residual: any page on another loopback port could call `select_folder` if it were loaded in the window (navigation prevents this) |
+| T-23 | Supply chain | T | Compromised or vulnerable dependency | Exact versions and lock files; `cargo-deny` (advisories, sources, licenses) and `npm audit` in CI; actions pinned by SHA | `.github/workflows/ci.yml` | Mitigated for known advisories |
+
+## Residual risks and planned work
+
+- Decoder sandboxing (seccomp/landlock on Linux, App Sandbox on macOS, job objects on
+  Windows) and explicit decode limits (pixels, bytes, duration): M1/M2.
+- Lock against two processes on one data directory; `0700` data directory: M1.
+- Network file system check on macOS/Windows: M1.
+- Accounts, password hashing, session rotation, TLS, remote access: M5 (new threat
+  model section for multi-user and IDOR/BOLA tests).
+- S3 credentials, SSRF on custom endpoints: M4.
+- Cloud tenant isolation: M6.
+
+## Review
+
+Update this document with every change to an interface, a trust boundary or a
+security control. Next full review: end of M1.

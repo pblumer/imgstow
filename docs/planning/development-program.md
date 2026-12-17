@@ -1,0 +1,227 @@
+# Development program
+
+Source of requirements: [docs/prompts/imgstow-implementation.md](../prompts/imgstow-implementation.md)
+(the specification, kept unchanged). This file is the living plan: milestones, epics,
+requirements with stable IDs, dependencies, acceptance criteria and status. Code and
+test evidence per requirement: [traceability.md](traceability.md). Session handover
+notes: [HANDOFF.md](HANDOFF.md).
+
+Last update: 2026-12-17 (end of M0 foundation documents).
+
+## Status values
+
+| Status | Meaning |
+| --- | --- |
+| Planned | not started |
+| In Progress | partly implemented; the row says what is missing |
+| Implemented | executable code exists, evidence is manual or indirect |
+| Verified | concrete automated test or recorded test run (see traceability) |
+| Blocked | waiting for a decision or an external dependency (named in the row) |
+
+## Requirement IDs
+
+- IDs from the specification are kept (`DEP-01`, `LIB-02`, `SEC-01` …). Where one
+  specification ID covers several independent requirements it is refined with a
+  dotted suffix in the order of its bullets (`LIB-02.2` = second bullet of LIB-02).
+- Sections of the specification without IDs get new prefixes: `ARC` (architecture
+  principles, §3/§4), `CAT` (domain model and consistency, §5), `API` (interfaces, §4),
+  `UX` (§11), `PERF` and `QA` (§12), `LEG` (licenses, §2/§4), `PKG` and `DOC` (§14).
+- IDs are never reused or renumbered; removed requirements stay with status and reason.
+
+## Milestones
+
+| Phase | Gate (from the specification) | Status |
+| --- | --- | --- |
+| M0 Foundation | media slice and real decode/preview demo on the target platforms as far as runners exist; deviations documented; license inventory; PoC results; tracking | **Gate met on Linux** (2026-12-17): slice verified on Arch Linux locally and in CI; macOS/Windows build and test in CI without media tools; installers and native tool bundles open (see [poc-results.md](poc-results.md)) |
+| M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | Next; folder tree (LIB-02.2) pulled forward |
+| M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | Planned |
+| M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | Planned |
+| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
+| M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
+| M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
+| M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
+
+### M1 plan (next)
+
+Order chosen by risk and dependency:
+
+1. Lock file against two processes per data directory; `0700` data directory;
+   network-FS check on macOS/Windows (CAT-07, SEC-01.3).
+2. Job events via SSE instead of polling (API-02); job history view (LIB-02.3).
+3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
+   LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
+4. Ratings, favourites, tags, albums, smart albums, multi-select and batch operations
+   with optimistic concurrency (LIB-03.1, LIB-03.2, LIB-03.4, CAT-06).
+5. Trash with retention; intent/journal protocol for the first write operations
+   (LIB-03.6, CAT-05).
+6. Managed library with import copy and IMP-01 wizard (LIB-01.2, IMP-01).
+7. Bit-identical duplicates by hash (LIB-03.5, first part).
+8. Catalog export (metadata-only) and XMP sidecars in a protected area (LIB-04.2,
+   LIB-04.4).
+9. Automated E2E suite (QA-04), decode limits for untrusted media (SEC-01.3).
+
+## Requirements
+
+### Operating models (§3)
+
+| ID | Requirement | MS | Depends | Acceptance | Status |
+| --- | --- | --- | --- | --- | --- |
+| DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
+| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: headless binary (loopback only) verified |
+| DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | Planned |
+| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
+
+### Architecture (§3, §4)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| ARC-01 | One Rust core for desktop, server and background work | M0 | desktop reuses the server library; no second implementation | Verified |
+| ARC-02 | Modular monolith with ports and adapters, acyclic crates | M0 | Cargo dependency graph; adapters replaceable | Implemented (ADR 0001) |
+| ARC-03 | No business logic in Tauri commands, HTTP handlers, Svelte components or storage adapters | M0+ | review per change | Implemented |
+| ARC-04 | Versioned API and file formats; migration, recovery and exit strategy | M0–M7 | `/api/v1`, numbered migrations, documented export format | In Progress: API and schema versioned; export format M1 |
+| ARC-05 | Privacy by default: no outbound connections, works offline | M0+ | no network client in the code base; documented allowed connections | Implemented |
+| ARC-06 | Async, bounded, cancellable media processing; small payloads between UI and backend | M0+ | concurrency limits, cancel | In Progress: thumbnail concurrency limit, scan cancel |
+
+### Domain model and consistency (§5)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| CAT-01 | Entities of §5 with stable IDs not tied to paths | M0–M5 | ER diagram; entities in the catalog | In Progress: Library, StorageRoot, Asset, AssetLocation, Job, AuditEvent, Derivative implemented ([data-model.md](../architecture/data-model.md)); others planned |
+| CAT-02 | SHA-256 integrity, path traversal/symlink/collision/reserved-name/Unicode protection | M0 | domain and storage tests | Verified (Unix) |
+| CAT-03 | Reconciliation distinguishes unreachable, missing, changed; no purge after a failed scan; external changes keep provenance | M0 | scan tests | Verified (damaged/archived states planned) |
+| CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
+| CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no write operations yet) |
+| CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | Planned (`assets.revision` exists) |
+| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: network-FS refusal (Linux), `VACUUM INTO`, integrity check verified; process lock missing |
+
+### Library (§6)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| LIB-01.1 | Reference existing folders recursively in place, read-only | M0 | originals byte-identical after scans | Verified |
+| LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Planned |
+| LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; NAS not tested |
+| LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
+| LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | | In Progress: sorted timeline with source shown; grouping M1 |
+| LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
+| LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | | Planned |
+| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | | In Progress: virtualized grid, size, keyboard; list, sort/filter, multi-select M1 |
+| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
+| LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
+| LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
+| LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Planned |
+| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | Planned |
+| LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
+| LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | Planned |
+| LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | | Planned |
+| LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | Planned |
+| LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | In Progress: EXIF verified; IPTC/XMP planned |
+| LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | | Planned |
+| LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |
+| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Planned |
+
+### Photo and video workshop (§7)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | In Progress: JPEG, PNG, AVIF verified with fixtures; HEIC metadata seen on real files; WebP/TIFF/GIF untested; unsupported files → placeholder |
+| MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample) |
+| MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
+| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Planned |
+| VID-01.1 | Video playback with compatible previews | M3 | | Planned |
+| VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
+| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |
+
+### Storage (§8)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
+| STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | In Progress: offline/swapped root detection verified |
+| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | Planned |
+| STO-03 | Four storage modes, migration, replication, offline cache | M4 | | Planned |
+
+### Import (§9)
+
+| ID | Requirement | MS | Status |
+| --- | --- | --- | --- |
+| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | Planned |
+| IMP-02 | Apple Photos via PhotoKit (macOS) and exported folders | M4 | Planned |
+| IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | Planned |
+| IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | Planned |
+
+### Identity, security, operations (§10)
+
+| ID | Requirement | MS | Acceptance | Status |
+| --- | --- | --- | --- | --- |
+| IAM-01.1 | Local single user without account; OS user controls access | M0 | | Implemented (per-start access key, ADR 0006) |
+| IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Planned |
+| IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Planned |
+| IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Planned |
+| IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: CSRF guards and login rate limit exist |
+| IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |
+| SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
+| SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |
+| SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation and timeouts; explicit limits and sandboxing planned |
+| SEC-01.4 | Log redaction, default offline, documented outbound connections, no telemetry | M0 | | Implemented |
+| SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | In Progress: threat model, cargo-deny, npm audit; SBOM/notices M7 |
+| OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | In Progress: consistent catalog snapshot (`backup_to`) verified |
+| OPS-01.2 | Verified restore tests, documented backup responsibilities | M5 | | Planned |
+| OPS-01.3 | Reconciliation and integrity report, safe repair suggestions, never delete unknown files | M1 | | In Progress: `integrity_check`; reconciliation verified |
+
+### Interfaces (§4)
+
+| ID | Requirement | MS | Status |
+| --- | --- | --- | --- |
+| API-01 | REST/JSON with OpenAPI as primary interface; binary data via HTTP | M0 | Verified (drift tests in Rust and web) |
+| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Planned (M0 polls) |
+| API-03 | Narrow desktop IPC for native dialogs and bootstrap only | M0 | Implemented (`select_folder`) |
+| API-04 | Server/client API compatibility negotiation | M5 | Planned |
+
+### UX (§11)
+
+| ID | Requirement | MS | Status |
+| --- | --- | --- | --- |
+| UX-01 | One SPA for desktop and browser | M0 | Verified (Chromium E2E, desktop manual) |
+| UX-02 | Own design system, wireframes in `docs/design`, own icon | M0 | Implemented ([design-concept.md](../design/design-concept.md)) |
+| UX-03 | First start: local, choose folder or create library, scan, images during scan, skippable | M0 | Implemented (browser-verified) |
+| UX-04 | Accessibility: keyboard, focus, ARIA, contrast, no colour-only states, accessible dialogs | M0+ | In Progress: no screen-reader or contrast audit yet |
+| UX-05 | English and German (CH) with i18n from day one | M0 | Verified (completeness test) |
+| UX-06 | Configurability with reset and safe fallback (theme, thumbnail size, panels, shortcuts, scaling) | M0–M2 | In Progress: theme, language, size, details panel, reset |
+| UX-07 | Clear empty states, progress and cancel for long jobs, per-item errors, no false success | M0 | Implemented |
+| UX-08 | Responsive browser view, mobile core flows | M6 | Planned |
+
+### Performance and quality (§12)
+
+| ID | Requirement | MS | Status |
+| --- | --- | --- | --- |
+| PERF-01 | 100k catalog test; 1M synthetic records scaling test | M1 | Planned |
+| PERF-02 | Warm start < 2 s to usable library (documented hardware) | M1 | Planned (first numbers in poc-results) |
+| PERF-03 | Search p95 < 200 ms on 100k | M1 | Planned |
+| PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | Planned (virtualized grid exists) |
+| PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | In Progress |
+| QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
+| QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
+| QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |
+| QA-04 | Web and desktop E2E with reproducible media | M1 | In Progress: manual CDP runs |
+| QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
+| QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Planned |
+
+### Licensing, packaging, documentation (§2, §4, §14)
+
+| ID | Requirement | MS | Status |
+| --- | --- | --- | --- |
+| LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md)) |
+| LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | Blocked: owner decision on codecs and product license |
+| PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Planned |
+| PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
+| DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |
+| DOC-02 | User manual DE/EN, test report, release notes | M7 | Planned |
+
+## Toolchain and dependency changes
+
+| Date | Change | Reason |
+| --- | --- | --- |
+| 2026-12-17 | Rust 1.97.0 → 1.100.1 (`rust-toolchain.toml`) | match the tested local Arch toolchain; CI installs the pin |
+| 2026-12-17 | `jiff` 1.1.1 added | local time zone offset at a given instant (ADR 0005) |
+| 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |

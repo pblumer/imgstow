@@ -66,8 +66,7 @@ fn io_err(context: &str, err: std::io::Error) -> AppError {
 /// Canonical root, verified to be the folder that was registered.
 fn canonical_root(root: &StorageRoot) -> AppResult<PathBuf> {
     let registered = Path::new(&root.location);
-    let canonical = registered
-        .canonicalize()
+    let canonical = dunce::canonicalize(registered)
         .map_err(|e| AppError::Unavailable(format!("folder '{}' is not reachable: {e}", root.display_name)))?;
     if canonical != registered {
         return Err(AppError::Unavailable(format!(
@@ -102,9 +101,8 @@ fn confined_file(root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<Path
             }
         }
     }
-    let resolved = candidate
-        .canonicalize()
-        .map_err(|e| io_err(&format!("cannot open '{}'", path.as_str()), e))?;
+    let resolved =
+        dunce::canonicalize(candidate).map_err(|e| io_err(&format!("cannot open '{}'", path.as_str()), e))?;
     if !resolved.starts_with(&base) {
         return Err(AppError::Forbidden(format!(
             "'{}' points outside its folder",
@@ -276,8 +274,7 @@ impl StorageProvider for FilesystemStorage {
             ));
         }
         blocking(move || {
-            let canonical = path
-                .canonicalize()
+            let canonical = dunce::canonicalize(&path)
                 .map_err(|e| io_err(&format!("folder '{}' cannot be opened", path.display()), e))?;
             if !canonical.is_dir() {
                 return Err(AppError::InvalidInput(format!(

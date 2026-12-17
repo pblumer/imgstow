@@ -1,0 +1,34 @@
+# Architecture decision records
+
+Each ADR records one decision with its context, the alternatives considered and the
+consequences. Status values: Proposed, Accepted, Superseded (with a link), Deprecated.
+A decision is changed by a new ADR, not by rewriting an accepted one; small factual
+corrections are fine.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-modular-monolith-ports-and-adapters.md) | Modular monolith with ports and adapters | Accepted |
+| [0002](0002-sqlite-catalog-with-sqlx.md) | SQLite catalog with sqlx runtime queries | Accepted |
+| [0003](0003-native-media-tools-as-subprocesses.md) | Native media tools as isolated subprocesses | Accepted |
+| [0004](0004-referenced-folders-and-reconciliation.md) | Referenced folders are read-only; reconciliation never deletes | Accepted |
+| [0005](0005-asset-identity-and-capture-time.md) | Asset identity, content hash and capture time provenance | Accepted |
+| [0006](0006-local-api-security.md) | Local API security: access key, session cookie, request guards | Accepted |
+| [0007](0007-shared-spa-and-generated-api-types.md) | One Svelte SPA for desktop and browser; API types generated from OpenAPI | Accepted |
+| [0008](0008-desktop-host-on-embedded-loopback-api.md) | Desktop host loads the embedded loopback API | Accepted |
+| [0009](0009-dependency-and-license-policy.md) | Dependency and license policy | Accepted |
+| [0010](0010-physical-folder-tree.md) | Physical folder tree from stored parent paths | Accepted |
+
+Template:
+
+```markdown
+# NNNN Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+- Requirements: IDs from docs/planning/development-program.md
+
+## Context
+## Decision
+## Alternatives considered
+## Consequences
+```
