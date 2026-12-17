@@ -23,6 +23,10 @@ pub async fn serve(method: Method, uri: Uri) -> Response {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let path = uri.path().trim_start_matches('/');
+    // Debug builds read the files from disk: never let a path leave dist/.
+    if path.split('/').any(|s| s == ".." || s == ".") || path.contains('\\') || path.contains('%') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if !path.is_empty()
         && let Some(file) = WebAssets::get(path)
     {

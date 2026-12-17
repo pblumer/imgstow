@@ -70,17 +70,21 @@ pub struct LoginRequest {
 pub async fn login(State(state): State<ApiState>, ApiJson(body): ApiJson<LoginRequest>) -> ApiResult<Response> {
     match state.sessions.login(&body.access_key) {
         Ok(token) => {
+            tracing::info!("session created");
             let mut response = StatusCode::NO_CONTENT.into_response();
             response
                 .headers_mut()
                 .insert(header::SET_COOKIE, state.sessions.session_cookie(&token));
             Ok(response)
         }
-        Err(LoginError::InvalidKey) => Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthenticated",
-            "the access key is not valid",
-        )),
+        Err(LoginError::InvalidKey) => {
+            tracing::warn!("sign-in with a wrong access key");
+            Err(ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+                "the access key is not valid",
+            ))
+        }
         Err(LoginError::TooManyAttempts) => Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_requests",

@@ -444,10 +444,22 @@ async fn web_ui_paths_never_fall_through_to_the_api_or_the_file_system() {
     );
     assert!(reply.header("content-type").starts_with("text/html"));
     assert!(reply.header("content-security-policy").contains("default-src 'self'"));
-    for path in ["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/missing.js"] {
+    // apps/web/package.json exists next to dist/: a traversal would serve it.
+    for path in [
+        "/../package.json",
+        "/assets/../../package.json",
+        "/%2e%2e/package.json",
+        "/..%2fpackage.json",
+        "/..\\package.json",
+        "/missing.js",
+    ] {
         let reply = send(&env.router, Method::GET, path, Req::default()).await;
-        assert!(!String::from_utf8_lossy(&reply.body).contains("root:"), "{path}");
-        assert_ne!(reply.status, StatusCode::OK, "{path}");
+        let body = String::from_utf8_lossy(&reply.body);
+        assert!(
+            !body.contains("\"devDependencies\""),
+            "{path} leaked a file outside dist"
+        );
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{path}");
     }
 }
 

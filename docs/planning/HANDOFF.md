@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after step 7, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after step 6b desktop, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -109,12 +109,29 @@ Status: 2026-12-17 (updated after step 7, local session). Branch `claude/tender-
   repo): sign-in link, key removed from URL, cookie not readable by JS, 46-item library,
   selection by click and keys, details, dark mode, de-CH, no CSP violations or exceptions
   (only the expected 422 for the two broken fixtures).
+- `apps/desktop` (step 6b, done): Tauri 2.13.1 host (`imgstow-desktop`, excluded from
+  `default-members` because it needs the system WebView). Starts the same host wiring as
+  the server on `127.0.0.1:0` with `FolderPolicy::AnyLocalFolder`, data in the OS app
+  data dir (Linux: `~/.local/share/imgstow.desktop`), bundled tools from
+  `<resources>/tools` if present. Window loads the sign-in link (fresh key per start);
+  navigation restricted to that origin; the only IPC command `select_folder`
+  (tauri-plugin-dialog 2.9) is declared in `build.rs` and granted by
+  `capabilities/main.json` to `http://127.0.0.1:*` only (`local: false`). CSP comes from
+  the API. Icons generated from `icons/app-icon.svg` (own design) with `tauri icon`.
+  Verified on Arch/WebKitGTK 2.54.5: window starts, embedded API listens, the UI signs in
+  by itself ("session created" 0.4 s after start). NOT yet verified: native folder dialog
+  (needs a click), bundling/installers, Windows/macOS.
+  Identifier `imgstow.desktop` is provisional (product decision).
+- API: sign-in success/failure is logged (without the key). `web::serve` additionally
+  refuses `..`, `.`, `\` and `%` in UI paths (rust-embed already blocks traversal;
+  test covers a real file next to dist/).
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
-NOTE: `Cargo.toml` members are temporarily restricted to the existing crates so the
-workspace compiles. The full member list is: domain, application, catalog, storage,
-metadata, media, api, apps/server, apps/desktop (default-members exclude desktop).
+Workspace members: domain, application, catalog, storage, metadata, media, api,
+apps/server, apps/desktop, tests/integration (default-members exclude desktop).
+Building the server with the UI: `npm ci && npm run build` in `apps/web` first (release
+builds embed `apps/web/dist` at compile time).
 
 ## Next steps (planned design)
 
@@ -138,13 +155,13 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
    SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
    mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.
-6. SERVER DONE, DESKTOP NEXT — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
+6. DONE — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
    prints login URL with key in fragment). `apps/desktop` Tauri 2.13: embedded API on
    127.0.0.1:0, window loads it with bootstrap key; single command `select_folder`
    granted to the loopback origin only.
 7. DONE — `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
    details panel, job status bar, i18n en + de-CH, dark/light/system.
-8. Docs: README, development-program (IDs, status), traceability matrix, architecture
+8. NEXT — Docs: README, development-program (IDs, status), traceability matrix, architecture
    overview + ER, ADRs 0001-0009, threat model, design concept + wireframes + icon,
    license inventory (no product license chosen), PoC results, CI workflow.
 
