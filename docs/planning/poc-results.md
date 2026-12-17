@@ -27,7 +27,7 @@ was actually run; gaps are listed as such.
 | Catalog | SQLite via sqlx, WAL, STRICT, keyset paging, migrations 0001–0002 incl. backfill on a real catalog copy | works; timeline page of 200 items in 4–7 ms (200 assets) | 100k/1M benchmark in M1 |
 | Local/remote API | axum on loopback, session cookie, guards, OpenAPI drift tests, SPA embedded | works in browser and Tauri WebView | remote mode with accounts and TLS in M5 |
 | Desktop packaging | Tauri 2 host built and run on Linux | window, auto sign-in and native folder dialog work | installers, signing, Windows/macOS runs in M7 (bundled native tools pending license review) |
-| Cross-platform core | CI on macOS 15 and Windows 2025 without media tools | macOS: green after making Unix-only tests portable (APFS refuses non-UTF-8 names); Windows: see the latest CI run | install media tools on macOS/Windows runners (Homebrew / prebuilt LGPL builds) in M1/M7 |
+| Cross-platform core | CI on macOS 15 and Windows 2025 without media tools | green on both (CI run 50164689349) after three fixes found by CI: Unix-only tests made portable (APFS refuses non-UTF-8 names), LF line endings pinned (CRLF broke the OpenAPI drift test), and canonical paths without the Windows `\\?\` prefix (`dunce`) | install media tools on macOS/Windows runners (Homebrew / prebuilt LGPL builds) in M1/M7 |
 
 ## Measurements
 

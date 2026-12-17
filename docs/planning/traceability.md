@@ -11,7 +11,8 @@ Recorded evidence runs:
   (86 tests), `npm run check`, `npm run lint`, `npm test` (26), `npm run build`.
 - **CI** GitHub Actions `ci` workflow on branch `claude/tender-edison-v2xcwc`: Arch Linux
   with media tools (all tests, clippy, fmt, desktop build), macOS 15 and Windows 2025
-  (tests without media tools), web checks, cargo-deny. Results are in the run history.
+  (tests without media tools), web checks, cargo-deny. Results are in the run history;
+  first fully green run: 50164689349 (2026-12-17).
 - **E1** browser E2E, headless Chromium 159 over CDP against `imgstow-server` with 46 and
   68 synthetic files (sign-in, grid, details, dark mode, de-CH, folder tree, breadcrumb,
   include-subfolders, empty states; no CSP violations or exceptions), 2026-12-17.
