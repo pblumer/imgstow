@@ -224,4 +224,5 @@ Order chosen by risk and dependency:
 | --- | --- | --- |
 | 2026-12-17 | Rust 1.97.0 → 1.100.1 (`rust-toolchain.toml`) | match the tested local Arch toolchain; CI installs the pin |
 | 2026-12-17 | `jiff` 1.1.1 added | local time zone offset at a given instant (ADR 0005) |
+| 2026-12-17 | `dunce` 1.0.5 as direct dependency (was transitive) | canonical paths without the Windows `\\?\` prefix in storage, catalog and server |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |
