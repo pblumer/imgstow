@@ -8,11 +8,11 @@
 //! * Nothing is ever deleted from the catalog by a scan.
 //! * A changed file keeps its asset identity; the change is audited.
 
+use crate::AppError;
 use crate::model::*;
 use crate::ports::{DiscoveredFile, ScanEvent};
 use crate::service::App;
 use crate::thumbnails::THUMBNAIL_EDGE;
-use crate::AppError;
 use imgstow_domain::{AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LocationId};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -32,9 +32,15 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
     let mut progress = JobProgress::default();
 
     if let Err(err) = inner.storage.check_available(&root).await {
-        let _ = inner.catalog.set_root_availability(root.id, Availability::Offline).await;
+        let _ = inner
+            .catalog
+            .set_root_availability(root.id, Availability::Offline)
+            .await;
         let message = format!("folder is not reachable; nothing was changed in the library ({err})");
-        let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+        let _ = inner
+            .catalog
+            .finish_job(job, JobStatus::Failed, &progress, Some(&message))
+            .await;
         return;
     }
     let _ = inner.catalog.set_root_availability(root.id, Availability::Online).await;
@@ -79,7 +85,10 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
             ScanEvent::Problem { item, message } => {
                 walk_complete = false;
                 progress.error_count += 1;
-                let _ = inner.catalog.add_job_issue(job, IssueSeverity::Error, &item, &message).await;
+                let _ = inner
+                    .catalog
+                    .add_job_issue(job, IssueSeverity::Error, &item, &message)
+                    .await;
             }
         }
         if last_report.elapsed() >= PROGRESS_INTERVAL {
@@ -94,7 +103,12 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
     if cancel.is_cancelled() {
         let _ = inner
             .catalog
-            .finish_job(job, JobStatus::Cancelled, &progress, Some("cancelled; already cataloged items are kept"))
+            .finish_job(
+                job,
+                JobStatus::Cancelled,
+                &progress,
+                Some("cancelled; already cataloged items are kept"),
+            )
             .await;
         return;
     }
@@ -102,12 +116,18 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         Ok(Ok(())) => {}
         Ok(Err(err)) => {
             let message = format!("scan aborted: {err}");
-            let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+            let _ = inner
+                .catalog
+                .finish_job(job, JobStatus::Failed, &progress, Some(&message))
+                .await;
             return;
         }
         Err(err) => {
             let message = format!("scan worker failed: {err}");
-            let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+            let _ = inner
+                .catalog
+                .finish_job(job, JobStatus::Failed, &progress, Some(&message))
+                .await;
             return;
         }
     }
@@ -116,7 +136,10 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
     let still_available = inner.storage.check_available(&root).await.is_ok();
     let mut message = None;
     if !still_available {
-        let _ = inner.catalog.set_root_availability(root.id, Availability::Offline).await;
+        let _ = inner
+            .catalog
+            .set_root_availability(root.id, Availability::Offline)
+            .await;
         message = Some("folder became unreachable during the scan; no files were marked missing".to_owned());
     } else if !walk_complete {
         message = Some("some folders could not be read; no files were marked missing".to_owned());
@@ -136,7 +159,10 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
     } else {
         JobStatus::Succeeded
     };
-    let _ = inner.catalog.finish_job(job, status, &progress, message.as_deref()).await;
+    let _ = inner
+        .catalog
+        .finish_job(job, status, &progress, message.as_deref())
+        .await;
     let _ = inner
         .catalog
         .append_audit(
@@ -198,7 +224,10 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
     }
     let capture = metadata
         .capture_time
-        .or_else(|| file.modified_at.map(|m| CaptureTime::from_utc(m, CaptureTimeSource::FileModified)))
+        .or_else(|| {
+            file.modified_at
+                .map(|m| CaptureTime::from_utc(m, CaptureTimeSource::FileModified))
+        })
         .unwrap_or_else(|| CaptureTime::from_utc(OffsetDateTime::now_utc(), CaptureTimeSource::Cataloged));
 
     match known {

@@ -52,10 +52,8 @@ pub struct CaptureTime {
     pub source: CaptureTimeSource,
 }
 
-const LOCAL_FMT: &[FormatItem<'static>] =
-    format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
-const EXIF_FMT: &[FormatItem<'static>] =
-    format_description!("[year]:[month]:[day] [hour]:[minute]:[second]");
+const LOCAL_FMT: &[FormatItem<'static>] = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]");
+const EXIF_FMT: &[FormatItem<'static>] = format_description!("[year]:[month]:[day] [hour]:[minute]:[second]");
 const OFFSET_FMT: &[FormatItem<'static>] = format_description!("[offset_hour sign:mandatory]:[offset_minute]");
 
 impl CaptureTime {
@@ -98,7 +96,9 @@ impl CaptureTime {
             Some(offset) => self.local.assume_offset(offset).to_offset(UtcOffset::UTC),
             None => self.local.assume_utc(),
         };
-        PrimitiveDateTime::new(utc.date(), utc.time()).format(LOCAL_FMT).unwrap_or_default()
+        PrimitiveDateTime::new(utc.date(), utc.time())
+            .format(LOCAL_FMT)
+            .unwrap_or_default()
     }
 
     pub fn parse_local(value: &str) -> Option<PrimitiveDateTime> {
@@ -135,7 +135,8 @@ mod tests {
 
     #[test]
     fn invalid_offset_is_treated_as_unknown() {
-        let t = CaptureTime::from_exif("2023:07:14 18:30:05", Some("garbage"), CaptureTimeSource::ExifOriginal).unwrap();
+        let t =
+            CaptureTime::from_exif("2023:07:14 18:30:05", Some("garbage"), CaptureTimeSource::ExifOriginal).unwrap();
         assert_eq!(t.offset, None);
     }
 }

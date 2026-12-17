@@ -136,10 +136,7 @@ impl MediaFormat {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        TABLE
-            .iter()
-            .map(|(_, f)| *f)
-            .find(|f| f.as_str() == value)
+        TABLE.iter().map(|(_, f)| *f).find(|f| f.as_str() == value)
     }
 
     /// Formats that carry EXIF in a container the metadata reader understands.
@@ -157,8 +154,14 @@ mod tests {
     fn classifies_by_extension_case_insensitive() {
         assert_eq!(MediaFormat::from_file_name("IMG_0001.JPG"), Some(MediaFormat::Jpeg));
         assert_eq!(MediaFormat::from_file_name("a.b.heic"), Some(MediaFormat::Heif));
-        assert_eq!(MediaFormat::from_file_name("clip.MOV").map(|f| f.kind()), Some(MediaKind::Video));
-        assert_eq!(MediaFormat::from_file_name("DSC_1.NEF").map(|f| f.kind()), Some(MediaKind::Raw));
+        assert_eq!(
+            MediaFormat::from_file_name("clip.MOV").map(|f| f.kind()),
+            Some(MediaKind::Video)
+        );
+        assert_eq!(
+            MediaFormat::from_file_name("DSC_1.NEF").map(|f| f.kind()),
+            Some(MediaKind::Raw)
+        );
         assert_eq!(MediaFormat::from_file_name("notes.txt"), None);
         assert_eq!(MediaFormat::from_file_name("jpg"), None);
         assert_eq!(MediaFormat::from_file_name("trailing."), None);

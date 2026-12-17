@@ -101,7 +101,11 @@ impl App {
         self.inner.catalog.create_library(&library).await?;
         self.inner
             .catalog
-            .append_audit("library.create", &library.id.to_string(), json!({ "name": library.name }))
+            .append_audit(
+                "library.create",
+                &library.id.to_string(),
+                json!({ "name": library.name }),
+            )
             .await?;
         Ok(library)
     }
@@ -208,7 +212,9 @@ impl App {
             .await?
             .ok_or_else(|| AppError::NotFound(format!("storage root {root_id}")))?;
         if let Some(active) = self.inner.catalog.active_job_for_root(root_id).await? {
-            return Err(AppError::Conflict(format!("a scan of this folder is already running (job {active})")));
+            return Err(AppError::Conflict(format!(
+                "a scan of this folder is already running (job {active})"
+            )));
         }
         let job = Job {
             id: JobId::new(),
@@ -288,7 +294,10 @@ impl App {
 
     pub async fn list_assets(&self, library: LibraryId, cursor: Option<&str>, limit: u32) -> AppResult<AssetPage> {
         self.require_library(library).await?;
-        self.inner.catalog.list_assets(library, cursor, limit.clamp(1, 500)).await
+        self.inner
+            .catalog
+            .list_assets(library, cursor, limit.clamp(1, 500))
+            .await
     }
 
     pub async fn get_asset(&self, id: AssetId) -> AppResult<AssetDetail> {

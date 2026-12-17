@@ -54,9 +54,18 @@ macro_rules! id_type {
 }
 
 id_type!(LibraryId, "Identifier of a library.");
-id_type!(StorageRootId, "Identifier of a storage root (a referenced folder, later a bucket prefix).");
-id_type!(AssetId, "Identifier of a logical asset, independent of its physical copies.");
-id_type!(LocationId, "Identifier of one physical copy (file or object) of an asset.");
+id_type!(
+    StorageRootId,
+    "Identifier of a storage root (a referenced folder, later a bucket prefix)."
+);
+id_type!(
+    AssetId,
+    "Identifier of a logical asset, independent of its physical copies."
+);
+id_type!(
+    LocationId,
+    "Identifier of one physical copy (file or object) of an asset."
+);
 id_type!(JobId, "Identifier of a durable background job.");
 
 #[cfg(test)]

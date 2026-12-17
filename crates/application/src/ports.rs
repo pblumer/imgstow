@@ -32,6 +32,7 @@ pub trait CatalogRepository: Send + Sync {
     async fn insert_asset_with_location(&self, asset: &NewAsset, location: &NewLocation, job: JobId) -> AppResult<()>;
     /// Records changed content of an existing location (external modification)
     /// and refreshes the asset's metadata. The asset keeps its identity.
+    #[allow(clippy::too_many_arguments)]
     async fn update_location_content(
         &self,
         location: LocationId,
@@ -46,7 +47,13 @@ pub trait CatalogRepository: Send + Sync {
     ) -> AppResult<()>;
     /// Marks a location as seen by `job` (present again if it was missing) and
     /// records the current size and modification time.
-    async fn mark_location_seen(&self, location: LocationId, job: JobId, size_bytes: u64, modified_at: Option<OffsetDateTime>) -> AppResult<()>;
+    async fn mark_location_seen(
+        &self,
+        location: LocationId,
+        job: JobId,
+        size_bytes: u64,
+        modified_at: Option<OffsetDateTime>,
+    ) -> AppResult<()>;
     /// Marks present locations below the root that were not seen by `job` as
     /// missing. Only called after a complete scan of a reachable root.
     async fn mark_unseen_missing(&self, root: StorageRootId, job: JobId) -> AppResult<u64>;
@@ -55,11 +62,20 @@ pub trait CatalogRepository: Send + Sync {
     async fn get_asset(&self, id: AssetId) -> AppResult<Option<AssetDetail>>;
     /// Location suitable for reading the original: present and on a root that
     /// is not known to be offline.
-    async fn readable_location(&self, asset: AssetId) -> AppResult<Option<(StorageRoot, RelativeMediaPath, String, MediaFormat)>>;
+    async fn readable_location(
+        &self,
+        asset: AssetId,
+    ) -> AppResult<Option<(StorageRoot, RelativeMediaPath, String, MediaFormat)>>;
 
     async fn create_job(&self, job: &Job) -> AppResult<()>;
     async fn update_job_progress(&self, id: JobId, progress: &JobProgress) -> AppResult<()>;
-    async fn finish_job(&self, id: JobId, status: JobStatus, progress: &JobProgress, message: Option<&str>) -> AppResult<()>;
+    async fn finish_job(
+        &self,
+        id: JobId,
+        status: JobStatus,
+        progress: &JobProgress,
+        message: Option<&str>,
+    ) -> AppResult<()>;
     /// Records a per-item problem. Warnings do not count as errors.
     async fn add_job_issue(&self, id: JobId, severity: IssueSeverity, item: &str, message: &str) -> AppResult<()>;
     async fn get_job(&self, id: JobId) -> AppResult<Option<Job>>;
@@ -69,8 +85,19 @@ pub trait CatalogRepository: Send + Sync {
     /// Marks jobs left in `running`/`queued` by a previous process as interrupted.
     async fn mark_stale_jobs_interrupted(&self) -> AppResult<u64>;
 
-    async fn get_derivative(&self, library: LibraryId, sha256: &str, variant: &str) -> AppResult<Option<DerivativeRecord>>;
-    async fn put_derivative(&self, library: LibraryId, sha256: &str, variant: &str, record: &DerivativeRecord) -> AppResult<()>;
+    async fn get_derivative(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        variant: &str,
+    ) -> AppResult<Option<DerivativeRecord>>;
+    async fn put_derivative(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        variant: &str,
+        record: &DerivativeRecord,
+    ) -> AppResult<()>;
 
     async fn append_audit(&self, action: &str, subject: &str, details: serde_json::Value) -> AppResult<()>;
 }
@@ -88,7 +115,10 @@ pub struct DiscoveredFile {
 pub enum ScanEvent {
     File(DiscoveredFile),
     /// An entry that could not be read or is not representable.
-    Problem { item: String, message: String },
+    Problem {
+        item: String,
+        message: String,
+    },
 }
 
 /// Capabilities of a storage provider, versioned with the API.
@@ -118,7 +148,12 @@ pub trait StorageProvider: Send + Sync {
 
     /// Walks the root and sends discovered media files. Blocking work runs on
     /// a blocking thread. Symbolic links are not followed.
-    async fn scan(&self, root: &StorageRoot, events: tokio::sync::mpsc::Sender<ScanEvent>, cancel: CancellationToken) -> AppResult<()>;
+    async fn scan(
+        &self,
+        root: &StorageRoot,
+        events: tokio::sync::mpsc::Sender<ScanEvent>,
+        cancel: CancellationToken,
+    ) -> AppResult<()>;
 
     /// Computes the SHA-256 of an original (hex, lowercase).
     async fn sha256(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<String>;

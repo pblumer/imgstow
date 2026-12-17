@@ -115,16 +115,31 @@ mod tests {
 
     #[test]
     fn rejects_traversal_and_absolute_paths() {
-        assert_eq!(RelativeMediaPath::new("../x.jpg"), Err(RelativePathError::ForbiddenComponent));
-        assert_eq!(RelativeMediaPath::new("a/../../x.jpg"), Err(RelativePathError::ForbiddenComponent));
-        assert_eq!(RelativeMediaPath::new("a//x.jpg"), Err(RelativePathError::ForbiddenComponent));
-        assert_eq!(RelativeMediaPath::new("./x.jpg"), Err(RelativePathError::ForbiddenComponent));
+        assert_eq!(
+            RelativeMediaPath::new("../x.jpg"),
+            Err(RelativePathError::ForbiddenComponent)
+        );
+        assert_eq!(
+            RelativeMediaPath::new("a/../../x.jpg"),
+            Err(RelativePathError::ForbiddenComponent)
+        );
+        assert_eq!(
+            RelativeMediaPath::new("a//x.jpg"),
+            Err(RelativePathError::ForbiddenComponent)
+        );
+        assert_eq!(
+            RelativeMediaPath::new("./x.jpg"),
+            Err(RelativePathError::ForbiddenComponent)
+        );
         assert_eq!(RelativeMediaPath::new("/etc/passwd"), Err(RelativePathError::Absolute));
         assert_eq!(RelativeMediaPath::new("C:/x.jpg"), Err(RelativePathError::Absolute));
         assert_eq!(RelativeMediaPath::new("a\0b"), Err(RelativePathError::Nul));
         assert_eq!(RelativeMediaPath::new(""), Err(RelativePathError::Empty));
         assert!(RelativeMediaPath::new("2024/Ferien/IMG 1.jpg").is_ok());
-        assert!(RelativeMediaPath::new("..hidden.jpg").is_ok(), "dots inside names are allowed");
+        assert!(
+            RelativeMediaPath::new("..hidden.jpg").is_ok(),
+            "dots inside names are allowed"
+        );
     }
 
     #[test]

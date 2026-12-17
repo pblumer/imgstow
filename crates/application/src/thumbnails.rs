@@ -62,12 +62,16 @@ impl App {
             && existing.generator == generator
         {
             return Err(AppError::Unsupported(
-                existing.error.unwrap_or_else(|| "thumbnail could not be generated".into()),
+                existing
+                    .error
+                    .unwrap_or_else(|| "thumbnail could not be generated".into()),
             ));
         }
 
         let source = inner.storage.local_file(&root, &relative).await?;
-        let parent = output.parent().ok_or_else(|| AppError::internal("invalid cache path"))?;
+        let parent = output
+            .parent()
+            .ok_or_else(|| AppError::internal("invalid cache path"))?;
         tokio::fs::create_dir_all(parent).await.map_err(AppError::internal)?;
         let temp = parent.join(format!(".{}.{}.tmp.jpg", sha256, imgstow_domain::JobId::new()));
 
@@ -82,7 +86,11 @@ impl App {
                         root.library_id,
                         &sha256,
                         &variant,
-                        &DerivativeRecord { status: DerivativeStatus::Ready, generator, error: None },
+                        &DerivativeRecord {
+                            status: DerivativeStatus::Ready,
+                            generator,
+                            error: None,
+                        },
                     )
                     .await?;
                 Ok(output)
