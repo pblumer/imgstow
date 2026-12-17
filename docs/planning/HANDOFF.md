@@ -185,9 +185,9 @@ builds embed `apps/web/dist` at compile time).
 
 ## M1 — next (order and details in development-program.md "M1 plan")
 
-Highest priority from the PoC: the first scan costs ~84 ms per file, dominated by one
-`vipsheader` process per file (~74 ms start-up). Batch header reads (`vipsheader`
-accepts many files: 200 in 0.1 s) and bounded parallel metadata extraction. Then: data
+DONE on branch `claude/m1-scan-throughput`: scan throughput (in-process JPEG/PNG/GIF
+headers, bounded parallel scan, non-blocking thumbnail pre-generation; 200 JPEGs
+16.8 s → 0.23 s, 200 HEIC 2.4 s). Next: data
 dir lock, SSE job events, timeline grouping/sort/filter with 100k/1M benchmarks,
 ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session

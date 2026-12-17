@@ -18,8 +18,10 @@ use crate::service::App;
 use crate::thumbnails::THUMBNAIL_EDGE;
 use imgstow_domain::{AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LocationId};
 use serde_json::json;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(400);
@@ -56,56 +58,79 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         tokio::spawn(async move { storage.scan(&root, tx, cancel).await })
     };
 
+    // Files are hashed and their metadata read concurrently (bounded); events
+    // are only taken from the walker while a slot is free (back-pressure).
+    let concurrency = inner.config.scan_concurrency.max(1);
+    let inserts = Arc::new(tokio::sync::Mutex::new(()));
+    let mut tasks: JoinSet<(DiscoveredFile, Result<Outcome, AppError>)> = JoinSet::new();
+    let mut events_open = true;
     let mut walk_complete = true;
     let mut last_report = Instant::now();
-    while let Some(event) = rx.recv().await {
-        if cancel.is_cancelled() {
-            break;
-        }
-        match event {
-            ScanEvent::File(file) => {
-                progress.discovered += 1;
-                match process_file(&app, job, &root, &file).await {
+    while events_open || !tasks.is_empty() {
+        tokio::select! {
+            () = cancel.cancelled() => {
+                tasks.abort_all();
+                break;
+            }
+            Some(joined) = tasks.join_next(), if !tasks.is_empty() => {
+                let (item, result) = match joined {
+                    Ok((file, result)) => (file.path.as_str().to_owned(), result),
+                    Err(err) => ("(scan task)".to_owned(), Err(AppError::internal(err))),
+                };
+                match result {
                     Ok(Outcome::Added(asset)) => {
                         progress.added += 1;
-                        prewarm_thumbnail(&app, asset).await;
+                        prewarm_thumbnail(&app, asset);
                     }
                     Ok(Outcome::Updated(asset)) => {
                         progress.updated += 1;
-                        prewarm_thumbnail(&app, asset).await;
+                        prewarm_thumbnail(&app, asset);
                     }
                     Ok(Outcome::Unchanged) => progress.unchanged += 1,
                     Err(err) => {
                         progress.error_count += 1;
                         let _ = inner
                             .catalog
-                            .add_job_issue(job, IssueSeverity::Error, file.path.as_str(), &err.to_string())
+                            .add_job_issue(job, IssueSeverity::Error, &item, &err.to_string())
                             .await;
                     }
                 }
                 progress.processed += 1;
             }
-            ScanEvent::Problem { item, message } => {
-                walk_complete = false;
-                progress.error_count += 1;
-                let _ = inner
-                    .catalog
-                    .add_job_issue(job, IssueSeverity::Error, &item, &message)
-                    .await;
-            }
-            ScanEvent::Skipped { item, message } => {
-                progress.warning_count += 1;
-                let _ = inner
-                    .catalog
-                    .add_job_issue(job, IssueSeverity::Warning, &item, &message)
-                    .await;
-            }
+            event = rx.recv(), if events_open && tasks.len() < concurrency => match event {
+                None => events_open = false,
+                Some(ScanEvent::File(file)) => {
+                    progress.discovered += 1;
+                    let (app, root, inserts) = (app.clone(), root.clone(), inserts.clone());
+                    tasks.spawn(async move {
+                        let result = process_file(&app, job, &root, &file, &inserts).await;
+                        (file, result)
+                    });
+                }
+                Some(ScanEvent::Problem { item, message }) => {
+                    walk_complete = false;
+                    progress.error_count += 1;
+                    let _ = inner
+                        .catalog
+                        .add_job_issue(job, IssueSeverity::Error, &item, &message)
+                        .await;
+                }
+                Some(ScanEvent::Skipped { item, message }) => {
+                    progress.warning_count += 1;
+                    let _ = inner
+                        .catalog
+                        .add_job_issue(job, IssueSeverity::Warning, &item, &message)
+                        .await;
+                }
+            },
         }
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             let _ = inner.catalog.update_job_progress(job, &progress).await;
             last_report = Instant::now();
         }
     }
+    // Wait for aborted tasks, so that no write of this scan happens after it ends.
+    while tasks.join_next().await.is_some() {}
     // Drain the walker. A cancelled walker returns quickly.
     drop(rx);
     let walk_result = walker.await;
@@ -202,7 +227,13 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
 /// 1: file modification times are kept in the local time zone instead of UTC.
 pub const METADATA_VERSION: u32 = 1;
 
-async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &DiscoveredFile) -> Result<Outcome, AppError> {
+async fn process_file(
+    app: &App,
+    job: JobId,
+    root: &StorageRoot,
+    file: &DiscoveredFile,
+    inserts: &tokio::sync::Mutex<()>,
+) -> Result<Outcome, AppError> {
     let inner = &app.inner;
     let known = inner.catalog.find_location(root.id, &file.path).await?;
 
@@ -296,6 +327,8 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
             Ok(Outcome::Updated(known.asset_id))
         }
         None => {
+            // Collision check and insert of concurrent new files must not interleave.
+            let _guard = inserts.lock().await;
             if let Some(other) = inner.catalog.find_colliding_path(root.id, &file.path).await? {
                 inner
                     .catalog
@@ -331,11 +364,12 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
     }
 }
 
-/// Renders the thumbnail in the background so that the first images become
-/// visible while the scan is still running. Waiting for a free render slot
-/// provides back-pressure to the scan.
-async fn prewarm_thumbnail(app: &App, asset: AssetId) {
-    let Ok(permit) = app.inner.thumbnail_slots.clone().acquire_owned().await else {
+/// Renders the thumbnail in the background when a render slot is free, so that
+/// the first images become visible while the scan is still running. The scan
+/// never waits for thumbnails: when all slots are busy the thumbnail is rendered
+/// later, on demand, when it becomes visible.
+fn prewarm_thumbnail(app: &App, asset: AssetId) {
+    let Ok(permit) = app.inner.thumbnail_slots.clone().try_acquire_owned() else {
         return;
     };
     let app = app.clone();

@@ -45,6 +45,10 @@ Last update: 2026-12-17 (end of M0 foundation documents).
 
 Order chosen by risk and dependency:
 
+0. DONE — Scan throughput (PoC finding): in-process headers for JPEG/PNG/GIF, bounded
+   parallel processing, non-blocking thumbnail pre-generation (first scan 16.8 s →
+   0.23 s for 200 JPEGs, see poc-results).
+
 1. Lock file against two processes per data directory; `0700` data directory;
    network-FS check on macOS/Windows (CAT-07, SEC-01.3).
 2. Job events via SSE instead of polling (API-02); job history view (LIB-02.3).
@@ -80,7 +84,7 @@ Order chosen by risk and dependency:
 | ARC-03 | No business logic in Tauri commands, HTTP handlers, Svelte components or storage adapters | M0+ | review per change | Implemented |
 | ARC-04 | Versioned API and file formats; migration, recovery and exit strategy | M0–M7 | `/api/v1`, numbered migrations, documented export format | In Progress: API and schema versioned; export format M1 |
 | ARC-05 | Privacy by default: no outbound connections, works offline | M0+ | no network client in the code base; documented allowed connections | Implemented |
-| ARC-06 | Async, bounded, cancellable media processing; small payloads between UI and backend | M0+ | concurrency limits, cancel | In Progress: thumbnail concurrency limit, scan cancel |
+| ARC-06 | Async, bounded, cancellable media processing; small payloads between UI and backend | M0+ | concurrency limits, cancel | In Progress: bounded scan and thumbnail concurrency, cancel; thumbnails never block the scan |
 
 ### Domain model and consistency (§5)
 
@@ -225,4 +229,5 @@ Order chosen by risk and dependency:
 | 2026-12-17 | Rust 1.97.0 → 1.100.1 (`rust-toolchain.toml`) | match the tested local Arch toolchain; CI installs the pin |
 | 2026-12-17 | `jiff` 1.1.1 added | local time zone offset at a given instant (ADR 0005) |
 | 2026-12-17 | `dunce` 1.0.5 as direct dependency (was transitive) | canonical paths without the Windows `\\?\` prefix in storage, catalog and server |
+| 2026-12-17 | `imagesize` 0.15.0 (MIT; features jpeg, png, gif) | image dimensions in process instead of one `vipsheader` process per file |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |

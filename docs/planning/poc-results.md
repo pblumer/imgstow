@@ -57,6 +57,25 @@ two hours on this machine. `vipsheader` accepts many files per call: 200 files i
 call took 0.10 s. M1 work (PERF-02, ARC-06): batch header reads, read JPEG dimensions
 from EXIF in process where reliable, and extract metadata with bounded parallelism.
 
+### Update 2026-12-17 (M1, scan throughput)
+
+Changes: JPEG/PNG/GIF dimensions read in process (`imagesize`), equal to libvips by
+test (`in_process_headers_match_libvips`); files processed with bounded concurrency
+(`scan_concurrency`, 2–8 by CPU count); thumbnail pre-generation no longer blocks the
+scan (only when a render slot is free; the rest renders on demand when visible). Same
+machine and method:
+
+| Measurement | 200 JPEG (12 MP) | 200 HEIC (12 MP, synthetic) |
+| --- | --- | --- |
+| First scan | **0.23 s** (was 16.8 s) | 2.4 s (12 ms per file; `vipsheader` still runs per HEIC file) |
+| Rescan, nothing changed | 0.05 s | 0.13 s |
+| 200 thumbnails on demand, 8 parallel requests, 4 render slots | 3.8 s | 13.2 s |
+| Same, cached | 0.22 s | 0.23 s |
+
+Extrapolated first scan of 100'000 files: under 2 minutes for JPEG, about 20 minutes
+for HEIC. Possible next steps when needed: one `vipsheader` call for several HEIC
+files; a low-priority thumbnail backfill job after the scan.
+
 Not measured yet: warm start with a large catalog (PERF-02), search latency (PERF-03),
 scroll frame times (PERF-04), memory peaks during large scans.
 

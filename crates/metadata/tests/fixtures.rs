@@ -177,17 +177,91 @@ async fn missing_tool_is_reported_not_fatal() {
         timeout: std::time::Duration::from_secs(5),
     };
     let reader = MediaMetadataReader::new(tools);
+    // JPEG headers are read in process: complete metadata without libvips.
     let m = reader
         .read(&fixture("exif-full-rot6.jpg"), MediaFormat::Jpeg)
         .await
         .unwrap();
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+    assert!(m.capture_time.is_some() && m.width.is_some());
+    assert_eq!(m.orientation, Some(6));
+    // AVIF needs libvips: a warning, no failure.
+    let m = reader.read(&fixture("photo.avif"), MediaFormat::Avif).await.unwrap();
     assert!(
         m.warnings.iter().any(|w| w.contains("not installed")),
         "{:?}",
         m.warnings
     );
-    assert!(m.capture_time.is_some(), "EXIF still works without libvips");
-    assert_eq!(m.orientation, Some(6), "falls back to the EXIF orientation");
     let status = reader.tools().await;
     assert!(status.iter().all(|t| !t.available));
+}
+
+/// The in-process header reader must report exactly what libvips reports, for
+/// every format it handles, and fall back to libvips for mislabelled files.
+#[tokio::test]
+async fn in_process_headers_match_libvips() {
+    if !have("vipsheader") || !have("vips") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture("exif-full-rot6.jpg");
+    let vips = |args: &[&str]| {
+        let ok = std::process::Command::new("vips")
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        assert!(ok, "vips {args:?}");
+    };
+    let out = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let src = source.to_str().unwrap();
+    vips(&["copy", src, &format!("{}[interlace,Q=80]", out("progressive.jpg"))]);
+    vips(&["copy", src, &format!("{}[Q=70]", out("lossy.webp"))]);
+    vips(&["copy", src, &format!("{}[lossless]", out("lossless.webp"))]);
+    vips(&["copy", src, &out("plain.png")]);
+    vips(&["copy", src, &out("anim.gif")]);
+    std::fs::copy(fixture("no-exif.png"), dir.path().join("really-a-png.jpg")).unwrap();
+
+    let mut cases: Vec<(PathBuf, MediaFormat)> = [
+        "exif-full-rot6.jpg",
+        "exif-digitized-only.jpg",
+        "exif-placeholder-date.jpg",
+        "exif-south-west.jpg",
+        "truncated.jpg",
+    ]
+    .into_iter()
+    .map(|n| (fixture(n), MediaFormat::Jpeg))
+    .collect();
+    cases.push((fixture("no-exif.png"), MediaFormat::Png));
+    for (name, format) in [
+        ("progressive.jpg", MediaFormat::Jpeg),
+        ("lossy.webp", MediaFormat::Webp),
+        ("lossless.webp", MediaFormat::Webp),
+        ("plain.png", MediaFormat::Png),
+        ("anim.gif", MediaFormat::Gif),
+        ("really-a-png.jpg", MediaFormat::Jpeg),
+    ] {
+        cases.push((dir.path().join(name), format));
+    }
+
+    for (file, format) in cases {
+        let output = std::process::Command::new("vipsheader")
+            .arg("-a")
+            .arg(&file)
+            .output()
+            .unwrap();
+        let expected = imgstow_metadata::probe::parse_vipsheader(&String::from_utf8_lossy(&output.stdout));
+        let got = reader().read(&file, format).await.unwrap();
+        if expected.width.is_none() {
+            // libvips cannot read it either (truncated.jpg): no dimensions, and the
+            // reader falls back to EXIF for the orientation as before.
+            assert_eq!((got.width, got.height), (None, None), "{}", file.display());
+            continue;
+        }
+        assert_eq!(
+            (got.width, got.height, got.orientation),
+            (expected.width, expected.height, expected.orientation),
+            "{}",
+            file.display()
+        );
+    }
 }

@@ -28,6 +28,8 @@ pub struct AppConfig {
     pub cache_dir: PathBuf,
     /// Maximum number of concurrent thumbnail renders.
     pub thumbnail_concurrency: usize,
+    /// Maximum number of files a scan hashes and reads metadata of at the same time.
+    pub scan_concurrency: usize,
 }
 
 pub(crate) struct Inner {

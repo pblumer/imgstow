@@ -80,6 +80,8 @@ pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: 
             folder_policy,
             cache_dir: data_dir.join("cache"),
             thumbnail_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4)),
+            // I/O and subprocess bound; leave headroom for thumbnails and the UI.
+            scan_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8)),
         },
     );
     app.recover().await?;

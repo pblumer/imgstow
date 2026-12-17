@@ -26,7 +26,7 @@ Recorded evidence runs:
 | DEP-04 | `apps/web`, `crates/api/src/web.rs` | `web_ui_paths_never_fall_through_to_the_api_or_the_file_system` | E1 | In Progress |
 | ARC-01 | `apps/server/src/lib.rs` (`build_app`, `start`) used by `apps/desktop` | smoke test + D1 | L1, D1 | Verified |
 | ARC-02, ARC-03 | crate layout, `crates/application/src/ports.rs` | — (structure, review) | ADR 0001 | Implemented |
-| ARC-06 | `crates/application/src/thumbnails.rs` (semaphore), `scan.rs` (cancel) | `cancellation_stops_the_walk`, `job_lifecycle_counts_issues_and_recovers_stale_jobs` | L1, CI | In Progress |
+| ARC-06 | `crates/application/src/thumbnails.rs` (semaphore), `scan.rs` (bounded `JoinSet`, cancel) | `cancellation_stops_the_walk`, `job_lifecycle_counts_issues_and_recovers_stale_jobs`, `concurrent_scan_reports_every_case_collision` | L1, CI | In Progress |
 | CAT-01 | `crates/application/src/model.rs`, `migrations/sqlite/*` | `reopening_applies_migrations_once_and_db_is_consistent` | L1, CI | In Progress |
 | CAT-02 | `crates/domain/src/path.rs`, `ids.rs`, `crates/storage/src/lib.rs` | domain unit tests (`path.rs`), `local_file_is_confined_to_the_root`, `sha256_streams_the_original`, `known_locations_roundtrip_exact_mtime_and_detect_collisions` | L1, CI (Unix) | Verified (Unix) |
 | CAT-03 | `crates/application/src/scan.rs` | `deleted_and_changed_files_are_reconciled_without_losing_identity`, `an_empty_walk_never_marks_everything_missing`, `an_unreachable_folder_fails_the_scan_and_changes_nothing`, `unseen_locations_become_missing_and_are_never_deleted`, `external_change_keeps_identity_and_replaces_metadata` | L1, CI | Verified |
@@ -39,7 +39,7 @@ Recorded evidence runs:
 | LIB-02.2 | `crates/catalog/src/repo.rs` (folder filter, `folder_counts`), `service.rs` (`folder_tree`), `FolderTree.svelte`, `ViewHeader.svelte` | `timeline_can_be_restricted_to_a_folder`, `folder_views_only_count_present_files`, `folder_tree_and_folder_timeline`, `folder_tree_adds_intermediate_folders_and_sums_counts`, `folder_paths_are_validated`, `web: tree.test.ts` | L1, CI, E1 | Verified |
 | LIB-02.4 | `apps/web/src/components/AssetGrid.svelte`, `lib/grid.ts` | `web: grid.test.ts`, `timeline_pages_are_complete_ordered_and_stable` | L1, CI, E1 | In Progress |
 | LIB-02.7 | `DetailsPanel.svelte`, `routes.rs` (`get_asset`) | `media_slice_over_http` | E1 | Implemented |
-| LIB-04.1 | `crates/metadata/src/exif.rs`, `probe.rs` | `exif_full_record`, `exif_fallbacks_and_invalid_values`, `jpeg_dimensions_and_orientation_from_libvips`, `heif_family_is_already_oriented_by_the_decoder`, `video_probe` | L1, CI | In Progress |
+| LIB-04.1 | `crates/metadata/src/exif.rs`, `probe.rs`, `lib.rs` (`in_process_header`) | `in_process_headers_match_libvips`, `exif_full_record`, `exif_fallbacks_and_invalid_values`, `jpeg_dimensions_and_orientation_from_libvips`, `heif_family_is_already_oriented_by_the_decoder`, `video_probe` | L1, CI | In Progress |
 | MED-01.1 | `crates/domain/src/media.rs`, `crates/media/src/lib.rs` | `jpeg_orientation_is_applied_exactly_once`, `heif_family_png_and_bracket_names`, `broken_content_is_unsupported`, `broken_images_degrade_to_warnings` | L1, CI | In Progress |
 | MED-01.2 | `crates/media/src/lib.rs` (RAW via vips) | — (no RAW sample) | — | In Progress (unverified) |
 | MED-01.3 | `crates/metadata/src/probe.rs`, `crates/media/src/lib.rs` (ffmpeg) | `video_probe`, `video_poster_frame_respects_rotation` | L1, CI | In Progress |

@@ -82,6 +82,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
             folder_policy: policy(media.path()),
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 2,
+            scan_concurrency: 4,
         },
     );
     let security = SecurityConfig::loopback(HOST.parse().unwrap(), AccessKey::from_secret(KEY).unwrap());
