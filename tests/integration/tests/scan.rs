@@ -255,12 +255,20 @@ async fn an_unreachable_folder_fails_the_scan_and_changes_nothing() {
     );
 }
 
+/// Unix only: Windows file names are UTF-16 and cannot hold these bytes.
+#[cfg(unix)]
 #[tokio::test]
 async fn unrepresentable_names_warn_but_do_not_block_reconciliation() {
     use std::os::unix::ffi::OsStrExt;
     let env = env(&["a.jpg", "b.jpg"]).await;
     scan(&env).await;
-    fs::write(env.media().join(std::ffi::OsStr::from_bytes(b"bad\xff.jpg")), b"x").unwrap();
+    let bad = env.media().join(std::ffi::OsStr::from_bytes(b"bad\xff.jpg"));
+    if let Err(err) = fs::write(&bad, b"x") {
+        // APFS and other Unicode-only file systems refuse such names (EILSEQ), so the
+        // case cannot occur there.
+        eprintln!("skipped: the file system refuses non-UTF-8 names ({err})");
+        return;
+    }
     fs::remove_file(env.media().join("b.jpg")).unwrap();
 
     let job = scan(&env).await;

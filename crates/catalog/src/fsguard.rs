@@ -5,6 +5,8 @@
 //! such a share can be corrupted by concurrent access or a dropped connection.
 //! The check is implemented for Linux by reading `/proc/self/mountinfo`. On
 //! other platforms it is a documented no-op for now (see the ADR on the catalog).
+// The parser is platform independent and unit-tested everywhere, but only Linux calls it.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use std::path::Path;
 

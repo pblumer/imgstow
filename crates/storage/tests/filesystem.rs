@@ -50,6 +50,8 @@ async fn collect(storage: &FilesystemStorage, root: &StorageRoot) -> (Vec<String
     (files, problems, skipped)
 }
 
+/// Unix only for now: Windows symlinks need extra privileges; see the platform matrix.
+#[cfg(unix)]
 #[tokio::test]
 async fn scan_finds_media_and_skips_everything_else() {
     let dir = tempfile::tempdir().unwrap();
@@ -94,6 +96,8 @@ async fn discovered_files_carry_format_size_and_mtime() {
     assert_eq!(file.modified_at, Some(OffsetDateTime::from(mtime)));
 }
 
+/// Unix only for now: Windows symlinks need extra privileges; see the platform matrix.
+#[cfg(unix)]
 #[tokio::test]
 async fn unreadable_folder_is_a_problem_and_non_utf8_name_is_skipped() {
     use std::os::unix::ffi::OsStrExt;
@@ -101,7 +105,8 @@ async fn unreadable_folder_is_a_problem_and_non_utf8_name_is_skipped() {
     let base = dir.path();
     write(base, "ok.jpg", b"x");
     write(base, "locked/inside.jpg", b"x");
-    fs::write(base.join(std::ffi::OsStr::from_bytes(b"bad\xff.jpg")), b"x").unwrap();
+    // APFS and other Unicode-only file systems refuse such names (EILSEQ).
+    let bad_name = fs::write(base.join(std::ffi::OsStr::from_bytes(b"bad\xff.jpg")), b"x").is_ok();
     fs::set_permissions(base.join("locked"), std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
 
     // Privileged users (e.g. root in containers) can still read mode-000 folders.
@@ -115,8 +120,13 @@ async fn unreadable_folder_is_a_problem_and_non_utf8_name_is_skipped() {
         assert_eq!(files, ["ok.jpg"]);
         assert_eq!(problems, ["locked"]);
     }
-    assert_eq!(skipped.len(), 1);
-    assert!(skipped[0].starts_with("bad"));
+    if bad_name {
+        assert_eq!(skipped.len(), 1);
+        assert!(skipped[0].starts_with("bad"));
+    } else {
+        eprintln!("non-UTF-8 name not testable: the file system refuses it");
+        assert!(skipped.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -139,6 +149,8 @@ async fn sha256_streams_the_original() {
     assert_eq!(hash.len(), 64);
 }
 
+/// Unix only for now: Windows symlinks need extra privileges; see the platform matrix.
+#[cfg(unix)]
 #[tokio::test]
 async fn local_file_is_confined_to_the_root() {
     let dir = tempfile::tempdir().unwrap();
@@ -188,6 +200,8 @@ async fn local_file_is_confined_to_the_root() {
     assert!(matches!(folder, AppError::InvalidInput(_)));
 }
 
+/// Unix only for now: Windows symlinks need extra privileges; see the platform matrix.
+#[cfg(unix)]
 #[tokio::test]
 async fn availability_follows_the_folder_and_detects_a_swapped_root() {
     let parent = tempfile::tempdir().unwrap();
