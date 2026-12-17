@@ -6,7 +6,7 @@ Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-
 
 ## Done and compiling
 
-- `rust-toolchain.toml` (1.97.0), Cargo workspace (`Cargo.toml`).
+- `rust-toolchain.toml` (1.100.1, raised from 1.97.0 on 2026-12-17 to match the local Arch toolchain; CI uses the pin via rustup), Cargo workspace (`Cargo.toml`).
 - `crates/domain`: UUIDv7 IDs, `MediaFormat`/`MediaKind` (extension classification),
   `RelativeMediaPath` (traversal/absolute/NUL rejection, NFC+lowercase collision key,
   Windows reserved names), `CaptureTime` with provenance (EXIF original/digitized,
@@ -67,8 +67,8 @@ LibRaw tools (dcraw_emu), ffmpeg/ffprobe, exiftool (fixtures), WebKitGTK 4.1 for
 On Arch Linux: `pacman -S libvips libraw ffmpeg perl-image-exiftool webkit2gtk-4.1`
 (package names to verify).
 
-Local check (2026-12-17, Arch Linux): Rust 1.100.1 from the Arch package (no rustup, so
-`rust-toolchain.toml` 1.97.0 is not enforced locally), Node 26.14 (not 22), libvips 8.19
+Local check (2026-12-17, Arch Linux): Rust 1.100.1 from the Arch package (no rustup; equals
+the pin), Node 26.14 (not 22), libvips 8.19
 with HEIF loader, LibRaw 0.22.3 (`dcraw_emu` present), ffmpeg/ffprobe 9.1, WebKitGTK 4.1
-2.54.4, sqlite3 3.54. Missing: exiftool (Arch package is `perl-image-exiftool`, not found
-in the configured repos; needed only for test fixtures). Nothing was installed.
+2.54.4, sqlite3 3.54. Missing: exiftool (Arch package `extra/perl-image-exiftool`; installation needs sudo,
+requested from the user; needed only for test fixtures).

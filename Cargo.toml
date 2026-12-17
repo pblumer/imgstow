@@ -9,7 +9,7 @@ members = [
 [workspace.package]
 version = "0.1.0-m0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 publish = false
 # No product license has been chosen yet (see docs/adr/0009-dependency-and-license-policy.md).
 

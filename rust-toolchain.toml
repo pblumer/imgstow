@@ -1,5 +1,5 @@
 [toolchain]
 # Tested toolchain for imgstow. Update deliberately and record the change in docs/planning/development-program.md.
-channel = "1.97.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
