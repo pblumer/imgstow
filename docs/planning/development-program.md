@@ -49,8 +49,9 @@ Order chosen by risk and dependency:
    parallel processing, non-blocking thumbnail pre-generation (first scan 16.8 s →
    0.23 s for 200 JPEGs, see poc-results).
 
-1. Lock file against two processes per data directory; `0700` data directory;
-   network-FS check on macOS/Windows (CAT-07, SEC-01.3).
+1. DONE (partly) — exclusive lock per data directory; new data directories `0700`
+   (desktop app data dir always); Windows UNC paths refused; desktop shows start
+   errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
 2. Job events via SSE instead of polling (API-02); job history view (LIB-02.3).
 3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
    LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
@@ -96,7 +97,7 @@ Order chosen by risk and dependency:
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no write operations yet) |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | Planned (`assets.revision` exists) |
-| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: network-FS refusal (Linux), `VACUUM INTO`, integrity check verified; process lock missing |
+| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
 
 ### Library (§6)
 
