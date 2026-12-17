@@ -55,6 +55,7 @@ Recorded evidence runs:
 | SEC-01.5 | `docs/security/threat-model.md`, `deny.toml`, `.github/workflows/ci.yml` | cargo-deny, `npm audit` | CI | In Progress |
 | OPS-01.1 | `crates/catalog/src/lib.rs` (`backup_to`) | `backup_is_a_consistent_openable_copy` | L1, CI | In Progress |
 | OPS-01.3 | `crates/catalog/src/lib.rs` (`integrity_check`), `scan.rs` | `reopening_applies_migrations_once_and_db_is_consistent` | L1, CI | In Progress |
+| LIB-02.3 (job history) | `apps/web/src/components/JobHistoryDialog.svelte`, `IssuesDialog.svelte`, `apps/web/src/lib/jobs.ts` | `web: jobs.test.ts`; browser check (history lists every scan with duration and counts, problems open per scan) | L1 | Implemented |
 | API-02 | `crates/application/src/events.rs`, `crates/api/src/routes.rs` (`library_events`), `apps/web/src/lib/state.svelte.ts` (`connectEvents`) | `job_progress_is_streamed_as_server_sent_events` (auth, 404, event order, sign-out and shutdown end the stream), `web: api.test.ts` (job events), browser check (no `/jobs` polling while a scan runs) | L1 | Implemented |
 | API-01 | `crates/api/src/openapi.rs`, `docs/api/openapi.json`, `apps/web/scripts/gen-api-types.mjs` | `committed_openapi_document_matches_the_code`, security-declaration test (`crates/api/tests/openapi.rs`), `npm run check:api`, `web: api.test.ts` | L1, CI | Verified |
 | API-03 | `apps/desktop/src/main.rs` (`select_folder`), `apps/web/src/lib/platform.ts` | — (manual) | D1 | Implemented |

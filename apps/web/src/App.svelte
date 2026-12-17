@@ -6,6 +6,7 @@
   import DetailsPanel from './components/DetailsPanel.svelte';
   import Icon from './components/Icon.svelte';
   import IssuesDialog from './components/IssuesDialog.svelte';
+  import JobHistoryDialog from './components/JobHistoryDialog.svelte';
   import Onboarding from './components/Onboarding.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -17,6 +18,7 @@
   let addFolder: AddFolderDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
   let issues: IssuesDialog | undefined = $state();
+  let history: JobHistoryDialog | undefined = $state();
 
   $effect(() => {
     document.documentElement.dataset.theme = app.settings.theme;
@@ -63,11 +65,12 @@
         <DetailsPanel />
       {/if}
     </div>
-    <StatusBar onIssues={(job) => void issues?.open(job)} />
+    <StatusBar onIssues={(job) => void issues?.open(job)} onHistory={() => void history?.open()} />
   </div>
   <AddFolderDialog bind:this={addFolder} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
+  <JobHistoryDialog bind:this={history} onIssues={(job) => void issues?.open(job)} />
 {/if}
 
 <style>

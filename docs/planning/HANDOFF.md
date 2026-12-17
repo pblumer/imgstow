@@ -185,11 +185,11 @@ builds embed `apps/web/dist` at compile time).
 
 ## M1 — next (order and details in development-program.md "M1 plan")
 
-DONE on branch `claude/m1-scan-throughput`: scan throughput (in-process JPEG/PNG/GIF
+DONE (PR #2 merged, then branch `claude/m1-job-history`): scan throughput (in-process JPEG/PNG/GIF
 headers, bounded parallel scan, non-blocking thumbnail pre-generation; 200 JPEGs
 16.8 s → 0.23 s, 200 HEIC 2.4 s); data-dir lock + 0700 + UNC refusal + desktop start
-error dialog; job progress via SSE (`/libraries/{id}/events`, polling only as fallback).
-Next: job history view, timeline grouping/sort/filter with 100k/1M benchmarks,
+error dialog; job progress via SSE (`/libraries/{id}/events`, polling only as fallback);
+scan history dialog (status bar → history icon). Next: timeline grouping/sort/filter with 100k/1M benchmarks,
 ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
