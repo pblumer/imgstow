@@ -4,7 +4,9 @@
 //! * Originals are only read.
 //! * An unreachable root fails the scan; nothing is marked missing.
 //! * Locations are marked missing only after a complete walk without walk
-//!   problems of a root that is still reachable at the end of the scan.
+//!   problems of a root that is still reachable at the end of the scan, and
+//!   only if the walk found at least one media file (an unmounted mount point
+//!   looks like an empty folder).
 //! * Nothing is ever deleted from the catalog by a scan.
 //! * A changed file keeps its asset identity; the change is audited.
 
@@ -90,6 +92,13 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
                     .add_job_issue(job, IssueSeverity::Error, &item, &message)
                     .await;
             }
+            ScanEvent::Skipped { item, message } => {
+                progress.warning_count += 1;
+                let _ = inner
+                    .catalog
+                    .add_job_issue(job, IssueSeverity::Warning, &item, &message)
+                    .await;
+            }
         }
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             let _ = inner.catalog.update_job_progress(job, &progress).await;
@@ -143,6 +152,10 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         message = Some("folder became unreachable during the scan; no files were marked missing".to_owned());
     } else if !walk_complete {
         message = Some("some folders could not be read; no files were marked missing".to_owned());
+    } else if progress.discovered == 0 {
+        // An unmounted mount point or an emptied network share looks like an
+        // empty folder. Never conclude from an empty walk that everything is gone.
+        message = Some("no media files were found; existing entries were left unchanged".to_owned());
     } else {
         match inner.catalog.mark_unseen_missing(root.id, job).await {
             Ok(n) => progress.missing = n,

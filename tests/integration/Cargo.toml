@@ -1,0 +1,22 @@
+[package]
+name = "imgstow-integration-tests"
+description = "Cross-crate integration tests (application + real adapters)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+imgstow-domain.workspace = true
+imgstow-application.workspace = true
+imgstow-catalog.workspace = true
+imgstow-storage.workspace = true
+async-trait.workspace = true
+tempfile.workspace = true
+time.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

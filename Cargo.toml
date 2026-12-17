@@ -4,6 +4,8 @@ members = [
     "crates/domain",
     "crates/application",
     "crates/catalog",
+    "crates/storage",
+    "tests/integration",
 ]
 
 [workspace.package]

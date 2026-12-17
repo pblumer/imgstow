@@ -23,6 +23,17 @@ Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-
   timeline index). WAL, foreign keys, busy timeout, `trusted_schema=OFF`. Refuses a data
   directory on a network FS (Linux, `/proc/self/mountinfo`; other OSes: no check yet).
   `backup_to` (VACUUM INTO), `integrity_check`. 7 unit + 8 integration tests pass.
+- `crates/storage` (step 2, done): `FilesystemStorage`. Canonical confinement for every
+  file access (symlink/`..` escape -> Forbidden), a registered root that now resolves
+  elsewhere -> Unavailable, walk without following links, hidden entries and NAS/OS system
+  folders skipped, streaming SHA-256, cancellation, capabilities read-only in M0.
+  Known limit: TOCTOU between check and open by external tools (documented in the crate).
+- Application contract changes in step 2: new `ScanEvent::Skipped` (warning, walk stays
+  complete; used for non-UTF-8 names) and an empty walk never marks locations missing
+  (unmounted mount points look empty).
+- `tests/integration` (crate `imgstow-integration-tests`): end-to-end scan tests with real
+  catalog + file system (idempotent rescan, originals byte/mtime unchanged, delete/change/
+  return, empty walk, unreachable folder, non-UTF-8 name). Workspace: 40 tests pass.
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -37,7 +48,7 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    (UNIQUE(root, relative_path), collision_key, modified_at_ns INTEGER, last_seen_job,
    presence), derivatives(library_id, sha256, variant, status, generator, error),
    jobs, job_issues(severity), audit_events. Keyset pagination on (capture_sort DESC, id).
-2. `crates/storage`: filesystem adapter; canonicalize, confine to root (no symlink
+2. DONE — `crates/storage`: filesystem adapter; canonicalize, confine to root (no symlink
    escape), walkdir without following links, skip hidden/system files, streaming SHA-256.
 3. `crates/metadata`: kamadak-exif (DateTimeOriginal+OffsetTimeOriginal, make/model/lens,
    orientation, GPS), `vipsheader` for dimensions, `ffprobe -i file:<abs>` JSON for video.

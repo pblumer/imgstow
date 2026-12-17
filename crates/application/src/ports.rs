@@ -114,8 +114,15 @@ pub struct DiscoveredFile {
 #[derive(Debug, Clone)]
 pub enum ScanEvent {
     File(DiscoveredFile),
-    /// An entry that could not be read or is not representable.
+    /// An entry or folder that could not be read. The walk is incomplete, so
+    /// no location below the root may be marked missing afterwards.
     Problem {
+        item: String,
+        message: String,
+    },
+    /// An entry that was read but cannot be cataloged (for example a name that
+    /// is not valid UTF-8). Reported as a warning; the walk stays complete.
+    Skipped {
         item: String,
         message: String,
     },
