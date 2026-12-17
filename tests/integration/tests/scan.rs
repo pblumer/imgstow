@@ -3,7 +3,7 @@
 //! their own tests.
 
 use async_trait::async_trait;
-use imgstow_application::model::{ExtractedMetadata, IssueSeverity, Job, ToolStatus};
+use imgstow_application::model::{ExtractedMetadata, Job, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppResult, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
@@ -275,7 +275,7 @@ async fn unrepresentable_names_warn_but_do_not_block_reconciliation() {
     assert_eq!((job.warning_count, job.error_count, job.missing), (1, 0, 1), "{job:?}");
     let issues = env.app.job_issues(job.id, 10).await.unwrap();
     assert_eq!(issues.len(), 1);
-    assert_eq!(issues[0].severity, IssueSeverity::Warning);
+    assert_eq!(issues[0].severity, imgstow_application::model::IssueSeverity::Warning);
 }
 
 /// Counts metadata reads; reports no capture time, so the file time is used.
