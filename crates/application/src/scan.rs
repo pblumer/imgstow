@@ -1,0 +1,278 @@
+//! Incremental, idempotent scan of a referenced storage root.
+//!
+//! Safety rules implemented here:
+//! * Originals are only read.
+//! * An unreachable root fails the scan; nothing is marked missing.
+//! * Locations are marked missing only after a complete walk without walk
+//!   problems of a root that is still reachable at the end of the scan.
+//! * Nothing is ever deleted from the catalog by a scan.
+//! * A changed file keeps its asset identity; the change is audited.
+
+use crate::model::*;
+use crate::ports::{DiscoveredFile, ScanEvent};
+use crate::service::App;
+use crate::thumbnails::THUMBNAIL_EDGE;
+use crate::AppError;
+use imgstow_domain::{AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LocationId};
+use serde_json::json;
+use std::time::{Duration, Instant};
+use time::OffsetDateTime;
+use tokio_util::sync::CancellationToken;
+
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(400);
+
+enum Outcome {
+    Added(AssetId),
+    Updated(AssetId),
+    Unchanged,
+}
+
+pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: CancellationToken) {
+    let inner = &app.inner;
+    let mut progress = JobProgress::default();
+
+    if let Err(err) = inner.storage.check_available(&root).await {
+        let _ = inner.catalog.set_root_availability(root.id, Availability::Offline).await;
+        let message = format!("folder is not reachable; nothing was changed in the library ({err})");
+        let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+        return;
+    }
+    let _ = inner.catalog.set_root_availability(root.id, Availability::Online).await;
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<ScanEvent>(256);
+    let walker = {
+        let storage = inner.storage.clone();
+        let root = root.clone();
+        let cancel = cancel.clone();
+        tokio::spawn(async move { storage.scan(&root, tx, cancel).await })
+    };
+
+    let mut walk_complete = true;
+    let mut last_report = Instant::now();
+    while let Some(event) = rx.recv().await {
+        if cancel.is_cancelled() {
+            break;
+        }
+        match event {
+            ScanEvent::File(file) => {
+                progress.discovered += 1;
+                match process_file(&app, job, &root, &file).await {
+                    Ok(Outcome::Added(asset)) => {
+                        progress.added += 1;
+                        prewarm_thumbnail(&app, asset).await;
+                    }
+                    Ok(Outcome::Updated(asset)) => {
+                        progress.updated += 1;
+                        prewarm_thumbnail(&app, asset).await;
+                    }
+                    Ok(Outcome::Unchanged) => progress.unchanged += 1,
+                    Err(err) => {
+                        progress.error_count += 1;
+                        let _ = inner
+                            .catalog
+                            .add_job_issue(job, IssueSeverity::Error, file.path.as_str(), &err.to_string())
+                            .await;
+                    }
+                }
+                progress.processed += 1;
+            }
+            ScanEvent::Problem { item, message } => {
+                walk_complete = false;
+                progress.error_count += 1;
+                let _ = inner.catalog.add_job_issue(job, IssueSeverity::Error, &item, &message).await;
+            }
+        }
+        if last_report.elapsed() >= PROGRESS_INTERVAL {
+            let _ = inner.catalog.update_job_progress(job, &progress).await;
+            last_report = Instant::now();
+        }
+    }
+    // Drain the walker. A cancelled walker returns quickly.
+    drop(rx);
+    let walk_result = walker.await;
+
+    if cancel.is_cancelled() {
+        let _ = inner
+            .catalog
+            .finish_job(job, JobStatus::Cancelled, &progress, Some("cancelled; already cataloged items are kept"))
+            .await;
+        return;
+    }
+    match walk_result {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => {
+            let message = format!("scan aborted: {err}");
+            let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+            return;
+        }
+        Err(err) => {
+            let message = format!("scan worker failed: {err}");
+            let _ = inner.catalog.finish_job(job, JobStatus::Failed, &progress, Some(&message)).await;
+            return;
+        }
+    }
+
+    // Re-check reachability before drawing conclusions about absent files.
+    let still_available = inner.storage.check_available(&root).await.is_ok();
+    let mut message = None;
+    if !still_available {
+        let _ = inner.catalog.set_root_availability(root.id, Availability::Offline).await;
+        message = Some("folder became unreachable during the scan; no files were marked missing".to_owned());
+    } else if !walk_complete {
+        message = Some("some folders could not be read; no files were marked missing".to_owned());
+    } else {
+        match inner.catalog.mark_unseen_missing(root.id, job).await {
+            Ok(n) => progress.missing = n,
+            Err(err) => {
+                progress.error_count += 1;
+                message = Some(format!("could not update missing files: {err}"));
+            }
+        }
+        let _ = inner.catalog.set_root_scanned(root.id, OffsetDateTime::now_utc()).await;
+    }
+
+    let status = if progress.error_count > 0 || !still_available {
+        JobStatus::CompletedWithErrors
+    } else {
+        JobStatus::Succeeded
+    };
+    let _ = inner.catalog.finish_job(job, status, &progress, message.as_deref()).await;
+    let _ = inner
+        .catalog
+        .append_audit(
+            "scan.finish",
+            &root.id.to_string(),
+            json!({
+                "job": job.to_string(),
+                "status": status.as_str(),
+                "added": progress.added,
+                "updated": progress.updated,
+                "unchanged": progress.unchanged,
+                "missing": progress.missing,
+                "errors": progress.error_count,
+            }),
+        )
+        .await;
+}
+
+async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &DiscoveredFile) -> Result<Outcome, AppError> {
+    let inner = &app.inner;
+    let known = inner.catalog.find_location(root.id, &file.path).await?;
+
+    if let Some(known) = &known
+        && known.size_bytes == file.size_bytes
+        && known.modified_at == file.modified_at
+    {
+        inner
+            .catalog
+            .mark_location_seen(known.id, job, file.size_bytes, file.modified_at)
+            .await?;
+        return Ok(Outcome::Unchanged);
+    }
+
+    let sha256 = inner.storage.sha256(root, &file.path).await?;
+    if let Some(known) = &known
+        && known.content_sha256 == sha256
+    {
+        // Only the timestamp changed (e.g. copied back from a backup).
+        inner
+            .catalog
+            .mark_location_seen(known.id, job, file.size_bytes, file.modified_at)
+            .await?;
+        return Ok(Outcome::Unchanged);
+    }
+
+    let local = inner.storage.local_file(root, &file.path).await?;
+    let mut metadata = match inner.metadata.read(&local, file.format).await {
+        Ok(m) => m,
+        Err(err) => ExtractedMetadata {
+            warnings: vec![format!("metadata could not be read: {err}")],
+            ..ExtractedMetadata::default()
+        },
+    };
+    for warning in metadata.warnings.drain(..) {
+        inner
+            .catalog
+            .add_job_issue(job, IssueSeverity::Warning, file.path.as_str(), &warning)
+            .await?;
+    }
+    let capture = metadata
+        .capture_time
+        .or_else(|| file.modified_at.map(|m| CaptureTime::from_utc(m, CaptureTimeSource::FileModified)))
+        .unwrap_or_else(|| CaptureTime::from_utc(OffsetDateTime::now_utc(), CaptureTimeSource::Cataloged));
+
+    match known {
+        Some(known) => {
+            inner
+                .catalog
+                .update_location_content(
+                    known.id,
+                    known.asset_id,
+                    file.format,
+                    &metadata,
+                    &capture,
+                    file.size_bytes,
+                    file.modified_at,
+                    &sha256,
+                    job,
+                )
+                .await?;
+            inner
+                .catalog
+                .append_audit(
+                    "asset.external_change",
+                    &known.asset_id.to_string(),
+                    json!({ "location": known.id.to_string(), "previous_sha256": known.content_sha256, "sha256": sha256 }),
+                )
+                .await?;
+            Ok(Outcome::Updated(known.asset_id))
+        }
+        None => {
+            if let Some(other) = inner.catalog.find_colliding_path(root.id, &file.path).await? {
+                inner
+                    .catalog
+                    .add_job_issue(
+                        job,
+                        IssueSeverity::Warning,
+                        file.path.as_str(),
+                        &format!("name differs from '{other}' only by letter case or Unicode form; the two files collide on Windows and macOS"),
+                    )
+                    .await?;
+            }
+            let asset = NewAsset {
+                id: AssetId::new(),
+                library_id: root.library_id,
+                kind: file.format.kind(),
+                format: file.format,
+                metadata,
+                capture_time: capture,
+            };
+            let location = NewLocation {
+                id: LocationId::new(),
+                asset_id: asset.id,
+                storage_root_id: root.id,
+                relative_path: file.path.clone(),
+                size_bytes: file.size_bytes,
+                modified_at: file.modified_at,
+                content_sha256: sha256,
+            };
+            inner.catalog.insert_asset_with_location(&asset, &location, job).await?;
+            Ok(Outcome::Added(asset.id))
+        }
+    }
+}
+
+/// Renders the thumbnail in the background so that the first images become
+/// visible while the scan is still running. Waiting for a free render slot
+/// provides back-pressure to the scan.
+async fn prewarm_thumbnail(app: &App, asset: AssetId) {
+    let Ok(permit) = app.inner.thumbnail_slots.clone().acquire_owned().await else {
+        return;
+    };
+    let app = app.clone();
+    tokio::spawn(async move {
+        if let Err(err) = app.render_thumbnail_with_permit(asset, THUMBNAIL_EDGE, permit).await {
+            tracing::debug!(%asset, error = %err, "thumbnail pre-generation failed");
+        }
+    });
+}

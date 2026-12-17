@@ -1,0 +1,60 @@
+# Handoff — work in progress (M0)
+
+Status: 2026-12-17. Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+`docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
+(foundation docs + M0 vertical slice).
+
+## Done and compiling
+
+- `rust-toolchain.toml` (1.97.0), Cargo workspace (`Cargo.toml`).
+- `crates/domain`: UUIDv7 IDs, `MediaFormat`/`MediaKind` (extension classification),
+  `RelativeMediaPath` (traversal/absolute/NUL rejection, NFC+lowercase collision key,
+  Windows reserved names), `CaptureTime` with provenance (EXIF original/digitized,
+  container, file mtime, cataloged), status enums. 9 unit tests pass.
+- `crates/application`: ports (`CatalogRepository`, `StorageProvider`, `MetadataReader`,
+  `ThumbnailRenderer`), `App` service (libraries, referenced read-only folders with
+  `FolderPolicy` AnyLocalFolder/AllowList, overlap check, scan jobs, cancel, assets),
+  `scan.rs` (incremental idempotent scan, missing-marking only after complete walk of a
+  still-reachable root, never deletes), `thumbnails.rs` (cache keyed by
+  library/sha256/edge, atomic temp+rename, failed-derivative memo per generator).
+
+NOTE: `Cargo.toml` members are temporarily restricted to domain+application so the
+workspace compiles. The full member list is: domain, application, catalog, storage,
+metadata, media, api, apps/server, apps/desktop (default-members exclude desktop).
+
+## Next steps (planned design)
+
+1. `crates/catalog`: sqlx 0.9 SQLite, runtime queries (no compile-time DATABASE_URL),
+   `migrations/0001_init.sql`: libraries, storage_roots, assets, asset_locations
+   (UNIQUE(root, relative_path), collision_key, modified_at_ns INTEGER, last_seen_job,
+   presence), derivatives(library_id, sha256, variant, status, generator, error),
+   jobs, job_issues(severity), audit_events. Keyset pagination on (capture_sort DESC, id).
+2. `crates/storage`: filesystem adapter; canonicalize, confine to root (no symlink
+   escape), walkdir without following links, skip hidden/system files, streaming SHA-256.
+3. `crates/metadata`: kamadak-exif (DateTimeOriginal+OffsetTimeOriginal, make/model/lens,
+   orientation, GPS), `vipsheader` for dimensions, `ffprobe -i file:<abs>` JSON for video.
+4. `crates/media`: subprocess backends with argument lists, timeouts, kill-on-drop:
+   `vipsthumbnail` (auto-rotate, `[Q=82,strip]`), RAW via `dcraw_emu -w -h -T -Z -`
+   then vips (unverified: no licensed RAW fixtures reachable), video poster via
+   `ffmpeg -nostdin -i file:<abs> -frames:v 1`. Rationale: crash isolation for untrusted
+   media (ADR to write).
+5. `crates/api`: axum 0.8, `/api/v1`, utoipa OpenAPI + drift test against
+   `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
+   SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
+   mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.
+6. `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
+   prints login URL with key in fragment). `apps/desktop` Tauri 2.13: embedded API on
+   127.0.0.1:0, window loads it with bootstrap key; single command `select_folder`
+   granted to the loopback origin only.
+7. `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
+   details panel, job status bar, i18n en + de-CH, dark/light/system.
+8. Docs: README, development-program (IDs, status), traceability matrix, architecture
+   overview + ER, ADRs 0001-0009, threat model, design concept + wireframes + icon,
+   license inventory (no product license chosen), PoC results, CI workflow.
+
+## Environment notes
+
+Native tools needed locally: libvips (vipsthumbnail, vipsheader; HEIF module),
+LibRaw tools (dcraw_emu), ffmpeg/ffprobe, exiftool (fixtures), WebKitGTK 4.1 for Tauri.
+On Arch Linux: `pacman -S libvips libraw ffmpeg perl-image-exiftool webkit2gtk-4.1`
+(package names to verify).
