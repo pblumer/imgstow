@@ -4,7 +4,10 @@
 //! SMB/CIFS, NFS and FUSE network mounts do not reliably provide; a catalog on
 //! such a share can be corrupted by concurrent access or a dropped connection.
 //! The check is implemented for Linux by reading `/proc/self/mountinfo`. On
-//! other platforms it is a documented no-op for now (see the ADR on the catalog).
+//! Windows, UNC paths (`\\server\share`) are recognised; mapped drive letters
+//! and macOS mounts would need OS calls through FFI, which the workspace forbids
+//! (`unsafe_code = "forbid"`), so they are not detected yet (see the development
+//! program, CAT-07).
 // The parser is platform independent and unit-tested everywhere, but only Linux calls it.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
@@ -39,11 +42,26 @@ pub fn remote_fs_type(dir: &Path) -> Option<String> {
         let fs_type = fs_type_for(&mountinfo, dir)?;
         is_remote(&fs_type).then_some(fs_type)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        is_unc(&dir.to_string_lossy()).then(|| "smb (UNC path)".to_owned())
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = dir;
         None
     }
+}
+
+/// `\\server\share\…` or its verbatim form `\\?\UNC\server\share\…`; local
+/// verbatim paths (`\\?\C:\…`) and device paths are not UNC.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_unc(path: &str) -> bool {
+    let upper = path.to_ascii_uppercase();
+    if let Some(rest) = upper.strip_prefix(r"\\?\") {
+        return rest.starts_with(r"UNC\");
+    }
+    upper.starts_with(r"\\") && !upper.starts_with(r"\\.\")
 }
 
 fn is_remote(fs_type: &str) -> bool {
@@ -100,6 +118,17 @@ fn unescape_octal(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn unc_paths_are_recognised() {
+        assert!(is_unc(r"\\nas\photos\imgstow"));
+        assert!(is_unc(r"\\?\UNC\nas\photos"));
+        assert!(!is_unc(r"\\?\C:\Users\me"));
+        assert!(!is_unc(r"C:\Users\me"));
+        assert!(!is_unc(r"\\.\pipe\x"));
+        assert!(!is_unc("/home/me"));
+    }
+
     use super::*;
 
     const SAMPLE: &str = "\

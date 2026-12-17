@@ -13,7 +13,10 @@ mod repo;
 
 use imgstow_application::{AppError, AppResult};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/sqlite");
@@ -21,11 +24,46 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/sqli
 /// File name of the catalog database inside the data directory.
 pub const CATALOG_FILE: &str = "catalog.sqlite3";
 
+/// Lock file that keeps a second process away from the data directory.
+pub const LOCK_FILE: &str = "imgstow.lock";
+
 /// SQLite-backed catalog.
 #[derive(Clone)]
 pub struct SqliteCatalog {
     pool: SqlitePool,
     path: PathBuf,
+    /// Exclusive OS lock on [`LOCK_FILE`], held until [`SqliteCatalog::close`]
+    /// or until the process ends (the OS releases it even after a crash).
+    lock: Arc<Mutex<Option<File>>>,
+}
+
+/// Takes the exclusive lock of the data directory. Another imgstow process
+/// (or a second catalog in this process) would otherwise run recovery on jobs
+/// that are still running and write to the same catalog and thumbnail cache.
+fn lock_data_dir(data_dir: &Path) -> AppResult<File> {
+    let path = data_dir.join(LOCK_FILE);
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|e| AppError::Internal(format!("cannot open lock file {}: {e}", path.display())))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            return Err(AppError::Conflict(format!(
+                "another imgstow process is already using the data directory {}; close it first",
+                data_dir.display()
+            )));
+        }
+        Err(TryLockError::Error(e)) => {
+            return Err(AppError::Internal(format!("cannot lock {}: {e}", path.display())));
+        }
+    }
+    // For diagnostics only: which process holds the lock.
+    let _ = file.set_len(0).and_then(|()| writeln!(file, "{}", std::process::id()));
+    Ok(file)
 }
 
 impl SqliteCatalog {
@@ -42,6 +80,7 @@ impl SqliteCatalog {
                 data_dir.display()
             )));
         }
+        let lock = lock_data_dir(&data_dir)?;
         let path = data_dir.join(CATALOG_FILE);
         let options = SqliteConnectOptions::new()
             .filename(&path)
@@ -61,7 +100,11 @@ impl SqliteCatalog {
             .await
             .map_err(|e| AppError::Internal(format!("catalog migration failed: {e}")))?;
         tracing::info!(path = %path.display(), "catalog opened");
-        Ok(Self { pool, path })
+        Ok(Self {
+            pool,
+            path,
+            lock: Arc::new(Mutex::new(Some(lock))),
+        })
     }
 
     /// Location of the database file.
@@ -98,9 +141,13 @@ impl SqliteCatalog {
         Ok(rows.into_iter().filter(|r| r != "ok").collect())
     }
 
-    /// Closes all connections and checkpoints the write-ahead log.
+    /// Closes all connections, checkpoints the write-ahead log and releases the
+    /// data directory lock.
     pub async fn close(&self) {
         self.pool.close().await;
+        if let Some(file) = self.lock.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = file.unlock();
+        }
     }
 }
 

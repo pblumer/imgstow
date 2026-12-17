@@ -73,6 +73,7 @@ async fn env(files: &[&str]) -> Env {
             folder_policy: FolderPolicy::AnyLocalFolder,
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 2,
+            scan_concurrency: 4,
         },
     );
     let library = app.create_library("Test").await.unwrap().id;
@@ -310,6 +311,7 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
             folder_policy: FolderPolicy::AnyLocalFolder,
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 1,
+            scan_concurrency: 4,
         },
     );
     let library = app.create_library("T").await.unwrap().id;
@@ -397,4 +399,26 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
         .map(|n| (n.path.as_str(), n.media_count, n.total_count))
         .collect();
     assert_eq!(view, vec![("", 1, 2), ("sub", 1, 1)]);
+}
+
+/// Concurrent processing must not hide collisions between new files whose names
+/// differ only by letter case (checked and inserted under one lock).
+#[tokio::test]
+async fn concurrent_scan_reports_every_case_collision() {
+    let mut names: Vec<String> = (0..40).map(|i| format!("plain/{i:02}.jpg")).collect();
+    for i in 0..10 {
+        names.push(format!("pairs/Photo{i}.jpg"));
+        names.push(format!("pairs/photo{i}.jpg"));
+    }
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let env = env(&refs).await;
+    if fs::read_dir(env.media().join("pairs")).unwrap().count() < 20 {
+        eprintln!("skipped: the file system is case-insensitive");
+        return;
+    }
+    let job = scan(&env).await;
+    assert_eq!((job.added, job.error_count), (60, 0), "{job:?}");
+    let issues = env.app.job_issues(job.id, 100).await.unwrap();
+    let collisions = issues.iter().filter(|i| i.message.contains("collide")).count();
+    assert_eq!(collisions, 10, "{issues:?}");
 }

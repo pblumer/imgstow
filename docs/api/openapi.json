@@ -582,6 +582,50 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/events": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "operationId": "library_events",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/folders": {
       "get": {
         "tags": [

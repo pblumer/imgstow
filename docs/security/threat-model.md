@@ -67,19 +67,20 @@ flowchart LR
 | T-15 | B5 | T | File names interpreted as options (`-x.jpg`, `name[opts]`) | Absolute paths; `file:` for FFmpeg; neutral symlink for names with `[` | Tests with bracket names | Mitigated |
 | T-16 | B5 | D | Decompression bomb / huge image exhausts memory or CPU | Timeouts; shrink-only thumbnails; bounded concurrency | — | Partially mitigated: no explicit pixel/byte limits yet (M1) |
 | T-17 | API | D | Large request bodies or request floods | 64 KiB JSON limit; scan per root at most once; paging limits | `crates/api/tests/http.rs` | Partially mitigated: no general rate limit (loopback only) |
-| T-18 | Data | T | Catalog corruption on a network share | Data directory on a network FS refused (Linux) | `crates/catalog` tests | Partially mitigated: macOS/Windows check missing |
-| T-19 | Data | T | Two processes write the same catalog | — | — | Open (lock file planned) |
-| T-20 | Data | I | Catalog or thumbnails readable by other OS users | Data directory in the user's app data folder (OS permissions) | — | Relies on OS defaults; explicit `0700` not yet enforced |
+| T-18 | Data | T | Catalog corruption on a network share | Data directory on a network FS refused (Linux mount table; Windows UNC paths) | `crates/catalog` fsguard tests | Partially mitigated: macOS mounts and mapped Windows drives not detected |
+| T-19 | Data | T | Two processes write the same catalog (and one "recovers" the other's running jobs) | Exclusive OS lock on `imgstow.lock`, taken before recovery; released by the OS on crash | `a_data_directory_is_used_by_one_catalog_at_a_time`, `a_second_server_on_the_same_data_directory_is_refused` | Mitigated |
+| T-20 | Data | I | Catalog or thumbnails readable by other OS users | New data directories created `0700`; desktop app data dir set to `0700`; warning for an existing accessible server data dir | `a_new_data_directory_is_private_to_the_user` | Mitigated on Unix; Windows relies on the per-user profile ACLs |
 | T-21 | Logs | I | Paths, GPS or keys in logs | No keys or cookies logged; errors with internal details only in local logs; no telemetry | Code review | Partially mitigated: file paths appear in local logs (local only) |
 | T-22 | Desktop | E | WebView navigates to a foreign site that then uses IPC | Navigation limited to the API origin; capability grants `select_folder` only to `http://127.0.0.1:*`; no shell/fs/http plugins | `apps/desktop/capabilities/main.json` | Mitigated; residual: any page on another loopback port could call `select_folder` if it were loaded in the window (navigation prevents this) |
 | T-23 | Supply chain | T | Compromised or vulnerable dependency | Exact versions and lock files; `cargo-deny` (advisories, sources, licenses) and `npm audit` in CI; actions pinned by SHA | `.github/workflows/ci.yml` | Mitigated for known advisories |
+| T-24 | B1 | I, D | Event stream (`/events`, SSE) keeps delivering after sign-out, is read cross-site, or keeps a graceful shutdown waiting | Session required to open; session re-checked before every event (sign-out or idle timeout ends the stream); same CORS/CORP rules as other reads (no CORS layer, so cross-origin `EventSource` cannot read it); `Cache-Control: no-store`; streams end on shutdown; events carry only job state of the requested library | `job_progress_is_streamed_as_server_sent_events` | Mitigated; open streams per session are not limited (local, authenticated clients only) |
 
 ## Residual risks and planned work
 
 - Decoder sandboxing (seccomp/landlock on Linux, App Sandbox on macOS, job objects on
   Windows) and explicit decode limits (pixels, bytes, duration): M1/M2.
-- Lock against two processes on one data directory; `0700` data directory: M1.
-- Network file system check on macOS/Windows: M1.
+- Network file system check on macOS and for mapped Windows drives (needs FFI or a
+  safe wrapper crate; see CAT-07).
 - Accounts, password hashing, session rotation, TLS, remote access: M5 (new threat
   model section for multi-user and IDOR/BOLA tests).
 - S3 credentials, SSRF on custom endpoints: M4.

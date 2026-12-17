@@ -61,6 +61,7 @@ async fn folder_to_timeline_with_real_metadata_and_thumbnails() {
             folder_policy: FolderPolicy::AnyLocalFolder,
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 2,
+            scan_concurrency: 4,
         },
     );
     let library = app.create_library("Slice").await.unwrap().id;

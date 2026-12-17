@@ -30,6 +30,7 @@ use utoipa::{Modify, OpenApi};
         routes::folder_tree,
         routes::start_scan,
         routes::list_jobs,
+        routes::library_events,
         routes::get_job,
         routes::cancel_job,
         routes::job_issues,

@@ -28,6 +28,8 @@ pub struct AppConfig {
     pub cache_dir: PathBuf,
     /// Maximum number of concurrent thumbnail renders.
     pub thumbnail_concurrency: usize,
+    /// Maximum number of files a scan hashes and reads metadata of at the same time.
+    pub scan_concurrency: usize,
 }
 
 pub(crate) struct Inner {
@@ -38,6 +40,10 @@ pub(crate) struct Inner {
     pub(crate) config: AppConfig,
     pub(crate) running: Mutex<HashMap<JobId, CancellationToken>>,
     pub(crate) thumbnail_slots: Arc<Semaphore>,
+    pub(crate) events: tokio::sync::broadcast::Sender<crate::events::AppEvent>,
+    /// Cancelled when the host shuts down: ends open event streams, which would
+    /// otherwise keep a graceful shutdown waiting forever.
+    pub(crate) events_closed: CancellationToken,
 }
 
 /// Cloneable handle to the application.
@@ -66,6 +72,8 @@ impl App {
                 config,
                 running: Mutex::new(HashMap::new()),
                 thumbnail_slots: Arc::new(Semaphore::new(slots)),
+                events: tokio::sync::broadcast::channel(crate::events::EVENT_BUFFER).0,
+                events_closed: CancellationToken::new(),
             }),
         }
     }
@@ -114,7 +122,7 @@ impl App {
         self.inner.catalog.list_libraries().await
     }
 
-    async fn require_library(&self, id: LibraryId) -> AppResult<Library> {
+    pub(crate) async fn require_library(&self, id: LibraryId) -> AppResult<Library> {
         self.inner
             .catalog
             .get_library(id)
@@ -235,6 +243,7 @@ impl App {
             finished_at: None,
         };
         self.inner.catalog.create_job(&job).await?;
+        self.publish_job(job.id).await;
         let cancel = CancellationToken::new();
         self.inner
             .running

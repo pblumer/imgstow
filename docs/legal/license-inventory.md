@@ -35,6 +35,7 @@ License expressions of the third-party crates linked into the server binary (cou
 | Zlib OR Apache-2.0 OR MIT / Zlib | 6 |
 | Apache-2.0 WITH LLVM-exception OR … | 3 |
 | BSD-2-Clause (`kamadak-exif`, `mutate_once`) | 2 |
+| MIT (`imagesize`, added in M1) | +1 |
 | BSD-3-Clause (`subtle`) | 1 |
 | Apache-2.0 (`sync_wrapper`) | 1 |
 | Apache-2.0 OR BSL-1.0 (`ryu`) | 1 |

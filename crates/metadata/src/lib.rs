@@ -1,7 +1,11 @@
 //! Metadata extraction for imgstow.
 //!
-//! * Photos and RAW files: EXIF via kamadak-exif (in process, pure Rust) and
-//!   pixel dimensions/orientation via `vipsheader` (subprocess).
+//! * Photos and RAW files: EXIF via kamadak-exif (in process, pure Rust). Pixel
+//!   dimensions of JPEG, PNG and GIF come from the file header (in process,
+//!   `imagesize`), with the orientation from EXIF, exactly as libvips reports them;
+//!   other formats, and files whose content does not match their extension, use
+//!   `vipsheader` (subprocess), because only libvips knows whether its decoder
+//!   already applies the orientation (HEIF, RAW).
 //! * Videos: `ffprobe` JSON (subprocess).
 //!
 //! Decoders for untrusted media run out of process; see [`process`].
@@ -87,15 +91,20 @@ impl MediaMetadataReader {
             None
         };
 
-        let vips_path = process::VipsPath::new(file)?;
-        let args: Vec<OsString> = vec!["-a".into(), vips_path.path().as_os_str().to_owned()];
-        let header = match process::run(&self.tools.vipsheader, &args, self.tools.timeout).await {
-            Ok(out) => Some(probe::parse_vipsheader(&String::from_utf8_lossy(&out.stdout))),
-            Err(e) => {
-                metadata
-                    .warnings
-                    .push(format!("image size could not be determined: {e}"));
-                None
+        let header = match in_process_header(file, format, exif.as_ref()).await {
+            Some(header) => Some(header),
+            None => {
+                let vips_path = process::VipsPath::new(file)?;
+                let args: Vec<OsString> = vec!["-a".into(), vips_path.path().as_os_str().to_owned()];
+                match process::run(&self.tools.vipsheader, &args, self.tools.timeout).await {
+                    Ok(out) => Some(probe::parse_vipsheader(&String::from_utf8_lossy(&out.stdout))),
+                    Err(e) => {
+                        metadata
+                            .warnings
+                            .push(format!("image size could not be determined: {e}"));
+                        None
+                    }
+                }
             }
         };
 
@@ -145,6 +154,45 @@ impl MediaMetadataReader {
             ..ExtractedMetadata::default()
         })
     }
+}
+
+/// Reads the stored pixel dimensions from the header of formats whose decoders in
+/// libvips do not rotate (JPEG, PNG, GIF). The orientation still to be
+/// applied is the EXIF orientation, which is what `vipsheader` reports for them.
+/// Returns `None` when the content is another format than the extension says or
+/// the header cannot be parsed; the caller then asks libvips.
+async fn in_process_header(
+    file: &Path,
+    format: MediaFormat,
+    exif: Option<&exif::ExifData>,
+) -> Option<probe::VipsHeader> {
+    let expected = match format {
+        MediaFormat::Jpeg => imagesize::ImageType::Jpeg,
+        MediaFormat::Png => imagesize::ImageType::Png,
+        MediaFormat::Gif => imagesize::ImageType::Gif,
+        // WebP is not listed: libvips reads its EXIF orientation, kamadak-exif does
+        // not, so the result would differ (covered by `in_process_headers_match_libvips`).
+        _ => return None,
+    };
+    let path = file.to_path_buf();
+    let size = tokio::task::spawn_blocking(move || -> Option<imagesize::ImageSize> {
+        let mut reader = std::io::BufReader::new(std::fs::File::open(&path).ok()?);
+        let kind = imagesize::reader_type(&mut reader).ok()?;
+        if kind != expected {
+            return None;
+        }
+        std::io::Seek::rewind(&mut reader).ok()?;
+        imagesize::reader_size(&mut reader).ok()
+    })
+    .await
+    .ok()??;
+    let width = u32::try_from(size.width).ok().filter(|w| *w > 0)?;
+    let height = u32::try_from(size.height).ok().filter(|h| *h > 0)?;
+    Some(probe::VipsHeader {
+        width: Some(width),
+        height: Some(height),
+        orientation: exif.and_then(|e| e.orientation),
+    })
 }
 
 #[async_trait]

@@ -64,8 +64,7 @@ impl RunningHost {
 /// Creates the application with the SQLite catalog, the file system provider
 /// and the external media tools.
 pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: Option<&Path>) -> anyhow::Result<App> {
-    std::fs::create_dir_all(data_dir)
-        .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
+    prepare_data_dir(data_dir)?;
     let data_dir = dunce::canonicalize(data_dir)
         .with_context(|| format!("cannot resolve data directory {}", data_dir.display()))?;
     let catalog = SqliteCatalog::open(&data_dir).await?;
@@ -80,6 +79,8 @@ pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: 
             folder_policy,
             cache_dir: data_dir.join("cache"),
             thumbnail_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4)),
+            // I/O and subprocess bound; leave headroom for thumbnails and the UI.
+            scan_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8)),
         },
     );
     app.recover().await?;
@@ -91,6 +92,39 @@ pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: 
         }
     }
     Ok(app)
+}
+
+/// Creates the data directory readable by the current user only (Unix: 0700).
+/// An existing directory is left as it is, with a warning when other users can
+/// read it: it may have been chosen deliberately, and imgstow does not change
+/// permissions of folders it did not create.
+fn prepare_data_dir(data_dir: &Path) -> anyhow::Result<()> {
+    if !data_dir.exists() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+            .create(data_dir)
+            .with_context(|| format!("cannot create data directory {}", data_dir.display()))?;
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(data_dir)
+            .with_context(|| format!("cannot read data directory {}", data_dir.display()))?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            tracing::warn!(
+                path = %data_dir.display(),
+                mode = format!("{:o}", mode & 0o777),
+                "other users can access the data directory (catalog and thumbnails); consider chmod 700"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Builds the application, binds the listener and starts serving.
@@ -114,6 +148,7 @@ pub async fn start(
 
     let shutdown = CancellationToken::new();
     let stop = shutdown.clone();
+    let events = app.clone();
     let task = tokio::spawn(async move {
         axum::serve(listener, router)
             .with_graceful_shutdown(async move {
@@ -121,6 +156,8 @@ pub async fn start(
                     () = shutdown_signal => {}
                     () = stop.cancelled() => {}
                 }
+                // Open event streams never end by themselves.
+                events.close_events();
             })
             .await
     });

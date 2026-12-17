@@ -148,6 +148,20 @@ export class Api {
   }
 }
 
+/** Server-sent events of a library (`job`, `resync`); see the OpenAPI document. */
+export function eventsUrl(library: string): string {
+  return `${API_BASE}/libraries/${encodeURIComponent(library)}/events`;
+}
+
+/** Applies a job update to a list (newest first), replacing an older state. */
+export function upsertJob(jobs: readonly Job[], job: Job): Job[] {
+  const index = jobs.findIndex((j) => j.id === job.id);
+  if (index < 0) return [job, ...jobs];
+  const next = [...jobs];
+  next[index] = job;
+  return next;
+}
+
 export function thumbnailUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/thumbnail`;
 }

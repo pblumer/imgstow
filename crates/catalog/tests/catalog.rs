@@ -551,3 +551,20 @@ async fn folder_views_only_count_present_files() {
     // The whole-library timeline still lists the missing file (as unavailable).
     assert_eq!(f.catalog.list_assets(f.library, None, None, 10).await.unwrap().total, 2);
 }
+
+#[tokio::test]
+async fn a_data_directory_is_used_by_one_catalog_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = SqliteCatalog::open(dir.path()).await.unwrap();
+    let second = SqliteCatalog::open(dir.path()).await;
+    assert!(
+        matches!(&second, Err(AppError::Conflict(m)) if m.contains("another imgstow process")),
+        "{second:?}"
+    );
+    // A clone shares the lock; closing releases it.
+    let clone = first.clone();
+    clone.close().await;
+    let reopened = SqliteCatalog::open(dir.path()).await.unwrap();
+    assert!(reopened.integrity_check().await.unwrap().is_empty());
+    drop(first);
+}

@@ -45,9 +45,15 @@ Last update: 2026-12-17 (end of M0 foundation documents).
 
 Order chosen by risk and dependency:
 
-1. Lock file against two processes per data directory; `0700` data directory;
-   network-FS check on macOS/Windows (CAT-07, SEC-01.3).
-2. Job events via SSE instead of polling (API-02); job history view (LIB-02.3).
+0. DONE — Scan throughput (PoC finding): in-process headers for JPEG/PNG/GIF, bounded
+   parallel processing, non-blocking thumbnail pre-generation (first scan 16.8 s →
+   0.23 s for 200 JPEGs, see poc-results).
+
+1. DONE (partly) — exclusive lock per data directory; new data directories `0700`
+   (desktop app data dir always); Windows UNC paths refused; desktop shows start
+   errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
+2. DONE (job events) — job events via SSE instead of polling (API-02). Open: job
+   history view (LIB-02.3).
 3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
    LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
 4. Ratings, favourites, tags, albums, smart albums, multi-select and batch operations
@@ -80,7 +86,7 @@ Order chosen by risk and dependency:
 | ARC-03 | No business logic in Tauri commands, HTTP handlers, Svelte components or storage adapters | M0+ | review per change | Implemented |
 | ARC-04 | Versioned API and file formats; migration, recovery and exit strategy | M0–M7 | `/api/v1`, numbered migrations, documented export format | In Progress: API and schema versioned; export format M1 |
 | ARC-05 | Privacy by default: no outbound connections, works offline | M0+ | no network client in the code base; documented allowed connections | Implemented |
-| ARC-06 | Async, bounded, cancellable media processing; small payloads between UI and backend | M0+ | concurrency limits, cancel | In Progress: thumbnail concurrency limit, scan cancel |
+| ARC-06 | Async, bounded, cancellable media processing; small payloads between UI and backend | M0+ | concurrency limits, cancel | In Progress: bounded scan and thumbnail concurrency, cancel; thumbnails never block the scan |
 
 ### Domain model and consistency (§5)
 
@@ -92,7 +98,7 @@ Order chosen by risk and dependency:
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no write operations yet) |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | Planned (`assets.revision` exists) |
-| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: network-FS refusal (Linux), `VACUUM INTO`, integrity check verified; process lock missing |
+| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
 
 ### Library (§6)
 
@@ -174,7 +180,7 @@ Order chosen by risk and dependency:
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
 | API-01 | REST/JSON with OpenAPI as primary interface; binary data via HTTP | M0 | Verified (drift tests in Rust and web) |
-| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Planned (M0 polls) |
+| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Implemented for job progress (`GET /api/v1/libraries/{id}/events`, SSE; UI polls only as fallback); catalog-change events follow with ratings/albums |
 | API-03 | Narrow desktop IPC for native dialogs and bootstrap only | M0 | Implemented (`select_folder`) |
 | API-04 | Server/client API compatibility negotiation | M5 | Planned |
 
@@ -225,4 +231,5 @@ Order chosen by risk and dependency:
 | 2026-12-17 | Rust 1.97.0 → 1.100.1 (`rust-toolchain.toml`) | match the tested local Arch toolchain; CI installs the pin |
 | 2026-12-17 | `jiff` 1.1.1 added | local time zone offset at a given instant (ADR 0005) |
 | 2026-12-17 | `dunce` 1.0.5 as direct dependency (was transitive) | canonical paths without the Windows `\\?\` prefix in storage, catalog and server |
+| 2026-12-17 | `imagesize` 0.15.0 (MIT; features jpeg, png, gif) | image dimensions in process instead of one `vipsheader` process per file |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody } from './api';
+import { eventsUrl, upsertJob } from './api';
 
 type Call = { input: string; init: RequestInit | undefined };
 
@@ -67,5 +68,24 @@ describe('helpers', () => {
     expect(isErrorBody({ error: { code: 'x', message: 'y' } })).toBe(true);
     expect(isErrorBody({ error: 'x' })).toBe(false);
     expect(isErrorBody(null)).toBe(false);
+  });
+});
+
+describe('job events', () => {
+  const job = (id: string, status: string) => ({ id, status }) as unknown as import('./api-types').Job;
+
+  it('builds the events URL', () => {
+    expect(eventsUrl('lib/1')).toBe('/api/v1/libraries/lib%2F1/events');
+  });
+
+  it('upserts jobs, newest first', () => {
+    const list = [job('a', 'running'), job('b', 'succeeded')];
+    expect(upsertJob(list, job('c', 'running')).map((j) => j.id)).toEqual(['c', 'a', 'b']);
+    const updated = upsertJob(list, job('a', 'succeeded'));
+    expect(updated.map((j) => [j.id, j.status])).toEqual([
+      ['a', 'succeeded'],
+      ['b', 'succeeded'],
+    ]);
+    expect(list[0]!.status).toBe('running');
   });
 });

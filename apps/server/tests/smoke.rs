@@ -270,3 +270,33 @@ fn non_loopback_bind_is_refused() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("loopback"));
 }
+
+#[test]
+fn a_second_server_on_the_same_data_directory_is_refused() {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let _first = start(data.path(), media.path());
+    let output = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args(["--bind", "127.0.0.1:0", "--data-dir"])
+        .arg(data.path())
+        .arg("--media-root")
+        .arg(media.path())
+        .env("RUST_LOG", "warn")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("another imgstow process"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_data_directory_is_private_to_the_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let parent = tempfile::tempdir().unwrap();
+    let data = parent.path().join("new/data");
+    let media = tempfile::tempdir().unwrap();
+    let _server = start(&data, media.path());
+    let mode = std::fs::metadata(&data).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}
