@@ -1,0 +1,21 @@
+[package]
+name = "imgstow-media"
+description = "Rendering of derivatives (thumbnails) with libvips and FFmpeg subprocesses."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+imgstow-domain.workspace = true
+imgstow-application.workspace = true
+imgstow-metadata.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

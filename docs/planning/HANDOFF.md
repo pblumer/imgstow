@@ -45,6 +45,19 @@ Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-
   `[` get a neutral symlink because libvips parses `name[options]`.
 - `tests/fixtures/generate.py` + `tests/fixtures/media/` (all synthetic, < 13 KB each).
   Tool-dependent tests skip with a notice unless `IMGSTOW_REQUIRE_MEDIA_TOOLS=1` (CI).
+- `crates/media` (step 4, done): `MediaRenderer` (ThumbnailRenderer). Photos and RAW via
+  `vipsthumbnail --size NxN>` (shrink only, orientation applied once, `strip`), video via
+  `ffmpeg -i file:<abs>` with `thumbnail` + `scale` filters (display rotation applied).
+  Generator string contains the tool versions, so failed derivatives are retried after
+  an upgrade. Verified on fixtures: orientation-6 JPEG (pixel check), AVIF, PNG (no
+  upscaling), bracket names, rotated MP4, broken content -> Unsupported.
+  RAW: decoded through libvips' LibRaw `dcrawload`; NOT verified (no RAW sample).
+- Error contract: a missing tool or a timeout is `AppError::Unavailable` (never remembered
+  as a failed derivative); a failing tool run is `Unsupported` (remembered per generator).
+  `Unavailable` now displays as "unavailable: ..." instead of "storage unavailable: ...".
+- `tests/integration/tests/media_slice.rs`: the M0 media slice with all real adapters
+  (folder -> metadata -> catalog timeline -> thumbnails; media folder stays untouched).
+  Workspace: 64 tests pass with `IMGSTOW_REQUIRE_MEDIA_TOOLS=1`.
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -63,14 +76,14 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    escape), walkdir without following links, skip hidden/system files, streaming SHA-256.
 3. DONE — `crates/metadata`: kamadak-exif (DateTimeOriginal+OffsetTimeOriginal, make/model/lens,
    orientation, GPS), `vipsheader` for dimensions, `ffprobe -i file:<abs>` JSON for video.
-4. `crates/media` (NEXT; PoC finding: the local libvips 8.19 has `dcrawload` based on
+4. DONE — `crates/media` (PoC finding: the local libvips 8.19 has `dcrawload` based on
    LibRaw, so RAW may go through `vipsthumbnail` directly instead of `dcraw_emu`; verify
    orientation and output with a real RAW sample before deciding): subprocess backends with argument lists, timeouts, kill-on-drop:
    `vipsthumbnail` (auto-rotate, `[Q=82,strip]`), RAW via `dcraw_emu -w -h -T -Z -`
    then vips (unverified: no licensed RAW fixtures reachable), video poster via
    `ffmpeg -nostdin -i file:<abs> -frames:v 1`. Rationale: crash isolation for untrusted
    media (ADR to write).
-5. `crates/api`: axum 0.8, `/api/v1`, utoipa OpenAPI + drift test against
+5. NEXT — `crates/api`: axum 0.8, `/api/v1`, utoipa OpenAPI + drift test against
    `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
    SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
    mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.

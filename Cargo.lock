@@ -606,10 +606,25 @@ dependencies = [
  "imgstow-application",
  "imgstow-catalog",
  "imgstow-domain",
+ "imgstow-media",
+ "imgstow-metadata",
  "imgstow-storage",
  "tempfile",
  "time",
  "tokio",
+]
+
+[[package]]
+name = "imgstow-media"
+version = "0.1.0-m0"
+dependencies = [
+ "async-trait",
+ "imgstow-application",
+ "imgstow-domain",
+ "imgstow-metadata",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

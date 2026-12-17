@@ -1,5 +1,9 @@
 //! Runs external media tools (libvips, ffmpeg) as isolated subprocesses.
 //!
+//! Error mapping: a failing tool run (non-zero exit) is `Unsupported`, i.e.
+//! a property of the content that may be remembered; a missing tool or a
+//! timeout is `Unavailable` and must not be remembered as a content failure.
+//!
 //! Untrusted media is decoded in a child process so that a decoder crash or
 //! hang cannot take down the application. Every call uses an argument list (no
 //! shell), a closed stdin, a timeout, bounded output capture and
@@ -38,7 +42,7 @@ pub async fn run(program: &Path, args: &[OsString], timeout: Duration) -> AppRes
         .env("VIPS_WARNING", "0")
         .spawn()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => AppError::Unsupported(format!("{name} is not installed")),
+            std::io::ErrorKind::NotFound => AppError::Unavailable(format!("{name} is not installed")),
             _ => AppError::Internal(format!("{name} could not be started: {e}")),
         })?;
     let mut stdout = child.stdout.take().expect("stdout is piped");
@@ -52,7 +56,7 @@ pub async fn run(program: &Path, args: &[OsString], timeout: Duration) -> AppRes
     };
     let (status, stdout, stderr) = tokio::time::timeout(timeout, work)
         .await
-        .map_err(|_| AppError::Internal(format!("{name} did not finish within {} s", timeout.as_secs())))??;
+        .map_err(|_| AppError::Unavailable(format!("{name} did not finish within {} s", timeout.as_secs())))??;
     let stderr = String::from_utf8_lossy(&stderr).into_owned();
     if !status.success() {
         return Err(AppError::Unsupported(format!("{name} failed: {}", summarize(&stderr))));
@@ -184,7 +188,10 @@ mod tests {
         let err = run(Path::new("imgstow-no-such-tool"), &[], Duration::from_secs(1))
             .await
             .unwrap_err();
-        assert!(matches!(err, AppError::Unsupported(_)), "{err:?}");
+        assert!(
+            matches!(err, AppError::Unavailable(_)),
+            "a missing tool is not a content failure: {err:?}"
+        );
     }
 
     #[cfg(unix)]

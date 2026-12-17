@@ -11,7 +11,9 @@ pub enum AppError {
     Forbidden(String),
     #[error("conflict: {0}")]
     Conflict(String),
-    #[error("storage unavailable: {0}")]
+    /// Temporarily impossible (unreachable storage, missing external tool,
+    /// timeout). Never remembered as a permanent failure.
+    #[error("unavailable: {0}")]
     Unavailable(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
