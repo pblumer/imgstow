@@ -1,0 +1,107 @@
+# Continuous integration for imgstow. Third-party actions are pinned by commit SHA
+# (tag in the comment); update them deliberately.
+name: ci
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  web:
+    name: web (typecheck, lint, test, API drift, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run check:api
+      - run: npm run build
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  linux:
+    # Arch Linux is an explicit target platform and the reference for the native media
+    # tools; tool-dependent tests are mandatory here.
+    name: rust on Arch Linux (fmt, clippy, tests with media tools, desktop build)
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install toolchain and native dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git rustup nodejs npm sqlite \
+            libvips libheif libraw ffmpeg webkit2gtk-4.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Native tool versions
+        run: |
+          vipsthumbnail --vips-version || vips --version
+          ffmpeg -hide_banner -version | head -n 1
+          dcraw_emu 2>&1 | head -n 1 || true
+      - name: Build the web UI (embedded by the API crate)
+        working-directory: apps/web
+        run: npm ci && npm run build
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (media tools required)
+        run: cargo test --workspace --locked
+        env:
+          IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
+      - run: cargo build -p imgstow-desktop --locked
+
+  portable:
+    # Builds and tests the core on the other desktop platforms. Media tools are not
+    # installed there yet, so tool-dependent tests skip with a notice.
+    name: rust on ${{ matrix.os }} (tests without media tools)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --no-fail-fast
+
+  dependencies:
+    name: dependency licenses, advisories and sources (cargo-deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories bans licenses sources

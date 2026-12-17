@@ -1,0 +1,78 @@
+//! HTTP/JSON API (`/api/v1`) and the embedded web UI.
+//!
+//! The same router serves the desktop app (embedded, loopback, random port) and
+//! the headless server. Hosts create an [`App`], a [`SecurityConfig`] and call
+//! [`router`].
+
+pub mod error;
+pub mod openapi;
+pub mod routes;
+pub mod security;
+mod web;
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::middleware;
+use axum::routing::{any, get, post};
+use imgstow_application::App;
+use std::sync::Arc;
+
+pub use openapi::ApiDoc;
+pub use security::{AccessKey, SecurityConfig, Sessions};
+
+/// Largest accepted JSON request body.
+pub const MAX_BODY_BYTES: usize = 64 * 1024;
+
+#[derive(Clone)]
+pub struct ApiState {
+    pub app: App,
+    pub sessions: Arc<Sessions>,
+}
+
+/// Builds the complete router: `/api/v1/...` plus the web UI for all other paths.
+pub fn router(app: App, security: SecurityConfig) -> Router {
+    let sessions = Arc::new(Sessions::new(security));
+    let state = ApiState {
+        app,
+        sessions: sessions.clone(),
+    };
+
+    let protected = Router::new()
+        .route("/system", get(routes::system))
+        .route("/libraries", get(routes::list_libraries).post(routes::create_library))
+        .route(
+            "/libraries/{library_id}/folders",
+            get(routes::list_folders).post(routes::add_folder),
+        )
+        .route("/libraries/{library_id}/jobs", get(routes::list_jobs))
+        .route("/libraries/{library_id}/assets", get(routes::list_assets))
+        .route("/folders/{folder_id}/scans", post(routes::start_scan))
+        .route("/folders/{folder_id}/tree", get(routes::folder_tree))
+        .route("/jobs/{job_id}", get(routes::get_job))
+        .route("/jobs/{job_id}/cancel", post(routes::cancel_job))
+        .route("/jobs/{job_id}/issues", get(routes::job_issues))
+        .route("/assets/{asset_id}", get(routes::get_asset))
+        .route("/assets/{asset_id}/thumbnail", get(routes::thumbnail))
+        .route_layer(middleware::from_fn_with_state(
+            sessions.clone(),
+            security::require_session,
+        ));
+
+    let api = Router::new()
+        .route("/health", get(routes::health))
+        .route(
+            "/session",
+            get(routes::session_state).post(routes::login).delete(routes::logout),
+        )
+        .merge(protected)
+        .fallback(routes::api_not_found);
+
+    Router::new()
+        .nest("/api/v1", api)
+        .route("/api", any(routes::api_not_found))
+        .route("/api/{*rest}", any(routes::api_not_found))
+        .fallback(web::serve)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(sessions, security::guard))
+        .with_state(state)
+}

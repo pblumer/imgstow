@@ -1,0 +1,176 @@
+//! Derivative rendering (thumbnails) for imgstow.
+//!
+//! Decoding of untrusted media happens in subprocesses (`vipsthumbnail`,
+//! `ffmpeg`) with argument lists, timeouts and kill-on-drop; see
+//! [`imgstow_metadata::process`]. A crashing or hanging decoder therefore
+//! cannot take down the application. Originals are only read.
+//!
+//! * Photos (JPEG, PNG, WebP, TIFF, GIF, HEIF/AVIF): `vipsthumbnail`, which
+//!   applies the EXIF orientation exactly once and strips metadata.
+//! * RAW: `vipsthumbnail` through libvips' LibRaw-based `dcrawload`, where the
+//!   installed libvips provides it. This is a decode for previews, not a RAW
+//!   development; supported cameras are not verified yet (no licensed RAW
+//!   samples in the repository).
+//! * Video: one representative frame chosen by FFmpeg's `thumbnail` filter
+//!   from the first frames, with the display rotation applied.
+
+use async_trait::async_trait;
+use imgstow_application::model::ToolStatus;
+use imgstow_application::ports::ThumbnailRenderer;
+use imgstow_application::{AppError, AppResult};
+use imgstow_domain::{MediaFormat, MediaKind};
+use imgstow_metadata::process::{self, VipsPath};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Smallest and largest accepted thumbnail edge in pixels.
+pub const EDGE_RANGE: std::ops::RangeInclusive<u32> = 16..=4096;
+
+#[derive(Debug, Clone)]
+pub struct RenderTools {
+    pub vipsthumbnail: PathBuf,
+    pub ffmpeg: PathBuf,
+    pub timeout: Duration,
+}
+
+impl RenderTools {
+    /// Looks for bundled tools in `bundled_dir` first, then on `PATH`.
+    pub fn discover(bundled_dir: Option<&Path>) -> Self {
+        Self {
+            vipsthumbnail: process::find_tool("vipsthumbnail", bundled_dir),
+            ffmpeg: process::find_tool("ffmpeg", bundled_dir),
+            timeout: Duration::from_secs(60),
+        }
+    }
+}
+
+/// [`ThumbnailRenderer`] using libvips and FFmpeg subprocesses.
+#[derive(Debug, Clone)]
+pub struct MediaRenderer {
+    tools: RenderTools,
+    generator: String,
+}
+
+impl MediaRenderer {
+    /// Detects tool versions; the generator string changes with them, which
+    /// lets previously failed derivatives be retried after an upgrade.
+    pub async fn detect(tools: RenderTools) -> Self {
+        let vips = process::tool_version(&tools.vipsthumbnail, &["--version"])
+            .await
+            .unwrap_or_else(|_| "vips-missing".into());
+        let ffmpeg = process::tool_version(&tools.ffmpeg, &["-version"])
+            .await
+            .ok()
+            .and_then(|v| v.split_whitespace().nth(2).map(|v| format!("ffmpeg-{v}")))
+            .unwrap_or_else(|| "ffmpeg-missing".into());
+        let generator = format!("imgstow-media-1;{vips};{ffmpeg}");
+        Self { tools, generator }
+    }
+
+    async fn render_image(&self, file: &Path, max_edge: u32, output: &Path) -> AppResult<()> {
+        let input = VipsPath::new(file)?;
+        let mut target = output.as_os_str().to_owned();
+        target.push("[Q=82,strip]");
+        let args: Vec<OsString> = vec![
+            input.path().as_os_str().to_owned(),
+            "--size".into(),
+            // ">" = only shrink; never upscale small originals.
+            format!("{max_edge}x{max_edge}>").into(),
+            "-o".into(),
+            target,
+        ];
+        process::run(&self.tools.vipsthumbnail, &args, self.tools.timeout).await?;
+        Ok(())
+    }
+
+    async fn render_video(&self, file: &Path, max_edge: u32, output: &Path) -> AppResult<()> {
+        let mut input = OsString::from("file:");
+        input.push(file.as_os_str());
+        let filter = format!(
+            "thumbnail=n=60,scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
+        );
+        let args: Vec<OsString> = ["-nostdin", "-v", "error", "-threads", "2", "-i"]
+            .into_iter()
+            .map(OsString::from)
+            .chain([input])
+            .chain(
+                [
+                    "-map",
+                    "0:v:0",
+                    "-an",
+                    "-sn",
+                    "-dn",
+                    "-vf",
+                    &filter,
+                    "-frames:v",
+                    "1",
+                    "-update",
+                    "1",
+                    "-c:v",
+                    "mjpeg",
+                    "-q:v",
+                    "3",
+                    "-f",
+                    "image2",
+                    "-y",
+                ]
+                .into_iter()
+                .map(OsString::from),
+            )
+            .chain([output.as_os_str().to_owned()])
+            .collect();
+        process::run(&self.tools.ffmpeg, &args, self.tools.timeout).await?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl ThumbnailRenderer for MediaRenderer {
+    fn generator(&self) -> String {
+        self.generator.clone()
+    }
+
+    async fn render(&self, file: &Path, format: MediaFormat, max_edge: u32, output: &Path) -> AppResult<()> {
+        if !EDGE_RANGE.contains(&max_edge) {
+            return Err(AppError::InvalidInput(format!(
+                "thumbnail size {max_edge} is out of range"
+            )));
+        }
+        match format.kind() {
+            MediaKind::Image | MediaKind::Raw => self.render_image(file, max_edge, output).await?,
+            MediaKind::Video => self.render_video(file, max_edge, output).await?,
+        }
+        // A tool that exits successfully without producing output is a content failure.
+        match tokio::fs::metadata(output).await {
+            Ok(meta) if meta.len() > 0 => Ok(()),
+            _ => Err(AppError::Unsupported(
+                "no preview image could be produced from this file".into(),
+            )),
+        }
+    }
+
+    async fn tools(&self) -> Vec<ToolStatus> {
+        let mut out = Vec::new();
+        for (name, path, args) in [
+            ("vipsthumbnail", &self.tools.vipsthumbnail, &["--version"][..]),
+            ("ffmpeg", &self.tools.ffmpeg, &["-version"][..]),
+        ] {
+            out.push(match process::tool_version(path, args).await {
+                Ok(version) => ToolStatus {
+                    name: name.into(),
+                    available: true,
+                    version: Some(version),
+                    detail: None,
+                },
+                Err(e) => ToolStatus {
+                    name: name.into(),
+                    available: false,
+                    version: None,
+                    detail: Some(e.to_string()),
+                },
+            });
+        }
+        out
+    }
+}

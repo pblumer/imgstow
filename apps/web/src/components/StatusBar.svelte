@@ -1,0 +1,97 @@
+<script lang="ts">
+  import { isActive } from '../lib/api';
+  import type { Job } from '../lib/api-types';
+  import { app } from '../lib/state.svelte';
+
+  let { onIssues }: { onIssues: (job: string) => void } = $props();
+
+  const job = $derived<Job | undefined>(app.activeJobs[0] ?? app.jobs[0]);
+
+  function describe(job: Job): string {
+    const folder = app.folderName(job.storage_root_id);
+    switch (job.status) {
+      case 'running':
+        return app.t('status.running', { folder, processed: job.processed, discovered: job.discovered });
+      case 'queued':
+        return app.t('status.queued', { folder });
+      case 'succeeded':
+        return app.t('status.succeeded', { folder, added: job.added, updated: job.updated, missing: job.missing });
+      case 'completed_with_errors':
+        return app.t('status.completed_with_errors', { folder, errors: job.error_count });
+      case 'failed':
+        return app.t('status.failed', { folder, message: job.message ?? '' });
+      case 'cancelled':
+        return app.t('status.cancelled', { folder });
+      case 'interrupted':
+        return app.t('status.interrupted', { folder });
+    }
+  }
+</script>
+
+<footer class="status">
+  <span class="count">{app.tp('status.count', app.total)}</span>
+  <div class="spacer"></div>
+  {#if job}
+    <div class="job" role="status" aria-live="polite" aria-label={app.t('status.jobs')}>
+      {#if isActive(job)}
+        <progress
+          max={Math.max(1, job.discovered)}
+          value={job.processed}
+          aria-label={describe(job)}
+        ></progress>
+      {/if}
+      <span class:problem={job.status === 'failed' || job.status === 'completed_with_errors'}>{describe(job)}</span>
+      {#if job.error_count + job.warning_count > 0}
+        <button class="button quiet small" type="button" onclick={() => onIssues(job.id)}>
+          {app.t('status.showIssues', { count: job.error_count + job.warning_count })}
+        </button>
+      {/if}
+      {#if isActive(job)}
+        <button class="button small" type="button" disabled={app.cancelling.has(job.id)} onclick={() => void app.cancel(job.id)}>
+          {app.cancelling.has(job.id) ? app.t('status.cancelling') : app.t('status.cancel')}
+        </button>
+      {/if}
+    </div>
+  {/if}
+</footer>
+
+<style>
+  .status {
+    height: var(--status-height);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-4);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .job {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .job span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .problem {
+    color: var(--danger);
+  }
+  progress {
+    width: 120px;
+    accent-color: var(--accent);
+  }
+  .small {
+    min-height: 24px;
+    padding: 0 var(--space-2);
+    font-size: 12.5px;
+  }
+</style>

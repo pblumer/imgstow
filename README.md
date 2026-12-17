@@ -1,0 +1,122 @@
+# imgstow
+
+*Your photos. Your storage. Your freedom.*
+
+imgstow is a desktop-first photo and video library with a flexible storage model. It
+runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
+All of them use the same Rust core, the same HTTP API and the same Svelte interface.
+
+> **Status: milestone M0 (foundation), not ready for everyday use.** imgstow can
+> reference existing folders read-only, scan them, read metadata, render thumbnails and
+> show them as a timeline or by folder. Albums, search, editing, S3, multi-user and
+> installers are planned. See the [development program](docs/planning/development-program.md)
+> for the status of every requirement.
+
+## What works today
+
+- Reference existing folders without copying. imgstow never writes, moves or deletes
+  your originals.
+- Incremental, cancellable scans with a list of problems per file. Offline drives keep
+  their entries, which show as unavailable.
+- Metadata from EXIF (kamadak-exif), libvips and ffprobe. Each capture time records its
+  source and UTC offset.
+- Thumbnails via libvips (photos, HEIC/AVIF) and FFmpeg (video posters), cached on disk.
+- Timeline and real folder tree, a virtualized grid with keyboard navigation, and a
+  details panel.
+- English and German (Switzerland). Light, dark and system themes.
+- Local API on loopback only, with a session cookie, Host/Origin checks and OpenAPI 3.1.
+
+## Requirements
+
+| Tool | Version used | Needed for |
+| --- | --- | --- |
+| Rust | 1.100.1 (pinned in `rust-toolchain.toml`; rustup installs it) | everything |
+| Node.js | ≥ 22.12 | the web UI |
+| libvips CLI (`vipsthumbnail`, `vipsheader`) with HEIF support | 8.19 | photo metadata and thumbnails |
+| FFmpeg (`ffmpeg`, `ffprobe`) | 9.1 | video metadata and posters |
+| LibRaw | 0.22 | RAW via libvips (unverified) |
+| WebKitGTK 4.1 (Linux only) | 2.54 | the desktop app |
+
+On Arch Linux:
+
+```sh
+pacman -S --needed rustup nodejs npm libvips libheif libraw ffmpeg webkit2gtk-4.1
+```
+
+Without the media tools imgstow still runs: files are cataloged, and thumbnails and
+details show that a tool is missing.
+
+## Build and run
+
+```sh
+# 1. Web UI (embedded into the binaries)
+cd apps/web && npm ci && npm run build && cd ../..
+
+# 2a. Headless server: prints a sign-in link (the key is in the URL fragment)
+cargo run -p imgstow-server -- --data-dir ./data --media-root ~/Pictures
+
+# 2b. Desktop app (Linux verified; Windows/macOS untested)
+cargo run -p imgstow-desktop
+```
+
+Server options: `--bind` (loopback only, default `127.0.0.1:8787`), a repeatable
+`--media-root` (folders that libraries may reference), `--tools-dir` (bundled media
+tools), and `IMGSTOW_ACCESS_KEY` (a fixed key, read from the environment only).
+
+UI development with hot reload: start the server as above, then run `npm run dev` in
+`apps/web`. Vite proxies `/api` to `127.0.0.1:8787`.
+
+## Tests and checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+IMGSTOW_REQUIRE_MEDIA_TOOLS=1 cargo test --workspace   # fails instead of skipping without media tools
+
+cd apps/web
+npm run check && npm run lint && npm test && npm run check:api && npm run build
+```
+
+After an API change, regenerate the OpenAPI document and the TypeScript types:
+`IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi`, then
+`npm run gen:api` in `apps/web`. CI (`.github/workflows/ci.yml`) runs all of the above
+on Arch Linux with real media tools, the core tests on macOS and Windows, and
+`cargo-deny`.
+
+## Repository layout
+
+```text
+crates/domain        IDs, paths, capture time, formats (no I/O)
+crates/application   use cases, ports, scan, thumbnails
+crates/catalog       SQLite adapter (sqlx), migrations in migrations/sqlite
+crates/storage       file system adapter (read-only, confined)
+crates/metadata      EXIF, vipsheader, ffprobe, subprocess runner
+crates/media         thumbnails via vipsthumbnail and ffmpeg
+crates/api           HTTP API (axum), auth, OpenAPI, embedded UI
+apps/server          headless binary and the shared host wiring
+apps/desktop         Tauri 2 host
+apps/web             Svelte 5 + TypeScript SPA
+tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
+docs/                specification, planning, architecture, ADRs, security, design, legal
+```
+
+## Documentation
+
+- [Specification](docs/prompts/imgstow-implementation.md) (source of all requirements,
+  unchanged)
+- [Development program](docs/planning/development-program.md),
+  [traceability matrix](docs/planning/traceability.md),
+  [PoC results](docs/planning/poc-results.md), [handoff notes](docs/planning/HANDOFF.md)
+- [Architecture overview](docs/architecture/overview.md),
+  [data model](docs/architecture/data-model.md), [ADRs](docs/adr/README.md)
+- [Threat model](docs/security/threat-model.md), [security policy](SECURITY.md)
+- [Design concept and wireframes](docs/design/design-concept.md)
+- [License inventory](docs/legal/license-inventory.md),
+  [API (OpenAPI 3.1)](docs/api/openapi.json)
+- [Contributing](CONTRIBUTING.md)
+
+## License
+
+No license has been chosen for imgstow yet. Until there is one, all rights are
+reserved. Third-party components keep their own licenses, listed in the
+[license inventory](docs/legal/license-inventory.md).

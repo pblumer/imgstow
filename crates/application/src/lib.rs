@@ -1,0 +1,16 @@
+//! Application layer: use cases and the ports they depend on.
+//!
+//! Adapters (catalog, storage, metadata, media) implement the traits in
+//! [`ports`]. Hosts (HTTP API, desktop, server) call the services in this
+//! crate and contain no business logic of their own.
+
+pub mod error;
+pub mod localtime;
+pub mod model;
+pub mod ports;
+pub mod scan;
+pub mod service;
+pub mod thumbnails;
+
+pub use error::{AppError, AppResult};
+pub use service::{App, AppConfig, FolderPolicy};

@@ -1,0 +1,311 @@
+//! Records exchanged between the application layer, its ports and hosts.
+
+use imgstow_domain::{
+    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LibraryId, LocationId,
+    MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId,
+};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Library {
+    pub id: LibraryId,
+    pub name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    Filesystem,
+}
+
+impl ProviderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Filesystem => "filesystem",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "filesystem" => Some(Self::Filesystem),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct StorageRoot {
+    pub id: StorageRootId,
+    pub library_id: LibraryId,
+    pub provider: ProviderKind,
+    /// Canonical location (absolute folder path for the filesystem provider).
+    pub location: String,
+    pub display_name: String,
+    pub access_mode: AccessMode,
+    pub availability: Availability,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_scan_at: Option<OffsetDateTime>,
+}
+
+/// Technical metadata extracted from an original.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExtractedMetadata {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// EXIF orientation 1..=8 as stored in the original.
+    pub orientation: Option<u16>,
+    pub capture_time: Option<CaptureTime>,
+    pub duration_ms: Option<u64>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub gps: Option<(f64, f64)>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    /// Non-fatal problems found while reading metadata.
+    pub warnings: Vec<String>,
+}
+
+/// A new asset discovered by a scan together with its first location.
+#[derive(Debug, Clone)]
+pub struct NewAsset {
+    pub id: AssetId,
+    pub library_id: LibraryId,
+    pub kind: MediaKind,
+    pub format: MediaFormat,
+    pub metadata: ExtractedMetadata,
+    pub capture_time: CaptureTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewLocation {
+    pub id: LocationId,
+    pub asset_id: AssetId,
+    pub storage_root_id: StorageRootId,
+    pub relative_path: RelativeMediaPath,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
+    pub content_sha256: String,
+    pub metadata_version: u32,
+}
+
+/// The catalog's view of an existing location, used for incremental scans.
+#[derive(Debug, Clone)]
+pub struct KnownLocation {
+    pub id: LocationId,
+    pub asset_id: AssetId,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
+    pub content_sha256: String,
+    pub presence: Presence,
+    /// Metadata extraction version that produced the asset's metadata.
+    pub metadata_version: u32,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AssetSummary {
+    pub id: AssetId,
+    pub kind: MediaKind,
+    pub format: MediaFormat,
+    pub file_name: String,
+    /// Local wall-clock capture time `YYYY-MM-DDTHH:MM:SS`.
+    pub capture_local: String,
+    /// UTC offset of the capture time, if known.
+    pub capture_offset: Option<String>,
+    pub capture_source: CaptureTimeSource,
+    /// Display dimensions after applying the EXIF orientation.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// Whether at least one location is present on a reachable root.
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AssetLocationView {
+    pub id: LocationId,
+    pub storage_root_id: StorageRootId,
+    pub root_display_name: String,
+    pub relative_path: String,
+    pub size_bytes: u64,
+    pub content_sha256: String,
+    pub presence: Presence,
+    pub root_availability: Availability,
+    pub access_mode: AccessMode,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AssetDetail {
+    #[serde(flatten)]
+    pub summary: AssetSummary,
+    pub library_id: LibraryId,
+    pub orientation: Option<u16>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub gps_latitude: Option<f64>,
+    pub gps_longitude: Option<f64>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub locations: Vec<AssetLocationView>,
+}
+
+/// Restricts a timeline to one folder of a storage root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderFilter {
+    pub root: StorageRootId,
+    /// Folder relative to the root, `""` for the top level.
+    pub path: String,
+    /// Include media in subfolders.
+    pub recursive: bool,
+}
+
+/// Number of present files directly in one folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderCount {
+    pub path: String,
+    pub count: u64,
+}
+
+/// One folder of a storage root's real directory structure (only folders that
+/// contain media, directly or below).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FolderNode {
+    /// Path relative to the storage root, `""` for the root itself.
+    pub path: String,
+    /// Last path component (the root's display name for the root).
+    pub name: String,
+    /// 0 for the root.
+    pub depth: u32,
+    /// Media files directly in this folder.
+    pub media_count: u64,
+    /// Media files in this folder and all subfolders.
+    pub total_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AssetPage {
+    pub items: Vec<AssetSummary>,
+    /// Opaque cursor for the next page; absent on the last page.
+    pub next_cursor: Option<String>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    Scan,
+}
+
+impl JobKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scan => "scan",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "scan" => Some(Self::Scan),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Job {
+    pub id: JobId,
+    pub kind: JobKind,
+    pub library_id: LibraryId,
+    pub storage_root_id: Option<StorageRootId>,
+    pub status: JobStatus,
+    /// Files discovered so far.
+    pub discovered: u64,
+    /// Files processed (cataloged, unchanged or failed).
+    pub processed: u64,
+    pub added: u64,
+    pub updated: u64,
+    pub unchanged: u64,
+    pub missing: u64,
+    pub error_count: u64,
+    pub warning_count: u64,
+    pub message: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct JobProgress {
+    pub discovered: u64,
+    pub processed: u64,
+    pub added: u64,
+    pub updated: u64,
+    pub unchanged: u64,
+    pub missing: u64,
+    pub error_count: u64,
+    pub warning_count: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueSeverity {
+    Warning,
+    Error,
+}
+
+impl IssueSeverity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "warning" => Some(Self::Warning),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct JobItemIssue {
+    pub severity: IssueSeverity,
+    pub item: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DerivativeStatus {
+    Ready,
+    Failed,
+}
+
+#[derive(Debug, Clone)]
+pub struct DerivativeRecord {
+    pub status: DerivativeStatus,
+    pub generator: String,
+    pub error: Option<String>,
+}
+
+/// Availability of an external media tool.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ToolStatus {
+    pub name: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub detail: Option<String>,
+}

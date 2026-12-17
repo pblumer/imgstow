@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>imgstow wireframes</title>
+<style>
+  /* Clickable low-fidelity wireframes. No scripts, no external resources: screens are
+     switched with :target. Tokens mirror apps/web/src/app.css. */
+  :root { --bg:#f6f4f0; --surface:#fbfaf7; --s2:#eeebe5; --border:#dcd7ce; --text:#1d2126;
+          --muted:#565d66; --accent:#1d6a82; --soft:#d9e9ee; --tile:#d8d3ca;
+          font: 13.5px/1.45 system-ui, sans-serif; color: var(--text); background: #d9d5ce; }
+  body { margin: 0; padding: 24px; }
+  header.doc { max-width: 1180px; margin: 0 auto 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header.doc h1 { font-size: 16px; margin: 0 16px 0 0; }
+  header.doc a { padding: 4px 10px; border-radius: 999px; background: var(--surface); color: var(--text); text-decoration: none; border: 1px solid var(--border); }
+  header.doc a.planned { border-style: dashed; color: var(--muted); }
+  .screen { display: none; max-width: 1180px; margin: 0 auto; }
+  .screen:target, body:not(:has(.screen:target)) #library { display: block; }
+  .frame { height: 640px; display: grid; grid-template-rows: 48px 1fr 34px; background: var(--bg);
+           border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 8px 28px rgb(0 0 0 / .14); }
+  .note { margin: 10px 2px; color: #3b4149; }
+  .note b { color: var(--accent); }
+  .top, .status { display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .status { border-top: 1px solid var(--border); border-bottom: 0; font-size: 12.5px; color: var(--muted); justify-content: space-between; }
+  .brand { font-weight: 650; display: flex; gap: 8px; align-items: center; }
+  .mark { width: 22px; height: 18px; border: 2px solid var(--text); border-radius: 4px; position: relative; }
+  .mark::after { content: ""; position: absolute; left: -2px; right: -2px; bottom: -8px; height: 2px; background: var(--text); }
+  .spacer { flex: 1; }
+  .icon { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); border: 1px solid transparent; }
+  .main { display: grid; grid-template-columns: 250px 1fr 270px; min-height: 0; }
+  .main.two { grid-template-columns: 250px 1fr; }
+  .side { border-right: 1px solid var(--border); background: var(--surface); padding: 12px; overflow: hidden; }
+  .side h2, .details h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 8px 4px; }
+  .row { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 5px; color: var(--text); text-decoration: none; }
+  .row .n { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .row.cur { background: var(--soft); font-weight: 600; }
+  .row.sub { padding-left: 24px; } .row.sub2 { padding-left: 42px; }
+  .path { font: 11px ui-monospace, monospace; color: var(--muted); padding: 0 6px 6px 26px; }
+  .content { display: grid; grid-template-rows: 44px 1fr; min-width: 0; }
+  .vh { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); }
+  .vh .crumb { color: var(--muted); } .vh b { font-size: 15px; }
+  .grid { padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; align-content: start; overflow: hidden; }
+  .tile { aspect-ratio: 1; background: var(--tile); border-radius: 4px; position: relative; }
+  .tile.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .tile .badge { position: absolute; right: 4px; bottom: 4px; font-size: 11px; background: rgb(0 0 0 / .55); color: #fff; padding: 0 4px; border-radius: 3px; }
+  .tile.off::after { content: "offline"; position: absolute; left: 4px; top: 4px; font-size: 11px; background: var(--surface); padding: 0 4px; border-radius: 3px; }
+  .details { border-left: 1px solid var(--border); background: var(--surface); padding: 12px; }
+  .details dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: 12.5px; }
+  .details dt { color: var(--muted); }
+  .center { display: grid; place-items: center; }
+  .card { width: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
+  .card h2 { margin-top: 0; font-size: 18px; }
+  .field { height: 32px; border: 1px solid var(--border); border-radius: 6px; background: #fff; margin: 6px 0 14px; display: flex; align-items: center; padding: 0 8px; color: var(--muted); }
+  .btn { display: inline-block; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .steps { display: flex; gap: 6px; margin-bottom: 12px; } .steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--s2); } .steps span.on { background: var(--accent); }
+  .planned-tag { display: inline-block; font-size: 11px; border: 1px dashed var(--muted); color: var(--muted); padding: 0 6px; border-radius: 999px; margin-left: 8px; }
+  .viewer { background: #15191e; display: grid; grid-template-rows: 1fr 84px; }
+  .viewer .big { margin: 24px auto; width: 70%; background: #39414b; border-radius: 4px; }
+  .viewer .strip { display: flex; gap: 6px; padding: 10px 16px; background: #1b2026; }
+  .viewer .strip i { width: 84px; background: #39414b; border-radius: 3px; } .viewer .strip i.cur { outline: 2px solid #62b4cf; }
+  .slider { margin: 6px 0 12px; height: 4px; background: var(--s2); border-radius: 2px; position: relative; }
+  .slider::after { content: ""; position: absolute; left: 50%; top: -5px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+  .hist { height: 64px; border-radius: 4px; background: linear-gradient(90deg, #cfc9bf 0 10%, #b9b2a6 10% 30%, #a49c8f 30% 55%, #b9b2a6 55% 80%, #cfc9bf 80%); margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<header class="doc">
+  <h1>imgstow wireframes</h1><span style="color:#565d66">solid = implemented, dashed = planned</span>
+  <a href="#signin">1 Sign-in</a>
+  <a href="#onboarding">2 Onboarding</a>
+  <a href="#library">3 All media</a>
+  <a href="#folder">4 Folder view</a>
+  <a href="#settings">5 Settings</a>
+  <a class="planned" href="#viewer">6 Viewer (M2)</a>
+  <a class="planned" href="#editor">7 Editor (M2)</a>
+  <a class="planned" href="#organize">8 Albums &amp; search (M1)</a>
+</header>
+
+<section class="screen" id="signin">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span></div>
+    <div class="center"><div class="card">
+      <h2>Sign in</h2>
+      <p>Open the sign-in link printed by <code>imgstow-server</code>, or paste the access key.</p>
+      <label>Access key<div class="field">••••••••••••••••••••••••</div></label>
+      <a class="btn primary" href="#onboarding">Sign in</a>
+    </div></div>
+    <div class="status"><span>Not signed in</span></div></div>
+  <p class="note">The desktop app skips this screen: it opens the link with the key in the URL fragment. <b>Implemented.</b></p>
+</section>
+
+<section class="screen" id="onboarding">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span></div>
+    <div class="center"><div class="card">
+      <div class="steps"><span class="on"></span><span class="on"></span></div>
+      <h2>Add your photos</h2>
+      <p>imgstow reads the folder and never changes or deletes your files.</p>
+      <label>Folder<div class="field">/home/user/Pictures <span class="spacer"></span><span class="btn">Choose…</span></div></label>
+      <a class="btn primary" href="#library">Add and scan</a> <a class="btn" href="#library">Skip</a>
+    </div></div>
+    <div class="status"><span>No folder yet</span></div></div>
+  <p class="note">Step 1 names the library, step 2 picks a folder (native dialog on desktop, path field in the browser). Photos appear while the scan runs. <b>Implemented.</b></p>
+</section>
+
+<section class="screen" id="library">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span><span>Family</span><span class="spacer"></span><span class="icon">◫</span><a class="icon" href="#settings">⚙</a><span class="icon">⇥</span></div>
+    <div class="main">
+      <nav class="side"><h2>Library</h2><a class="row cur" href="#library">▣ All media</a>
+        <h2>Folders</h2><a class="row" href="#folder">▾ 🗀 Pictures <span class="n">62</span></a><div class="path">/home/user/Pictures · read-only</div>
+        <a class="row sub" href="#folder">▸ 🗀 Noel <span class="n">36</span></a><a class="row sub" href="#folder">🗀 screenshots <span class="n">19</span></a>
+        <a class="row sub" href="#folder">🗀 wallpapers <span class="n">2</span></a><br><span class="row">+ Add folder</span></nav>
+      <div class="content"><div class="vh"><b>All media</b><span class="crumb">62 items</span></div>
+        <div class="grid"><i class="tile sel"></i><i class="tile"></i><i class="tile"><span class="badge">0:14</span></i><i class="tile"></i><i class="tile off"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"><span class="badge">1:02</span></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i></div></div>
+      <aside class="details"><h2>Details</h2><div class="tile" style="aspect-ratio:4/3;margin-bottom:10px"></div>
+        <dl><dt>Name</dt><dd>IMG_4831.HEIC</dd><dt>Taken</dt><dd>16.12.2025 07:55 (UTC+01:00)<br><small>from EXIF</small></dd><dt>Size</dt><dd>4032 × 3024 · 2.1 MB</dd><dt>Camera</dt><dd>Apple iPhone</dd><dt>Location</dt><dd>47.37, 8.54</dd><dt>Copies</dt><dd>Pictures/Noel · present</dd></dl></aside>
+    </div>
+    <div class="status"><span>62 items</span><span>Scan of Pictures: 40 of 62 … <span class="btn">Cancel</span></span></div></div>
+  <p class="note">Timeline of the whole library, newest first. Offline items stay visible and are labelled. <b>Implemented.</b></p>
+</section>
+
+<section class="screen" id="folder">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span><span>Family</span><span class="spacer"></span><span class="icon">◫</span><a class="icon" href="#settings">⚙</a><span class="icon">⇥</span></div>
+    <div class="main two">
+      <nav class="side"><h2>Library</h2><a class="row" href="#library">▣ All media</a>
+        <h2>Folders</h2><a class="row" href="#folder">▾ 🗀 Pictures <span class="n">62</span></a><div class="path">/home/user/Pictures · read-only</div>
+        <a class="row sub cur" href="#folder">▾ 🗀 Noel <span class="n">36</span></a><a class="row sub2" href="#folder">🗀 2024 <span class="n">20</span></a>
+        <a class="row sub" href="#folder">🗀 screenshots <span class="n">19</span></a></nav>
+      <div class="content"><div class="vh"><a class="crumb" href="#folder">Pictures</a> › <b>Noel</b><span class="crumb">16 items</span><span class="spacer"></span><label>☐ Include subfolders</label></div>
+        <div class="grid"><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i></div></div>
+    </div>
+    <div class="status"><span>16 items</span><span></span></div></div>
+  <p class="note">Real folder structure per referenced folder; direct media by default, subfolders on request. Details panel hidden here to show the toggle. <b>Implemented.</b></p>
+</section>
+
+<section class="screen" id="settings">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span></div>
+    <div class="center"><div class="card">
+      <h2>Settings</h2>
+      <label>Appearance<div class="field">System ▾</div></label>
+      <label>Language<div class="field">Automatic (English / Deutsch (Schweiz)) ▾</div></label>
+      <label>Thumbnail size</label><div class="slider"></div>
+      <a class="btn" href="#library">Reset</a> <a class="btn primary" href="#library">Done</a>
+    </div></div>
+    <div class="status"><span></span></div></div>
+  <p class="note">Settings are stored per device and validated field by field; invalid stored values fall back to defaults. <b>Implemented.</b></p>
+</section>
+
+<section class="screen" id="viewer">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span><span>‹ Back to library</span><span class="planned-tag">planned M2</span><span class="spacer"></span><span>Compare</span><span>Slideshow</span><span>★★★☆☆</span></div>
+    <div class="viewer"><div class="big"></div><div class="strip"><i></i><i></i><i class="cur"></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="status"><span>3 of 62 · 100 %</span><span>← → next/previous · Z zoom · F full screen</span></div></div>
+  <p class="note">Large preview with zoom/pan, filmstrip, compare 2–4, rating. Not in the product yet.</p>
+</section>
+
+<section class="screen" id="editor">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span><span>Edit</span><span class="planned-tag">planned M2</span><span class="spacer"></span><span>Undo</span><span>Redo</span><span>Before / after</span><span class="btn primary">Export…</span></div>
+    <div class="main two" style="grid-template-columns:1fr 290px"><div class="viewer" style="grid-template-rows:1fr"><div class="big"></div></div>
+      <aside class="details"><h2>Histogram</h2><div class="hist"></div><h2>Light</h2>Exposure<div class="slider"></div>Contrast<div class="slider"></div>Highlights<div class="slider"></div><h2>Colour</h2>Temperature<div class="slider"></div>Saturation<div class="slider"></div><h2>Geometry</h2>Crop · Rotate · Straighten</aside></div>
+    <div class="status"><span>Original stays unchanged · recipe v3</span><span>Presets ▾</span></div></div>
+  <p class="note">Non-destructive: edits are stored as a versioned recipe; the original file is never written. Not in the product yet.</p>
+</section>
+
+<section class="screen" id="organize">
+  <div class="frame"><div class="top"><span class="brand"><span class="mark"></span>imgstow</span><span>Family</span><span class="planned-tag">planned M1</span><span class="spacer"></span><span class="field" style="width:320px;margin:0">Search: camera, place, tag…</span></div>
+    <div class="main two">
+      <nav class="side"><h2>Library</h2><span class="row">▣ All media</span><span class="row">♡ Favourites</span><span class="row">☆ To rate</span><h2>Albums</h2><span class="row">▸ Family</span><span class="row cur">▸ Holidays 2024</span><h2>Smart albums</h2><span class="row">5 stars · last year</span><h2>Folders</h2><span class="row">▸ Pictures</span><span class="row">🗑 Trash</span></nav>
+      <div class="content"><div class="vh"><b>Holidays 2024</b><span class="crumb">48 items · 3 selected</span><span class="spacer"></span><span class="btn">Rate</span><span class="btn">Tag</span><span class="btn">Remove from album</span></div>
+        <div class="grid"><i class="tile sel"></i><i class="tile sel"></i><i class="tile"></i><i class="tile sel"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i><i class="tile"></i></div></div>
+    </div>
+    <div class="status"><span>48 items · 3 selected</span><span>Removing from an album never deletes files</span></div></div>
+  <p class="note">Albums (virtual), smart albums with parameterized rules, ratings, tags, search, multi-select, trash. Not in the product yet.</p>
+</section>
+
+</body>
+</html>

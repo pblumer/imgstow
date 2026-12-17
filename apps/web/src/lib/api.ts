@@ -1,0 +1,167 @@
+// Thin client for /api/v1. All requests are same-origin; the session lives in an
+// HttpOnly cookie the script never sees.
+import type {
+  AssetDetail,
+  AssetPage,
+  ErrorBody,
+  FolderNode,
+  Health,
+  Job,
+  JobItemIssue,
+  Library,
+  SessionState,
+  StorageRoot,
+  SystemInfo,
+} from './api-types';
+
+export const API_BASE = '/api/v1';
+/** Header every state-changing request must carry (see the server's request guard). */
+export const REQUEST_HEADER = 'X-Imgstow-Request';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** Restricts the timeline to one folder of a referenced folder (storage root). */
+export interface AssetFilter {
+  folder: string;
+  /** Relative to the referenced folder; '' for its top level. */
+  path: string;
+  recursive: boolean;
+}
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export function isErrorBody(value: unknown): value is ErrorBody {
+  if (typeof value !== 'object' || value === null) return false;
+  const error = (value as { error?: unknown }).error;
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    typeof (error as { code?: unknown }).code === 'string' &&
+    typeof (error as { message?: unknown }).message === 'string'
+  );
+}
+
+export class Api {
+  /** Called when the server answers 401 to a request that needed a session. */
+  onUnauthenticated: () => void = () => {};
+
+  constructor(private readonly fetcher: Fetch = (input, init) => fetch(input, init)) {}
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (method !== 'GET') headers[REQUEST_HEADER] = '1';
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let response: Response;
+    try {
+      response = await this.fetcher(API_BASE + path, {
+        method,
+        headers,
+        credentials: 'same-origin',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, 'network', 'the imgstow service cannot be reached');
+    }
+    if (response.status === 204) return undefined as T;
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (!response.ok) {
+      if (response.status === 401 && path !== '/session') this.onUnauthenticated();
+      if (isErrorBody(payload)) {
+        throw new ApiError(response.status, payload.error.code, payload.error.message);
+      }
+      throw new ApiError(response.status, 'http', `request failed with status ${response.status}`);
+    }
+    return payload as T;
+  }
+
+  health(): Promise<Health> {
+    return this.request('GET', '/health');
+  }
+  session(): Promise<SessionState> {
+    return this.request('GET', '/session');
+  }
+  signIn(accessKey: string): Promise<void> {
+    return this.request('POST', '/session', { access_key: accessKey });
+  }
+  signOut(): Promise<void> {
+    return this.request('DELETE', '/session');
+  }
+  system(): Promise<SystemInfo> {
+    return this.request('GET', '/system');
+  }
+  libraries(): Promise<Library[]> {
+    return this.request('GET', '/libraries');
+  }
+  createLibrary(name: string): Promise<Library> {
+    return this.request('POST', '/libraries', { name });
+  }
+  folders(library: string): Promise<StorageRoot[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/folders`);
+  }
+  addFolder(library: string, path: string): Promise<StorageRoot> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/folders`, { path });
+  }
+  startScan(folder: string): Promise<Job> {
+    return this.request('POST', `/folders/${encodeURIComponent(folder)}/scans`);
+  }
+  jobs(library: string, limit = 20): Promise<Job[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/jobs?limit=${limit}`);
+  }
+  job(id: string): Promise<Job> {
+    return this.request('GET', `/jobs/${encodeURIComponent(id)}`);
+  }
+  cancelJob(id: string): Promise<Job> {
+    return this.request('POST', `/jobs/${encodeURIComponent(id)}/cancel`);
+  }
+  jobIssues(id: string, limit = 200): Promise<JobItemIssue[]> {
+    return this.request('GET', `/jobs/${encodeURIComponent(id)}/issues?limit=${limit}`);
+  }
+  folderTree(folder: string): Promise<FolderNode[]> {
+    return this.request('GET', `/folders/${encodeURIComponent(folder)}/tree`);
+  }
+  assets(library: string, cursor: string | null, limit = 200, filter: AssetFilter | null = null): Promise<AssetPage> {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor) query.set('cursor', cursor);
+    if (filter) {
+      query.set('folder', filter.folder);
+      if (filter.path) query.set('path', filter.path);
+      if (filter.recursive) query.set('recursive', 'true');
+    }
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/assets?${query}`);
+  }
+  asset(id: string): Promise<AssetDetail> {
+    return this.request('GET', `/assets/${encodeURIComponent(id)}`);
+  }
+}
+
+export function thumbnailUrl(asset: string): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/thumbnail`;
+}
+
+export function isActive(job: Job): boolean {
+  return job.status === 'queued' || job.status === 'running';
+}
+
+/**
+ * Reads the access key from a `#key=...` fragment (the sign-in link printed by
+ * the server or opened by the desktop host).
+ */
+export function accessKeyFromHash(hash: string): string | null {
+  const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const key = params.get('key');
+  return key && key.trim().length > 0 ? key.trim() : null;
+}

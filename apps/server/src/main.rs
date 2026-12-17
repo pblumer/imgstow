@@ -1,0 +1,110 @@
+//! `imgstow-server`: headless imgstow for a PC or home server.
+
+use anyhow::{Context, bail};
+use clap::Parser;
+use imgstow_api::AccessKey;
+use imgstow_application::FolderPolicy;
+use imgstow_server::{HostOptions, start};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+const KEY_ENV: &str = "IMGSTOW_ACCESS_KEY";
+
+/// Headless imgstow: serves the web interface and the API on the loopback interface.
+#[derive(Debug, Parser)]
+#[command(version)]
+struct Args {
+    /// Directory for the catalog and the thumbnail cache (local disk, not a network share).
+    #[arg(long, env = "IMGSTOW_DATA_DIR")]
+    data_dir: PathBuf,
+
+    /// Address to listen on. Only loopback addresses are accepted in this version.
+    #[arg(long, env = "IMGSTOW_BIND", default_value = "127.0.0.1:8787")]
+    bind: SocketAddr,
+
+    /// Folder below which libraries may reference media. Repeat for several folders.
+    #[arg(long = "media-root", required = true)]
+    media_roots: Vec<PathBuf>,
+
+    /// Directory with bundled media tools (vipsthumbnail, vipsheader, ffmpeg, ffprobe),
+    /// searched before PATH.
+    #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
+    tools_dir: Option<PathBuf>,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .init();
+    let args = Args::parse();
+
+    let mut media_roots = Vec::new();
+    for root in &args.media_roots {
+        let canonical =
+            dunce::canonicalize(root).with_context(|| format!("media root {} does not exist", root.display()))?;
+        if !canonical.is_dir() {
+            bail!("media root {} is not a folder", root.display());
+        }
+        media_roots.push(canonical);
+    }
+
+    // The key is read from the environment, never from the command line,
+    // where other local users could see it in the process list.
+    let (access_key, key_from_env) = match std::env::var(KEY_ENV) {
+        Ok(value) => (AccessKey::from_secret(&value).map_err(anyhow::Error::msg)?, true),
+        Err(_) => (AccessKey::generate(), false),
+    };
+
+    let host = start(
+        HostOptions {
+            data_dir: args.data_dir,
+            bind: args.bind,
+            folder_policy: FolderPolicy::AllowList(media_roots),
+            tools_dir: args.tools_dir,
+            access_key,
+        },
+        shutdown_signal(),
+    )
+    .await?;
+
+    // The sign-in link goes to stdout only, not into the log.
+    println!(
+        "imgstow server {} listening on {}",
+        env!("CARGO_PKG_VERSION"),
+        host.base_url()
+    );
+    if key_from_env {
+        println!("Sign in with the access key from {KEY_ENV}.");
+    } else {
+        println!("Open this link to sign in (it contains a new access key; do not share it):");
+        println!("{}", host.login_url());
+    }
+    host.wait().await
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+    tracing::info!("shutting down");
+}

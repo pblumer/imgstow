@@ -1,0 +1,2 @@
+# Project formatting. CI runs `cargo fmt --all --check`.
+max_width = 120

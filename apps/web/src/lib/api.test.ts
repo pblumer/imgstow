@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody } from './api';
+
+type Call = { input: string; init: RequestInit | undefined };
+
+function fakeFetch(status: number, body: unknown, calls: Call[]) {
+  return async (input: string, init?: RequestInit) => {
+    calls.push({ input, init });
+    const text = body === undefined ? null : JSON.stringify(body);
+    return new Response(status === 204 ? null : text, { status, headers: { 'Content-Type': 'application/json' } });
+  };
+}
+
+describe('Api', () => {
+  it('sends the custom header only on state-changing requests', async () => {
+    const calls: Call[] = [];
+    const api = new Api(fakeFetch(201, { id: 'x', name: 'n', created_at: 'now' }, calls));
+    await api.createLibrary('Family');
+    await api.libraries();
+    const post = calls[0]!.init!.headers as Record<string, string>;
+    const get = calls[1]!.init!.headers as Record<string, string>;
+    expect(post[REQUEST_HEADER]).toBe('1');
+    expect(get[REQUEST_HEADER]).toBeUndefined();
+    expect(calls[0]!.init!.body).toBe(JSON.stringify({ name: 'Family' }));
+    expect(calls[0]!.init!.credentials).toBe('same-origin');
+  });
+
+  it('turns error bodies into ApiError and reports lost sessions', async () => {
+    let lost = 0;
+    const api = new Api(fakeFetch(401, { error: { code: 'unauthenticated', message: 'sign in' } }, []));
+    api.onUnauthenticated = () => lost++;
+    await expect(api.libraries()).rejects.toMatchObject({ status: 401, code: 'unauthenticated' });
+    expect(lost).toBe(1);
+    // A wrong key at sign-in is not a lost session.
+    await expect(api.signIn('wrong')).rejects.toBeInstanceOf(ApiError);
+    expect(lost).toBe(1);
+  });
+
+  it('reports unreachable services as network errors', async () => {
+    const api = new Api(async () => {
+      throw new TypeError('failed to fetch');
+    });
+    await expect(api.health()).rejects.toMatchObject({ status: 0, code: 'network' });
+  });
+
+  it('encodes cursors and ids', async () => {
+    const calls: Call[] = [];
+    const api = new Api(fakeFetch(200, { items: [], total: 0 }, calls));
+    await api.assets('lib/1', '2024-01-01T00:00:00|abc', 50);
+    expect(calls[0]!.input).toBe('/api/v1/libraries/lib%2F1/assets?limit=50&cursor=2024-01-01T00%3A00%3A00%7Cabc');
+    await api.assets('l', null, 10, { folder: 'r1', path: 'Noel/2024', recursive: true });
+    expect(calls[1]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1&path=Noel%2F2024&recursive=true');
+    await api.assets('l', null, 10, { folder: 'r1', path: '', recursive: false });
+    expect(calls[2]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1');
+  });
+});
+
+describe('helpers', () => {
+  it('reads the access key from the fragment', () => {
+    expect(accessKeyFromHash('#key=abc123')).toBe('abc123');
+    expect(accessKeyFromHash('#other=1&key=k')).toBe('k');
+    expect(accessKeyFromHash('')).toBeNull();
+    expect(accessKeyFromHash('#key=')).toBeNull();
+  });
+
+  it('recognises error bodies', () => {
+    expect(isErrorBody({ error: { code: 'x', message: 'y' } })).toBe(true);
+    expect(isErrorBody({ error: 'x' })).toBe(false);
+    expect(isErrorBody(null)).toBe(false);
+  });
+});

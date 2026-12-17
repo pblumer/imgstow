@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- imgstow app icon: an abstract picture card resting on a storage shelf. Source for all icon sizes. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#1d6a82"/>
+  <rect x="232" y="200" width="560" height="430" rx="72" fill="none" stroke="#ffffff" stroke-width="56"/>
+  <path d="M320 540l130-130 105 105 80-80 95 95" fill="none" stroke="#ffffff" stroke-width="50" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="650" cy="320" r="46" fill="#ffffff"/>
+  <path d="M260 740h504M330 830h364" stroke="#ffffff" stroke-width="56" stroke-linecap="round"/>
+</svg>
