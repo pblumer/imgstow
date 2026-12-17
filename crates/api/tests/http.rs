@@ -682,3 +682,102 @@ fn encode(value: &str) -> String {
         })
         .collect()
 }
+
+#[tokio::test]
+async fn folder_tree_and_folder_timeline() {
+    let env = env().await;
+    std::fs::create_dir_all(env.media.path().join("Noel/2024")).unwrap();
+    std::fs::write(env.media.path().join("Noel/2024/c.jpg"), b"fourth").unwrap();
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let get = |uri: String| {
+        let cookie = cookie.clone();
+        async move { send(r, Method::GET, &uri, Req::default().cookie(&cookie)).await }
+    };
+
+    let library = send(
+        r,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "L" })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/libraries/{library}/folders"),
+        Req::spa()
+            .cookie(&cookie)
+            .json(json!({ "path": env.media.path().to_str().unwrap() })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let job = send(
+        r,
+        Method::POST,
+        &format!("/api/v1/folders/{folder}/scans"),
+        Req::spa().cookie(&cookie),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while get(format!("/api/v1/jobs/{job}")).await.json()["status"] == "running" {
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let tree = get(format!("/api/v1/folders/{folder}/tree")).await.json();
+    let view: Vec<(String, u64, u64)> = tree
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            (
+                n["path"].as_str().unwrap().to_owned(),
+                n["media_count"].as_u64().unwrap(),
+                n["total_count"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        view,
+        vec![("".into(), 3, 4), ("Noel".into(), 0, 1), ("Noel/2024".into(), 1, 1)]
+    );
+
+    let base = format!("/api/v1/libraries/{library}/assets?folder={folder}");
+    assert_eq!(get(base.clone()).await.json()["total"], 3, "top level only");
+    assert_eq!(get(format!("{base}&recursive=true")).await.json()["total"], 4);
+    assert_eq!(get(format!("{base}&path=Noel")).await.json()["total"], 0);
+    let deep = get(format!("{base}&path=Noel%2F2024")).await.json();
+    assert_eq!(deep["items"][0]["file_name"], "c.jpg");
+
+    let reply = get(format!("{base}&path=..%2Fetc")).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let reply = get(format!("/api/v1/libraries/{library}/assets?path=Noel")).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "path needs folder");
+
+    // A folder of another library is not accepted.
+    let other = send(
+        r,
+        Method::POST,
+        "/api/v1/libraries",
+        Req::spa().cookie(&cookie).json(json!({ "name": "O" })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reply = get(format!("/api/v1/libraries/{other}/assets?folder={folder}")).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+}

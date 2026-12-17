@@ -94,6 +94,7 @@ pub struct NewLocation {
     pub size_bytes: u64,
     pub modified_at: Option<OffsetDateTime>,
     pub content_sha256: String,
+    pub metadata_version: u32,
 }
 
 /// The catalog's view of an existing location, used for incremental scans.
@@ -105,6 +106,8 @@ pub struct KnownLocation {
     pub modified_at: Option<OffsetDateTime>,
     pub content_sha256: String,
     pub presence: Presence,
+    /// Metadata extraction version that produced the asset's metadata.
+    pub metadata_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -153,6 +156,39 @@ pub struct AssetDetail {
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
     pub locations: Vec<AssetLocationView>,
+}
+
+/// Restricts a timeline to one folder of a storage root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderFilter {
+    pub root: StorageRootId,
+    /// Folder relative to the root, `""` for the top level.
+    pub path: String,
+    /// Include media in subfolders.
+    pub recursive: bool,
+}
+
+/// Number of present files directly in one folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderCount {
+    pub path: String,
+    pub count: u64,
+}
+
+/// One folder of a storage root's real directory structure (only folders that
+/// contain media, directly or below).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FolderNode {
+    /// Path relative to the storage root, `""` for the root itself.
+    pub path: String,
+    /// Last path component (the root's display name for the root).
+    pub name: String,
+    /// 0 for the root.
+    pub depth: u32,
+    /// Media files directly in this folder.
+    pub media_count: u64,
+    /// Media files in this folder and all subfolders.
+    pub total_count: u64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -12,6 +12,7 @@
   import SignIn from './components/SignIn.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import TopBar from './components/TopBar.svelte';
+  import ViewHeader from './components/ViewHeader.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
@@ -53,7 +54,10 @@
     <div class="main">
       <Sidebar onAddFolder={() => addFolder?.open()} />
       <main class="content">
-        <AssetGrid onAddFolder={() => addFolder?.open()} />
+        <ViewHeader />
+        <div class="grid-area">
+          <AssetGrid onAddFolder={() => addFolder?.open()} />
+        </div>
       </main>
       {#if app.settings.detailsOpen}
         <DetailsPanel />
@@ -80,6 +84,12 @@
   .content {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grid-area {
+    flex: 1;
+    min-height: 0;
     display: flex;
   }
   .banner {

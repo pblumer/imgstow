@@ -292,12 +292,45 @@ impl App {
 
     // ----- assets ----------------------------------------------------------
 
-    pub async fn list_assets(&self, library: LibraryId, cursor: Option<&str>, limit: u32) -> AppResult<AssetPage> {
+    pub async fn list_assets(
+        &self,
+        library: LibraryId,
+        folder: Option<FolderFilter>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> AppResult<AssetPage> {
         self.require_library(library).await?;
+        let folder = match folder {
+            Some(mut filter) => {
+                let root = self.require_root(filter.root).await?;
+                if root.library_id != library {
+                    return Err(AppError::NotFound(format!("folder {} in this library", filter.root)));
+                }
+                filter.path = normalize_folder_path(&filter.path)?;
+                Some(filter)
+            }
+            None => None,
+        };
         self.inner
             .catalog
-            .list_assets(library, cursor, limit.clamp(1, 500))
+            .list_assets(library, folder.as_ref(), cursor, limit.clamp(1, 500))
             .await
+    }
+
+    /// The real folder structure of a storage root, as far as it contains media.
+    /// Sorted depth-first, siblings by name.
+    pub async fn folder_tree(&self, root_id: StorageRootId) -> AppResult<Vec<FolderNode>> {
+        let root = self.require_root(root_id).await?;
+        let counts = self.inner.catalog.folder_counts(root_id).await?;
+        Ok(build_folder_tree(&root.display_name, &counts))
+    }
+
+    async fn require_root(&self, id: StorageRootId) -> AppResult<StorageRoot> {
+        self.inner
+            .catalog
+            .get_storage_root(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("storage root {id}")))
     }
 
     pub async fn get_asset(&self, id: AssetId) -> AppResult<AssetDetail> {
@@ -310,5 +343,101 @@ impl App {
 
     pub async fn media_tools(&self) -> Vec<ToolStatus> {
         self.inner.renderer.tools().await
+    }
+}
+
+/// Validates a folder filter path: relative, `/`-separated, no `.`/`..`.
+fn normalize_folder_path(path: &str) -> AppResult<String> {
+    let trimmed = path.trim_matches('/');
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    imgstow_domain::RelativeMediaPath::new(trimmed)
+        .map(String::from)
+        .map_err(|err| AppError::InvalidInput(format!("invalid folder path: {err}")))
+}
+
+/// Builds the folder list from per-folder file counts, adding folders that only
+/// contain subfolders.
+pub(crate) fn build_folder_tree(root_name: &str, counts: &[FolderCount]) -> Vec<FolderNode> {
+    use std::collections::BTreeMap;
+    // Key: path components, compared case-insensitively first so that siblings sort by name.
+    let mut nodes: BTreeMap<Vec<(String, String)>, (u64, u64)> = BTreeMap::new();
+    let key = |path: &str| -> Vec<(String, String)> {
+        if path.is_empty() {
+            Vec::new()
+        } else {
+            path.split('/').map(|c| (c.to_lowercase(), c.to_owned())).collect()
+        }
+    };
+    nodes.entry(Vec::new()).or_default();
+    for FolderCount { path, count } in counts {
+        let k = key(path);
+        for depth in 0..=k.len() {
+            let entry = nodes.entry(k[..depth].to_vec()).or_default();
+            entry.1 += count;
+            if depth == k.len() {
+                entry.0 += count;
+            }
+        }
+    }
+    nodes
+        .into_iter()
+        .map(|(k, (direct, total))| FolderNode {
+            path: k.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>().join("/"),
+            name: k.last().map_or_else(|| root_name.to_owned(), |(_, c)| c.clone()),
+            depth: u32::try_from(k.len()).unwrap_or(u32::MAX),
+            media_count: direct,
+            total_count: total,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_tree_adds_intermediate_folders_and_sums_counts() {
+        let counts = vec![
+            FolderCount {
+                path: String::new(),
+                count: 2,
+            },
+            FolderCount {
+                path: "Noel/2024".into(),
+                count: 3,
+            },
+            FolderCount {
+                path: "noel b".into(),
+                count: 1,
+            },
+            FolderCount {
+                path: "Ferien".into(),
+                count: 4,
+            },
+        ];
+        let tree = build_folder_tree("Pictures", &counts);
+        let view: Vec<(&str, &str, u32, u64, u64)> = tree
+            .iter()
+            .map(|n| (n.path.as_str(), n.name.as_str(), n.depth, n.media_count, n.total_count))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("", "Pictures", 0, 2, 10),
+                ("Ferien", "Ferien", 1, 4, 4),
+                ("Noel", "Noel", 1, 0, 3),
+                ("Noel/2024", "2024", 2, 3, 3),
+                ("noel b", "noel b", 1, 1, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn folder_paths_are_validated() {
+        assert_eq!(normalize_folder_path("/a/b/").unwrap(), "a/b");
+        assert_eq!(normalize_folder_path("").unwrap(), "");
+        assert!(normalize_folder_path("a/../b").is_err());
     }
 }

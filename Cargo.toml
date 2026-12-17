@@ -64,6 +64,7 @@ tauri-build = "2.8.1"
 tauri-plugin-dialog = "2.9.0"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
+jiff = "1.1.1"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros", "serde"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "fs", "process", "sync", "time", "signal", "io-util", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }

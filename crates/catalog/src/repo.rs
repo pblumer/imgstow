@@ -26,6 +26,31 @@ macro_rules! asset_select {
     };
 }
 
+/// Folder filter on `assets a` with parameters ?4 root, ?5 folder path,
+/// ?6 recursive flag, ?7 LIKE pattern for subfolders. A NULL root disables it.
+/// Only files that are present count: a deleted or moved file is no longer in
+/// that folder (it stays visible in the library timeline as unavailable).
+macro_rules! folder_condition {
+    () => {
+        "(?4 IS NULL OR EXISTS (SELECT 1 FROM asset_locations f
+            WHERE f.asset_id = a.id AND f.storage_root_id = ?4 AND f.presence = 'present'
+              AND (f.parent_path = ?5
+                   OR (?6 = 1 AND (?5 = '' OR f.parent_path LIKE ?7 ESCAPE '\\')))))"
+    };
+}
+
+/// Escapes `%`, `_` and `\` for a LIKE pattern with `ESCAPE '\'`.
+fn escape_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Reads a storage root from a row whose `storage_roots` columns are unprefixed.
 fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
     let last_scan_at: Option<String> = get(row, "last_scan_at")?;
@@ -237,7 +262,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn find_location(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<KnownLocation>> {
         let row = sqlx::query(
-            "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence
+            "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence, metadata_version
                FROM asset_locations WHERE storage_root_id = ?1 AND relative_path = ?2",
         )
         .bind(root.to_string())
@@ -253,6 +278,8 @@ impl CatalogRepository for SqliteCatalog {
                 modified_at: mtime_from_ns(get(&row, "modified_at_ns")?)?,
                 content_sha256: get(&row, "content_sha256")?,
                 presence: get_enum(&row, "presence", Presence::parse)?,
+                metadata_version: u32::try_from(get::<i64>(&row, "metadata_version")?)
+                    .map_err(|_| AppError::internal("invalid metadata_version in catalog"))?,
             })
         })
         .transpose()
@@ -313,8 +340,8 @@ impl CatalogRepository for SqliteCatalog {
         sqlx::query(
             "INSERT INTO asset_locations
                (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
-                content_sha256, presence, last_seen_job, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10)",
+                content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12)",
         )
         .bind(location.id.to_string())
         .bind(location.asset_id.to_string())
@@ -326,6 +353,8 @@ impl CatalogRepository for SqliteCatalog {
         .bind(&location.content_sha256)
         .bind(job.to_string())
         .bind(&now)
+        .bind(location.relative_path.parent())
+        .bind(i64::from(location.metadata_version))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -344,6 +373,7 @@ impl CatalogRepository for SqliteCatalog {
         modified_at: Option<OffsetDateTime>,
         sha256: &str,
         job: JobId,
+        metadata_version: u32,
     ) -> AppResult<()> {
         let now = now();
         let m = metadata;
@@ -352,7 +382,7 @@ impl CatalogRepository for SqliteCatalog {
         let changed = sqlx::query(
             "UPDATE asset_locations
                 SET size_bytes = ?3, modified_at_ns = ?4, content_sha256 = ?5, presence = 'present',
-                    last_seen_job = ?6, updated_at = ?7
+                    last_seen_job = ?6, updated_at = ?7, metadata_version = ?8
               WHERE id = ?1 AND asset_id = ?2",
         )
         .bind(location.to_string())
@@ -362,6 +392,7 @@ impl CatalogRepository for SqliteCatalog {
         .bind(sha256)
         .bind(job.to_string())
         .bind(&now)
+        .bind(i64::from(metadata_version))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?
@@ -443,36 +474,55 @@ impl CatalogRepository for SqliteCatalog {
         Ok(result.rows_affected())
     }
 
-    async fn list_assets(&self, library: LibraryId, cursor: Option<&str>, limit: u32) -> AppResult<AssetPage> {
+    async fn list_assets(
+        &self,
+        library: LibraryId,
+        folder: Option<&FolderFilter>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> AppResult<AssetPage> {
         let limit = limit.clamp(1, 1000);
         let fetch = i64::from(limit) + 1;
-        let rows = match cursor {
+        let (sort, id) = match cursor {
+            Some(cursor) => {
+                let (sort, id) = decode_cursor(cursor)?;
+                (Some(sort), Some(id))
+            }
+            None => (None, None),
+        };
+        // Parameters ?4..?7 select the folder; all NULL means the whole library.
+        let root = folder.map(|f| f.root.to_string());
+        let path = folder.map(|f| f.path.clone());
+        let recursive = folder.map(|f| f.recursive);
+        let below = folder.map(|f| format!("{}/%", escape_like(&f.path)));
+        // ?2/?3 cursor, ?4..?7 folder (all NULL: whole library), ?8 limit.
+        let query = match sort {
             None => sqlx::query(concat!(
                 asset_select!(),
-                "WHERE a.library_id = ?1 ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?2"
-            ))
+                "WHERE a.library_id = ?1 AND ?2 IS NULL AND ?3 IS NULL AND ",
+                folder_condition!(),
+                " ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?8"
+            )),
+            Some(_) => sqlx::query(concat!(
+                asset_select!(),
+                "WHERE a.library_id = ?1
+                   AND (a.capture_sort < ?2 OR (a.capture_sort = ?2 AND a.id < ?3)) AND ",
+                folder_condition!(),
+                " ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?8"
+            )),
+        };
+        let rows = query
             .bind(library.to_string())
+            .bind(&sort)
+            .bind(&id)
+            .bind(&root)
+            .bind(&path)
+            .bind(recursive)
+            .bind(&below)
             .bind(fetch)
             .fetch_all(&self.pool)
             .await
-            .map_err(db_err)?,
-            Some(cursor) => {
-                let (sort, id) = decode_cursor(cursor)?;
-                sqlx::query(concat!(
-                    asset_select!(),
-                    "WHERE a.library_id = ?1
-                       AND (a.capture_sort < ?2 OR (a.capture_sort = ?2 AND a.id < ?3))
-                     ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?4"
-                ))
-                .bind(library.to_string())
-                .bind(sort)
-                .bind(id)
-                .bind(fetch)
-                .fetch_all(&self.pool)
-                .await
-                .map_err(db_err)?
-            }
-        };
+            .map_err(db_err)?;
         let has_more = rows.len() > limit as usize;
         let page = &rows[..rows.len().min(limit as usize)];
         let next_cursor = match (has_more, page.last()) {
@@ -483,16 +533,44 @@ impl CatalogRepository for SqliteCatalog {
             _ => None,
         };
         let items = page.iter().map(summary_from_row).collect::<AppResult<Vec<_>>>()?;
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assets WHERE library_id = ?1")
-            .bind(library.to_string())
-            .fetch_one(&self.pool)
-            .await
-            .map_err(db_err)?;
+        let total: i64 = sqlx::query_scalar(concat!(
+            "SELECT COUNT(*) FROM assets a WHERE a.library_id = ?1 AND ?2 IS NULL AND ?3 IS NULL AND ",
+            folder_condition!()
+        ))
+        .bind(library.to_string())
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind(&root)
+        .bind(&path)
+        .bind(recursive)
+        .bind(&below)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
         Ok(AssetPage {
             items,
             next_cursor,
             total: ucount("count", total)?,
         })
+    }
+
+    async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>> {
+        let rows = sqlx::query(
+            "SELECT parent_path, COUNT(*) AS n FROM asset_locations
+              WHERE storage_root_id = ?1 AND presence = 'present' GROUP BY parent_path",
+        )
+        .bind(root.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(FolderCount {
+                    path: get(row, "parent_path")?,
+                    count: ucount("n", get(row, "n")?)?,
+                })
+            })
+            .collect()
     }
 
     async fn get_asset(&self, id: AssetId) -> AppResult<Option<AssetDetail>> {

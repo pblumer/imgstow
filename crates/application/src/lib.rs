@@ -5,6 +5,7 @@
 //! crate and contain no business logic of their own.
 
 pub mod error;
+pub mod localtime;
 pub mod model;
 pub mod ports;
 pub mod scan;

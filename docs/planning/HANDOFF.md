@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after step 6b desktop, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after the folder tree, pulled forward from M1, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -119,12 +119,26 @@ Status: 2026-12-17 (updated after step 6b desktop, local session). Branch `claud
   `capabilities/main.json` to `http://127.0.0.1:*` only (`local: false`). CSP comes from
   the API. Icons generated from `icons/app-icon.svg` (own design) with `tauri icon`.
   Verified on Arch/WebKitGTK 2.54.5: window starts, embedded API listens, the UI signs in
-  by itself ("session created" 0.4 s after start). NOT yet verified: native folder dialog
-  (needs a click), bundling/installers, Windows/macOS.
+  by itself ("session created" 0.4 s after start). The user confirmed the native folder
+  dialog works. NOT yet verified: bundling/installers, Windows/macOS.
   Identifier `imgstow.desktop` is provisional (product decision).
 - API: sign-in success/failure is logged (without the key). `web::serve` additionally
   refuses `..`, `.`, `\` and `%` in UI paths (rust-embed already blocks traversal;
   test covers a real file next to dist/).
+- Folder tree (LIB-02, pulled forward from M1 on user request after a first real test:
+  all photos appeared in one flat list). Migration `0002`: `asset_locations.parent_path`
+  (backfilled, indexed with the root) and `metadata_version`.
+  `GET /api/v1/folders/{id}/tree` returns the real folders with direct and total counts
+  of present files; `GET .../assets?folder=&path=&recursive=` filters the timeline
+  (keyset paging kept; two static queries so the index range scan stays usable; LIKE
+  patterns escaped). Folder views list present files only; the library view still shows
+  missing ones as unavailable. UI: expandable tree per referenced folder with its full
+  path visible, breadcrumb header, "Include subfolders" switch (setting, default off),
+  empty state for folders with media only below.
+- File-time capture times are now stored in the local zone offset at that instant (jiff
+  1.1, `application::localtime`), not UTC. `scan::METADATA_VERSION` (1): a rescan
+  re-reads metadata of unchanged files with an older version without re-hashing and
+  without counting them as updated, so existing catalogs pick up the change.
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 

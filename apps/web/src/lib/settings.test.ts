@@ -10,7 +10,7 @@ describe('parseSettings', () => {
 
   it('keeps valid fields and repairs invalid ones', () => {
     const s = parseSettings(JSON.stringify({ theme: 'dark', locale: 'xx', thumbSize: 9999, detailsOpen: 'yes' }));
-    expect(s).toEqual({ theme: 'dark', locale: null, thumbSize: THUMB_MAX, detailsOpen: true });
+    expect(s).toEqual({ ...DEFAULTS, theme: 'dark', thumbSize: THUMB_MAX });
     expect(parseSettings(JSON.stringify({ locale: 'de-CH' })).locale).toBe('de-CH');
   });
 });

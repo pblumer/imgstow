@@ -44,6 +44,7 @@ pub trait CatalogRepository: Send + Sync {
         modified_at: Option<OffsetDateTime>,
         sha256: &str,
         job: JobId,
+        metadata_version: u32,
     ) -> AppResult<()>;
     /// Marks a location as seen by `job` (present again if it was missing) and
     /// records the current size and modification time.
@@ -58,7 +59,16 @@ pub trait CatalogRepository: Send + Sync {
     /// missing. Only called after a complete scan of a reachable root.
     async fn mark_unseen_missing(&self, root: StorageRootId, job: JobId) -> AppResult<u64>;
 
-    async fn list_assets(&self, library: LibraryId, cursor: Option<&str>, limit: u32) -> AppResult<AssetPage>;
+    /// Timeline, newest first, optionally restricted to one folder.
+    async fn list_assets(
+        &self,
+        library: LibraryId,
+        folder: Option<&FolderFilter>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> AppResult<AssetPage>;
+    /// Present files per folder of a storage root.
+    async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>>;
     async fn get_asset(&self, id: AssetId) -> AppResult<Option<AssetDetail>>;
     /// Location suitable for reading the original: present and on a root that
     /// is not known to be offline.

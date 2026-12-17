@@ -48,6 +48,10 @@ describe('Api', () => {
     const api = new Api(fakeFetch(200, { items: [], total: 0 }, calls));
     await api.assets('lib/1', '2024-01-01T00:00:00|abc', 50);
     expect(calls[0]!.input).toBe('/api/v1/libraries/lib%2F1/assets?limit=50&cursor=2024-01-01T00%3A00%3A00%7Cabc');
+    await api.assets('l', null, 10, { folder: 'r1', path: 'Noel/2024', recursive: true });
+    expect(calls[1]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1&path=Noel%2F2024&recursive=true');
+    await api.assets('l', null, 10, { folder: 'r1', path: '', recursive: false });
+    expect(calls[2]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1');
   });
 });
 

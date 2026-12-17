@@ -1,11 +1,24 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
 import { SvelteSet } from 'svelte/reactivity';
-import { Api, ApiError, accessKeyFromHash, isActive } from './api';
-import type { AssetDetail, AssetSummary, Job, JobItemIssue, Library, StorageRoot, SystemInfo } from './api-types';
+import { Api, ApiError, accessKeyFromHash, isActive, type AssetFilter } from './api';
+import type {
+  AssetDetail,
+  AssetSummary,
+  FolderNode,
+  Job,
+  JobItemIssue,
+  Library,
+  StorageRoot,
+  SystemInfo,
+} from './api-types';
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
+import { ancestors } from './tree';
+
+/** What the grid shows: the whole library or one folder of a referenced folder. */
+export type View = { kind: 'all' } | { kind: 'folder'; folder: string; path: string };
 
 export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready';
 
@@ -32,6 +45,11 @@ export class AppState {
   libraryId = $state<string | null>(null);
   folders = $state<StorageRoot[]>([]);
   jobs = $state<Job[]>([]);
+  /** Real folder structure per referenced folder (storage root id). */
+  trees = $state<Record<string, FolderNode[]>>({});
+  /** Expanded tree nodes, keyed `${folder}:${path}`. */
+  readonly expanded = new SvelteSet<string>();
+  view = $state<View>({ kind: 'all' });
   /** Jobs for which cancellation was requested and that still run. */
   readonly cancelling = new SvelteSet<string>();
 
@@ -40,6 +58,8 @@ export class AppState {
   total = $state(0);
   private nextCursor: string | null = null;
   private loadingMore = false;
+  /** Increases with every change of library or view; stale responses are dropped. */
+  private generation = 0;
 
   selected = $state<number>(-1);
   detail = $state<AssetDetail | null>(null);
@@ -157,15 +177,14 @@ export class AppState {
 
   async openLibrary(id: string): Promise<void> {
     this.libraryId = id;
-    this.selected = -1;
-    this.detail = null;
-    this.assets = [];
-    this.total = 0;
-    this.nextCursor = null;
+    this.view = { kind: 'all' };
+    this.trees = {};
+    this.resetTimeline();
     const [folders, jobs] = await Promise.all([this.api.folders(id), this.api.jobs(id)]);
     this.folders = folders;
     this.jobs = jobs;
-    await this.reloadAssets();
+    for (const folder of folders) this.expanded.add(`${folder.id}:`);
+    await Promise.all([this.reloadAssets(), this.loadTrees()]);
     if (jobs.some(isActive)) this.schedulePoll();
   }
 
@@ -189,6 +208,7 @@ export class AppState {
     try {
       const folder = await this.api.addFolder(library, path.trim());
       this.folders = [...this.folders, folder];
+      this.expanded.add(`${folder.id}:`);
       await this.scan(folder.id);
       return null;
     } catch (err) {
@@ -219,20 +239,91 @@ export class AppState {
     return this.api.jobIssues(job);
   }
 
+  // ----- views and folders ---------------------------------------------------
+
+  get filter(): AssetFilter | null {
+    const view = this.view;
+    return view.kind === 'folder'
+      ? { folder: view.folder, path: view.path, recursive: this.settings.includeSubfolders }
+      : null;
+  }
+
+  isCurrent(folder: string, path: string): boolean {
+    return this.view.kind === 'folder' && this.view.folder === folder && this.view.path === path;
+  }
+
+  /** The tree node of the current folder view, if any. */
+  get currentNode(): FolderNode | null {
+    const view = this.view;
+    if (view.kind !== 'folder') return null;
+    return this.trees[view.folder]?.find((n) => n.path === view.path) ?? null;
+  }
+
+  async showAll(): Promise<void> {
+    this.view = { kind: 'all' };
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async showFolder(folder: string, path: string): Promise<void> {
+    this.view = { kind: 'folder', folder, path };
+    for (const p of ancestors(path)) this.expanded.add(`${folder}:${p}`);
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async setIncludeSubfolders(value: boolean): Promise<void> {
+    this.updateSettings({ includeSubfolders: value });
+    if (this.view.kind === 'folder') {
+      this.resetTimeline();
+      await this.reloadAssets();
+    }
+  }
+
+  toggleExpanded(folder: string, path: string): void {
+    const key = `${folder}:${path}`;
+    if (this.expanded.has(key)) this.expanded.delete(key);
+    else this.expanded.add(key);
+  }
+
+  async loadTrees(): Promise<void> {
+    const library = this.libraryId;
+    const folders = this.folders;
+    try {
+      const trees = await Promise.all(folders.map((f) => this.api.folderTree(f.id)));
+      if (library !== this.libraryId) return;
+      this.trees = Object.fromEntries(folders.map((f, i) => [f.id, trees[i] ?? []]));
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  private resetTimeline(): void {
+    this.generation++;
+    this.selected = -1;
+    this.detail = null;
+    this.assets = [];
+    this.total = 0;
+    this.nextCursor = null;
+    this.loadingMore = false;
+  }
+
   // ----- timeline ------------------------------------------------------------
 
   /** Reloads the timeline from the start, keeping as many items as were loaded. */
   async reloadAssets(): Promise<void> {
     const library = this.libraryId;
     if (!library) return;
+    const generation = this.generation;
+    const filter = this.filter;
     const keep = Math.max(PAGE, this.assets.length);
     const selectedId = this.assets[this.selected]?.id;
     let items: AssetSummary[] = [];
     let cursor: string | null = null;
     let total: number;
     do {
-      const page = await this.api.assets(library, cursor, PAGE);
-      if (library !== this.libraryId) return;
+      const page = await this.api.assets(library, cursor, PAGE, filter);
+      if (generation !== this.generation) return;
       items = items.concat(page.items);
       cursor = page.next_cursor ?? null;
       total = page.total;
@@ -248,9 +339,10 @@ export class AppState {
     const library = this.libraryId;
     if (!library || this.loadingMore || !this.nextCursor || index < this.assets.length - PAGE / 2) return;
     this.loadingMore = true;
+    const generation = this.generation;
     try {
-      const page = await this.api.assets(library, this.nextCursor, PAGE);
-      if (library !== this.libraryId) return;
+      const page = await this.api.assets(library, this.nextCursor, PAGE, this.filter);
+      if (generation !== this.generation) return;
       this.assets = this.assets.concat(page.items);
       this.total = page.total;
       this.nextCursor = page.next_cursor ?? null;
@@ -303,8 +395,8 @@ export class AppState {
       for (const id of [...this.cancelling]) {
         if (!jobs.some((j) => j.id === id && isActive(j))) this.cancelling.delete(id);
       }
-      // Show new items while the scan runs (onboarding promise) and once at the end.
-      await this.reloadAssets();
+      // Show new items and folders while the scan runs (onboarding promise) and once at the end.
+      await Promise.all([this.reloadAssets(), this.loadTrees()]);
       if (finished) this.folders = await this.api.folders(library);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);

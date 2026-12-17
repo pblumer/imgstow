@@ -56,12 +56,19 @@
 {#if count === 0}
   <div class="empty" role="status">
     <Icon name="image" size={36} />
-    <h2>{app.t('grid.emptyTitle')}</h2>
+    {#if app.view.kind === 'all'}<h2>{app.t('grid.emptyTitle')}</h2>{/if}
     {#if app.folders.length === 0}
       <p>{app.t('grid.emptyNoFolder')}</p>
       <button class="button primary" type="button" onclick={onAddFolder}>{app.t('sidebar.addFolder')}</button>
+    {:else if app.view.kind === 'folder' && (app.currentNode?.total_count ?? 0) > 0 && !app.settings.includeSubfolders}
+      <p>{app.t('grid.emptyFolder')}</p>
+      <button class="button" type="button" onclick={() => void app.setIncludeSubfolders(true)}>
+        {app.t('grid.showSubfolders')}
+      </button>
     {:else if app.activeJobs.length > 0}
       <p>{app.t('grid.emptyScanning')}</p>
+    {:else if app.view.kind === 'folder'}
+      <p>{app.t('grid.emptyFolderNothing')}</p>
     {:else}
       <p>{app.t('grid.emptyNothing')}</p>
     {/if}
@@ -105,7 +112,7 @@
           style:height="{grid.cell - GAP}px"
         >
           {#if asset}
-            {#if failed.has(asset.id)}
+            {#if failed.has(asset.id) || !asset.available}
               <div class="placeholder">
                 <Icon name={asset.kind === 'video' ? 'video' : 'image'} size={28} />
                 <span>{asset.format.toUpperCase()}</span>

@@ -9,7 +9,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use imgstow_application::FolderPolicy;
-use imgstow_application::model::{AssetDetail, AssetPage, Job, JobItemIssue, Library, StorageRoot, ToolStatus};
+use imgstow_application::model::{
+    AssetDetail, AssetPage, FolderFilter, FolderNode, Job, JobItemIssue, Library, StorageRoot, ToolStatus,
+};
 use imgstow_domain::{AssetId, JobId, LibraryId, StorageRootId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -295,23 +297,61 @@ pub struct AssetQuery {
     pub cursor: Option<String>,
     /// Page size, 1 to 500.
     pub limit: Option<u32>,
+    /// Only media in this referenced folder (storage root).
+    pub folder: Option<StorageRootId>,
+    /// Subfolder relative to `folder`; empty or absent for its top level.
+    pub path: Option<String>,
+    /// With `folder`: include media in subfolders (default false).
+    pub recursive: Option<bool>,
 }
 
-/// Timeline of a library, newest capture time first.
+/// Timeline of a library, newest capture time first; optionally only one folder.
 #[utoipa::path(get, path = "/api/v1/libraries/{library_id}/assets", tag = "assets",
     params(("library_id" = LibraryId, Path), AssetQuery),
-    responses((status = 200, body = AssetPage), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)),
+    responses(
+        (status = 200, body = AssetPage),
+        (status = 400, body = ErrorBody, description = "Invalid cursor or folder path, or path without folder"),
+        (status = 404, body = ErrorBody, description = "Unknown library, or folder not in this library"),
+    ),
     security(("session" = [])))]
 pub async fn list_assets(
     State(state): State<ApiState>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiQuery(query): ApiQuery<AssetQuery>,
 ) -> ApiResult<Json<AssetPage>> {
+    let folder = match (query.folder, query.path) {
+        (Some(root), path) => Some(FolderFilter {
+            root,
+            path: path.unwrap_or_default(),
+            recursive: query.recursive.unwrap_or(false),
+        }),
+        (None, Some(_)) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_input",
+                "path needs folder",
+            ));
+        }
+        (None, None) => None,
+    };
     let page = state
         .app
-        .list_assets(library, query.cursor.as_deref(), query.limit.unwrap_or(200))
+        .list_assets(library, folder, query.cursor.as_deref(), query.limit.unwrap_or(200))
         .await?;
     Ok(Json(page))
+}
+
+/// The real subfolder structure of a referenced folder, as far as it contains
+/// media. Depth-first order; `path` is relative to the referenced folder.
+#[utoipa::path(get, path = "/api/v1/folders/{folder_id}/tree", tag = "libraries",
+    params(("folder_id" = StorageRootId, Path)),
+    responses((status = 200, body = Vec<FolderNode>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn folder_tree(
+    State(state): State<ApiState>,
+    ApiPath(folder): ApiPath<StorageRootId>,
+) -> ApiResult<Json<Vec<FolderNode>>> {
+    Ok(Json(state.app.folder_tree(folder).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/assets/{asset_id}", tag = "assets",

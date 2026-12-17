@@ -11,6 +11,7 @@
 //! * A changed file keeps its asset identity; the change is audited.
 
 use crate::AppError;
+use crate::localtime::to_local;
 use crate::model::*;
 use crate::ports::{DiscoveredFile, ScanEvent};
 use crate::service::App;
@@ -194,13 +195,25 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         .await;
 }
 
+/// Version of the metadata extraction. Raise it when extraction or derived
+/// values change; the next scan then re-reads metadata of unchanged files
+/// (without hashing them again).
+///
+/// 1: file modification times are kept in the local time zone instead of UTC.
+pub const METADATA_VERSION: u32 = 1;
+
 async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &DiscoveredFile) -> Result<Outcome, AppError> {
     let inner = &app.inner;
     let known = inner.catalog.find_location(root.id, &file.path).await?;
 
+    let same_stat = known
+        .as_ref()
+        .is_some_and(|k| k.size_bytes == file.size_bytes && k.modified_at == file.modified_at);
+    let metadata_current = known.as_ref().is_some_and(|k| k.metadata_version >= METADATA_VERSION);
+
     if let Some(known) = &known
-        && known.size_bytes == file.size_bytes
-        && known.modified_at == file.modified_at
+        && same_stat
+        && metadata_current
     {
         inner
             .catalog
@@ -209,9 +222,15 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
         return Ok(Outcome::Unchanged);
     }
 
-    let sha256 = inner.storage.sha256(root, &file.path).await?;
+    // Unchanged size and modification time: the content is trusted to be the
+    // same, only the metadata is read again.
+    let sha256 = match &known {
+        Some(known) if same_stat => known.content_sha256.clone(),
+        _ => inner.storage.sha256(root, &file.path).await?,
+    };
     if let Some(known) = &known
         && known.content_sha256 == sha256
+        && metadata_current
     {
         // Only the timestamp changed (e.g. copied back from a backup).
         inner
@@ -239,9 +258,11 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
         .capture_time
         .or_else(|| {
             file.modified_at
-                .map(|m| CaptureTime::from_utc(m, CaptureTimeSource::FileModified))
+                .map(|m| CaptureTime::from_instant(to_local(m), CaptureTimeSource::FileModified))
         })
-        .unwrap_or_else(|| CaptureTime::from_utc(OffsetDateTime::now_utc(), CaptureTimeSource::Cataloged));
+        .unwrap_or_else(|| {
+            CaptureTime::from_instant(to_local(OffsetDateTime::now_utc()), CaptureTimeSource::Cataloged)
+        });
 
     match known {
         Some(known) => {
@@ -257,8 +278,13 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
                     file.modified_at,
                     &sha256,
                     job,
+                    METADATA_VERSION,
                 )
                 .await?;
+            if known.content_sha256 == sha256 {
+                // Only the metadata was refreshed; the file itself is unchanged.
+                return Ok(Outcome::Unchanged);
+            }
             inner
                 .catalog
                 .append_audit(
@@ -297,6 +323,7 @@ async fn process_file(app: &App, job: JobId, root: &StorageRoot, file: &Discover
                 size_bytes: file.size_bytes,
                 modified_at: file.modified_at,
                 content_sha256: sha256,
+                metadata_version: METADATA_VERSION,
             };
             inner.catalog.insert_asset_with_location(&asset, &location, job).await?;
             Ok(Outcome::Added(asset.id))

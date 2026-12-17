@@ -4,6 +4,7 @@ import type {
   AssetDetail,
   AssetPage,
   ErrorBody,
+  FolderNode,
   Health,
   Job,
   JobItemIssue,
@@ -26,6 +27,14 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/** Restricts the timeline to one folder of a referenced folder (storage root). */
+export interface AssetFilter {
+  folder: string;
+  /** Relative to the referenced folder; '' for its top level. */
+  path: string;
+  recursive: boolean;
 }
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -121,9 +130,17 @@ export class Api {
   jobIssues(id: string, limit = 200): Promise<JobItemIssue[]> {
     return this.request('GET', `/jobs/${encodeURIComponent(id)}/issues?limit=${limit}`);
   }
-  assets(library: string, cursor: string | null, limit = 200): Promise<AssetPage> {
+  folderTree(folder: string): Promise<FolderNode[]> {
+    return this.request('GET', `/folders/${encodeURIComponent(folder)}/tree`);
+  }
+  assets(library: string, cursor: string | null, limit = 200, filter: AssetFilter | null = null): Promise<AssetPage> {
     const query = new URLSearchParams({ limit: String(limit) });
     if (cursor) query.set('cursor', cursor);
+    if (filter) {
+      query.set('folder', filter.folder);
+      if (filter.path) query.set('path', filter.path);
+      if (filter.recursive) query.set('recursive', 'true');
+    }
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/assets?${query}`);
   }
   asset(id: string): Promise<AssetDetail> {

@@ -75,6 +75,11 @@ impl RelativeMediaPath {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
 
+    /// Folder that contains the file, relative to the root (`""` at the top level).
+    pub fn parent(&self) -> &str {
+        self.0.rsplit_once('/').map_or("", |(parent, _)| parent)
+    }
+
     /// Key for collision detection: Unicode NFC and lowercase.
     pub fn collision_key(&self) -> String {
         self.0.nfc().collect::<String>().to_lowercase()
@@ -112,6 +117,15 @@ pub fn is_windows_reserved_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parent_folder() {
+        assert_eq!(RelativeMediaPath::new("a.jpg").unwrap().parent(), "");
+        assert_eq!(
+            RelativeMediaPath::new("2024/Ferien/a.jpg").unwrap().parent(),
+            "2024/Ferien"
+        );
+    }
 
     #[test]
     fn rejects_traversal_and_absolute_paths() {

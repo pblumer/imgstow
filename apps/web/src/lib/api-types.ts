@@ -108,6 +108,33 @@ export type ErrorDetail = {
   message: string;
 };
 
+/**
+ * One folder of a storage root's real directory structure (only folders that
+ * contain media, directly or below).
+ */
+export type FolderNode = {
+  /**
+   * 0 for the root.
+   */
+  depth: number;
+  /**
+   * Media files directly in this folder.
+   */
+  media_count: number;
+  /**
+   * Last path component (the root's display name for the root).
+   */
+  name: string;
+  /**
+   * Path relative to the storage root, `""` for the root itself.
+   */
+  path: string;
+  /**
+   * Media files in this folder and all subfolders.
+   */
+  total_count: number;
+};
+
 export type FolderPolicyKind = "any_local_folder" | "allow_list";
 
 export type Health = {

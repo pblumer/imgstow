@@ -110,3 +110,31 @@ impl std::fmt::Debug for SqliteCatalog {
         f.debug_struct("SqliteCatalog").field("path", &self.path).finish()
     }
 }
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    /// The expression migration 0002 uses to backfill `parent_path`.
+    #[tokio::test]
+    async fn parent_path_backfill_expression() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = SqliteCatalog::open(dir.path()).await.unwrap();
+        let sql = include_str!("../../../migrations/sqlite/0002_folders_and_metadata_version.sql");
+        assert!(sql.contains("rtrim(rtrim(relative_path, replace(relative_path, '/', '')), '/')"));
+        for (path, parent) in [
+            ("a.jpg", ""),
+            ("Noel/a.jpg", "Noel"),
+            ("Noel/2024/b.c.jpg", "Noel/2024"),
+            ("x y/ä ö/ß.png", "x y/ä ö"),
+            ("aa/a", "aa"),
+        ] {
+            let got: String = sqlx::query_scalar("SELECT rtrim(rtrim(?1, replace(?1, '/', '')), '/')")
+                .bind(path)
+                .fetch_one(&catalog.pool)
+                .await
+                .unwrap();
+            assert_eq!(got, parent, "{path}");
+        }
+    }
+}

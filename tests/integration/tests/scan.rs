@@ -128,7 +128,7 @@ async fn scan(env: &Env) -> Job {
 }
 
 async fn presences(env: &Env) -> Vec<(String, Presence)> {
-    let page = env.app.list_assets(env.library, None, 500).await.unwrap();
+    let page = env.app.list_assets(env.library, None, None, 500).await.unwrap();
     let mut out = Vec::new();
     for item in page.items {
         let detail = env.app.get_asset(item.id).await.unwrap();
@@ -155,7 +155,10 @@ async fn scan_is_idempotent_and_never_touches_originals() {
         (second.added, second.updated, second.unchanged, second.missing),
         (0, 0, 3, 0)
     );
-    assert_eq!(env.app.list_assets(env.library, None, 100).await.unwrap().total, 3);
+    assert_eq!(
+        env.app.list_assets(env.library, None, None, 100).await.unwrap().total,
+        3
+    );
 
     assert_eq!(
         snapshot(&env.media()),
@@ -170,7 +173,7 @@ async fn deleted_and_changed_files_are_reconciled_without_losing_identity() {
     scan(&env).await;
     let ids_before: Vec<_> = env
         .app
-        .list_assets(env.library, None, 100)
+        .list_assets(env.library, None, None, 100)
         .await
         .unwrap()
         .items
@@ -189,7 +192,7 @@ async fn deleted_and_changed_files_are_reconciled_without_losing_identity() {
 
     let ids_after: Vec<_> = env
         .app
-        .list_assets(env.library, None, 100)
+        .list_assets(env.library, None, None, 100)
         .await
         .unwrap()
         .items
@@ -245,7 +248,7 @@ async fn an_unreachable_folder_fails_the_scan_and_changes_nothing() {
     let roots = env.app.list_storage_roots(env.library).await.unwrap();
     assert_eq!(roots[0].availability, Availability::Offline);
     assert_eq!(presences(&env).await, [("a.jpg".to_owned(), Presence::Present)]);
-    let page = env.app.list_assets(env.library, None, 10).await.unwrap();
+    let page = env.app.list_assets(env.library, None, None, 10).await.unwrap();
     assert!(
         !page.items[0].available,
         "offline originals are shown as unavailable, not deleted"
@@ -265,4 +268,125 @@ async fn unrepresentable_names_warn_but_do_not_block_reconciliation() {
     let issues = env.app.job_issues(job.id, 10).await.unwrap();
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].severity, IssueSeverity::Warning);
+}
+
+/// Counts metadata reads; reports no capture time, so the file time is used.
+struct CountingMetadata(std::sync::atomic::AtomicUsize);
+
+#[async_trait]
+impl MetadataReader for CountingMetadata {
+    async fn read(&self, _file: &Path, _format: MediaFormat) -> AppResult<ExtractedMetadata> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(ExtractedMetadata::default())
+    }
+}
+
+#[tokio::test]
+async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
+    use imgstow_application::ports::CatalogRepository;
+    use imgstow_domain::RelativeMediaPath;
+    use std::sync::atomic::Ordering;
+
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    write(media.path(), "a.jpg", b"one");
+    write(media.path(), "sub/b.jpg", b"two");
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let metadata = Arc::new(CountingMetadata(Default::default()));
+    let app = App::new(
+        catalog.clone(),
+        Arc::new(FilesystemStorage::new()),
+        metadata.clone(),
+        Arc::new(StubRenderer),
+        AppConfig {
+            folder_policy: FolderPolicy::AnyLocalFolder,
+            cache_dir: data.path().join("cache"),
+            thumbnail_concurrency: 1,
+        },
+    );
+    let library = app.create_library("T").await.unwrap().id;
+    let root = app
+        .add_referenced_folder(library, media.path().to_str().unwrap())
+        .await
+        .unwrap()
+        .id;
+    let env_scan = |app: App| async move {
+        let job = app.start_scan(root).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let job = app.get_job(job.id).await.unwrap();
+            if job.status.is_terminal() {
+                return job;
+            }
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+
+    let first = env_scan(app.clone()).await;
+    assert_eq!((first.added, metadata.0.load(Ordering::SeqCst)), (2, 2));
+
+    // File times are shown in the local time zone of that instant, not UTC.
+    let page = app.list_assets(library, None, None, 10).await.unwrap();
+    for item in &page.items {
+        let detail = app.get_asset(item.id).await.unwrap();
+        let file = media.path().join(&detail.locations[0].relative_path);
+        let mtime = time::OffsetDateTime::from(fs::metadata(file).unwrap().modified().unwrap());
+        let local = imgstow_application::localtime::to_local(mtime);
+        let expected =
+            imgstow_domain::CaptureTime::from_instant(local, imgstow_domain::CaptureTimeSource::FileModified);
+        assert_eq!(item.capture_offset, expected.offset_string());
+        assert_eq!(item.capture_local, expected.local_string());
+    }
+
+    // Unchanged files with current metadata are not read again.
+    let second = env_scan(app.clone()).await;
+    assert_eq!((second.unchanged, metadata.0.load(Ordering::SeqCst)), (2, 2));
+
+    // Simulate metadata written by an older extractor version.
+    let path = RelativeMediaPath::new("sub/b.jpg").unwrap();
+    let known = catalog.find_location(root, &path).await.unwrap().unwrap();
+    let capture = imgstow_domain::CaptureTime::from_utc(
+        time::OffsetDateTime::UNIX_EPOCH,
+        imgstow_domain::CaptureTimeSource::FileModified,
+    );
+    catalog
+        .update_location_content(
+            known.id,
+            known.asset_id,
+            MediaFormat::Jpeg,
+            &ExtractedMetadata::default(),
+            &capture,
+            known.size_bytes,
+            known.modified_at,
+            &known.content_sha256,
+            second.id,
+            0,
+        )
+        .await
+        .unwrap();
+
+    let third = env_scan(app.clone()).await;
+    assert_eq!(
+        metadata.0.load(Ordering::SeqCst),
+        3,
+        "only the outdated file is read again"
+    );
+    assert_eq!((third.updated, third.unchanged, third.added), (0, 2, 0));
+    let refreshed = catalog.find_location(root, &path).await.unwrap().unwrap();
+    assert_eq!(refreshed.asset_id, known.asset_id, "identity is kept");
+    assert!(refreshed.metadata_version >= 1);
+    let detail = app.get_asset(known.asset_id).await.unwrap();
+    assert_ne!(
+        detail.summary.capture_local, "1970-01-01T00:00:00",
+        "metadata was refreshed"
+    );
+
+    // The folder view and tree see the real structure.
+    let tree = app.folder_tree(root).await.unwrap();
+    let view: Vec<(&str, u64, u64)> = tree
+        .iter()
+        .map(|n| (n.path.as_str(), n.media_count, n.total_count))
+        .collect();
+    assert_eq!(view, vec![("", 1, 2), ("sub", 1, 1)]);
 }

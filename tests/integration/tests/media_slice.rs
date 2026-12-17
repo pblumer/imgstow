@@ -86,7 +86,7 @@ async fn folder_to_timeline_with_real_metadata_and_thumbnails() {
     );
     assert!(job.warning_count >= 1);
 
-    let page = app.list_assets(library, None, 50).await.unwrap();
+    let page = app.list_assets(library, None, None, 50).await.unwrap();
     let by_name = |n: &str| page.items.iter().find(|a| a.file_name == n).unwrap().clone();
 
     let rot6 = by_name("exif-full-rot6.jpg");

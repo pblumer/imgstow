@@ -11,6 +11,8 @@ export interface Settings {
   locale: Locale | null;
   thumbSize: number;
   detailsOpen: boolean;
+  /** Folder view shows media of subfolders too. */
+  includeSubfolders: boolean;
 }
 
 export const THUMB_MIN = 96;
@@ -22,6 +24,7 @@ export const DEFAULTS: Settings = {
   locale: null,
   thumbSize: 168,
   detailsOpen: true,
+  includeSubfolders: false,
 };
 
 export function parseSettings(raw: string | null): Settings {
@@ -39,5 +42,7 @@ export function parseSettings(raw: string | null): Settings {
       ? Math.min(THUMB_MAX, Math.max(THUMB_MIN, Math.round(v.thumbSize)))
       : DEFAULTS.thumbSize;
   const detailsOpen = typeof v.detailsOpen === 'boolean' ? v.detailsOpen : DEFAULTS.detailsOpen;
-  return { theme, locale, thumbSize: thumb, detailsOpen };
+  const includeSubfolders =
+    typeof v.includeSubfolders === 'boolean' ? v.includeSubfolders : DEFAULTS.includeSubfolders;
+  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders };
 }

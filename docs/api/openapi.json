@@ -173,6 +173,53 @@
         ]
       }
     },
+    "/api/v1/folders/{folder_id}/tree": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The real subfolder structure of a referenced folder, as far as it contains\nmedia. Depth-first order; `path` is relative to the referenced folder.",
+        "operationId": "folder_tree",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FolderNode"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -438,7 +485,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "Timeline of a library, newest capture time first.",
+        "summary": "Timeline of a library, newest capture time first; optionally only one folder.",
         "operationId": "list_assets",
         "parameters": [
           {
@@ -468,6 +515,33 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Only media in this referenced folder (storage root).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Subfolder relative to `folder`; empty or absent for its top level.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "query",
+            "description": "With `folder`: include media in subfolders (default false).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -481,6 +555,7 @@
             }
           },
           "400": {
+            "description": "Invalid cursor or folder path, or path without folder",
             "content": {
               "application/json": {
                 "schema": {
@@ -490,6 +565,7 @@
             }
           },
           "404": {
+            "description": "Unknown library, or folder not in this library",
             "content": {
               "application/json": {
                 "schema": {
@@ -1101,6 +1177,45 @@
           "message": {
             "type": "string",
             "description": "Human-readable English message. Never contains secrets."
+          }
+        }
+      },
+      "FolderNode": {
+        "type": "object",
+        "description": "One folder of a storage root's real directory structure (only folders that\ncontain media, directly or below).",
+        "required": [
+          "path",
+          "name",
+          "depth",
+          "media_count",
+          "total_count"
+        ],
+        "properties": {
+          "depth": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 for the root.",
+            "minimum": 0
+          },
+          "media_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media files directly in this folder.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Last path component (the root's display name for the root)."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path relative to the storage root, `\"\"` for the root itself."
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media files in this folder and all subfolders.",
+            "minimum": 0
           }
         }
       },

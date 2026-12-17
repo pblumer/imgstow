@@ -72,10 +72,15 @@ impl CaptureTime {
     }
 
     pub fn from_utc(value: OffsetDateTime, source: CaptureTimeSource) -> Self {
-        let utc = value.to_offset(UtcOffset::UTC);
+        Self::from_instant(value.to_offset(UtcOffset::UTC), source)
+    }
+
+    /// Keeps the instant's own offset, e.g. a file time converted to the local
+    /// time zone that applied at that instant.
+    pub fn from_instant(value: OffsetDateTime, source: CaptureTimeSource) -> Self {
         Self {
-            local: PrimitiveDateTime::new(utc.date(), utc.time()),
-            offset: Some(UtcOffset::UTC),
+            local: PrimitiveDateTime::new(value.date(), value.time()),
+            offset: Some(value.offset()),
             source,
         }
     }

@@ -105,6 +105,7 @@ async fn add(f: &Fixture, job: JobId, path: &str, exif: &str, n: u32) -> (AssetI
         size_bytes: 1000 + u64::from(n),
         modified_at: mtime(1_700_000_000 + i64::from(n)),
         content_sha256: sha(n),
+        metadata_version: 1,
     };
     f.catalog
         .insert_asset_with_location(&asset, &location, job)
@@ -144,7 +145,11 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
     let mut cursor: Option<String> = None;
     let mut pages = 0;
     loop {
-        let page = f.catalog.list_assets(f.library, cursor.as_deref(), 10).await.unwrap();
+        let page = f
+            .catalog
+            .list_assets(f.library, None, cursor.as_deref(), 10)
+            .await
+            .unwrap();
         assert_eq!(page.total, 25);
         seen.extend(page.items.iter().map(|a| (a.capture_local.clone(), a.id)));
         pages += 1;
@@ -164,7 +169,13 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
     sorted.sort_by(|a, b| b.cmp(a));
     assert_eq!(seen, sorted, "newest first, id descending within equal times");
 
-    let first = f.catalog.list_assets(f.library, None, 1).await.unwrap().items.remove(0);
+    let first = f
+        .catalog
+        .list_assets(f.library, None, None, 1)
+        .await
+        .unwrap()
+        .items
+        .remove(0);
     assert_eq!(first.file_name, "img_24.jpg");
     assert_eq!(
         (first.width, first.height),
@@ -176,7 +187,7 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
 
     let err = f
         .catalog
-        .list_assets(f.library, Some("not a cursor"), 10)
+        .list_assets(f.library, None, Some("not a cursor"), 10)
         .await
         .unwrap_err();
     assert!(matches!(err, AppError::InvalidInput(_)));
@@ -291,6 +302,7 @@ async fn external_change_keeps_identity_and_replaces_metadata() {
             mtime(5),
             &sha(99),
             job,
+            1,
         )
         .await
         .unwrap();
@@ -314,6 +326,7 @@ async fn external_change_keeps_identity_and_replaces_metadata() {
             None,
             &sha(1),
             job,
+            1,
         )
         .await;
     assert!(matches!(wrong, Err(AppError::NotFound(_))));
@@ -444,5 +457,97 @@ async fn backup_is_a_consistent_openable_copy() {
 
     let restored = SqliteCatalog::open(target_dir.path()).await.unwrap();
     assert!(restored.integrity_check().await.unwrap().is_empty());
-    assert_eq!(restored.list_assets(f.library, None, 10).await.unwrap().total, 3);
+    assert_eq!(restored.list_assets(f.library, None, None, 10).await.unwrap().total, 3);
+}
+
+#[tokio::test]
+async fn timeline_can_be_restricted_to_a_folder() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let (top, _) = add(&f, job, "top.jpg", "2024:01:01 10:00:00", 1).await;
+    let (noel, _) = add(&f, job, "Noel/a.jpg", "2024:01:02 10:00:00", 2).await;
+    let (deep, _) = add(&f, job, "Noel/2024/b.jpg", "2024:01:03 10:00:00", 3).await;
+    let (underscore, _) = add(&f, job, "a_b/sub/x.jpg", "2024:01:04 10:00:00", 4).await;
+    let (_lookalike, _) = add(&f, job, "axb/sub/y.jpg", "2024:01:05 10:00:00", 5).await;
+
+    let ids = |page: AssetPage| page.items.into_iter().map(|a| a.id).collect::<Vec<_>>();
+    let folder = |path: &str, recursive: bool| FolderFilter {
+        root: f.root.id,
+        path: path.into(),
+        recursive,
+    };
+    let list = |filter: FolderFilter| {
+        let catalog = &f.catalog;
+        let library = f.library;
+        async move { catalog.list_assets(library, Some(&filter), None, 50).await.unwrap() }
+    };
+
+    let page = list(folder("", false)).await;
+    assert_eq!((ids(page.clone()), page.total), (vec![top], 1));
+    assert_eq!(ids(list(folder("Noel", false)).await), vec![noel]);
+    assert_eq!(ids(list(folder("Noel", true)).await), vec![deep, noel]);
+    assert_eq!(list(folder("", true)).await.total, 5);
+    // `_` is literal, not a LIKE wildcard.
+    assert_eq!(ids(list(folder("a_b", true)).await), vec![underscore]);
+    assert_eq!(list(folder("Nowhere", true)).await.total, 0);
+
+    // Keyset paging works within a folder.
+    let first = f
+        .catalog
+        .list_assets(f.library, Some(&folder("", true)), None, 2)
+        .await
+        .unwrap();
+    let second = f
+        .catalog
+        .list_assets(f.library, Some(&folder("", true)), first.next_cursor.as_deref(), 10)
+        .await
+        .unwrap();
+    assert_eq!(first.items.len() + second.items.len(), 5);
+    assert!(second.next_cursor.is_none());
+
+    let mut counts = f.catalog.folder_counts(f.root.id).await.unwrap();
+    counts.sort_by(|a, b| a.path.cmp(&b.path));
+    let counts: Vec<(&str, u64)> = counts.iter().map(|c| (c.path.as_str(), c.count)).collect();
+    assert_eq!(
+        counts,
+        vec![("", 1), ("Noel", 1), ("Noel/2024", 1), ("a_b/sub", 1), ("axb/sub", 1)]
+    );
+}
+
+#[tokio::test]
+async fn folder_views_only_count_present_files() {
+    let f = fixture().await;
+    let first = scan_job(&f).await;
+    let (_gone, _) = add(&f, first, "old/a.jpg", "2024:01:01 10:00:00", 1).await;
+    let second = scan_job(&f).await;
+    let (_kept, kept_location) = add(&f, second, "new/a.jpg", "2024:01:02 10:00:00", 2).await;
+    f.catalog
+        .mark_location_seen(kept_location, second, 1002, mtime(1_700_000_002))
+        .await
+        .unwrap();
+    assert_eq!(f.catalog.mark_unseen_missing(f.root.id, second).await.unwrap(), 1);
+
+    let counts = f.catalog.folder_counts(f.root.id).await.unwrap();
+    assert_eq!(
+        counts,
+        vec![FolderCount {
+            path: "new".into(),
+            count: 1
+        }]
+    );
+    let filter = FolderFilter {
+        root: f.root.id,
+        path: "old".into(),
+        recursive: false,
+    };
+    assert_eq!(
+        f.catalog
+            .list_assets(f.library, Some(&filter), None, 10)
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+    // The whole-library timeline still lists the missing file (as unavailable).
+    assert_eq!(f.catalog.list_assets(f.library, None, None, 10).await.unwrap().total, 2);
 }

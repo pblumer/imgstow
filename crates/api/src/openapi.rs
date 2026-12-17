@@ -4,8 +4,8 @@
 use crate::error::{ErrorBody, ErrorDetail};
 use crate::routes::{self, *};
 use imgstow_application::model::{
-    AssetDetail, AssetLocationView, AssetPage, AssetSummary, IssueSeverity, Job, JobItemIssue, JobKind, Library,
-    ProviderKind, StorageRoot, ToolStatus,
+    AssetDetail, AssetLocationView, AssetPage, AssetSummary, FolderNode, IssueSeverity, Job, JobItemIssue, JobKind,
+    Library, ProviderKind, StorageRoot, ToolStatus,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -27,6 +27,7 @@ use utoipa::{Modify, OpenApi};
         routes::create_library,
         routes::list_folders,
         routes::add_folder,
+        routes::folder_tree,
         routes::start_scan,
         routes::list_jobs,
         routes::get_job,
@@ -38,7 +39,7 @@ use utoipa::{Modify, OpenApi};
     ),
     components(schemas(
         ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
-        Library, CreateLibrary, AddFolder, StorageRoot, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
+        Library, CreateLibrary, AddFolder, StorageRoot, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
         AssetPage, AssetSummary, AssetDetail, AssetLocationView,
     )),
     modifiers(&SessionCookie),
