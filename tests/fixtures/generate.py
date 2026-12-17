@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Generates the small, self-made media fixtures in tests/fixtures/media.
+
+All files are synthetic (solid colours, ffmpeg test patterns); they contain no
+third-party content and need no licence clearance. Re-running the script must
+produce files with the same properties; byte-identical output is not required.
+
+Requirements: Python 3 with Pillow, ffmpeg, libvips (`vips`) with HEIF support.
+Run from the repository root: python3 tests/fixtures/generate.py
+"""
+import pathlib
+import subprocess
+
+from PIL import Image
+
+OUT = pathlib.Path(__file__).resolve().parent / "media"
+OUT.mkdir(exist_ok=True)
+
+
+def exif_jpeg(name, size, orientation=None, original=None, offset=None, digitized=None,
+              make=None, model=None, lens=None, gps=None):
+    im = Image.new("RGB", size, (200, 100, 50))
+    # A marker in the top-left corner makes orientation errors visible in renders.
+    for x in range(size[0] // 4):
+        for y in range(size[1] // 4):
+            im.putpixel((x, y), (20, 20, 220))
+    exif = Image.Exif()
+    if orientation:
+        exif[0x0112] = orientation
+    if make:
+        exif[0x010F] = make
+    if model:
+        exif[0x0110] = model
+    ifd = exif.get_ifd(0x8769)
+    if original:
+        ifd[0x9003] = original
+    if offset:
+        ifd[0x9011] = offset
+    if digitized:
+        ifd[0x9004] = digitized
+    if lens:
+        ifd[0xA434] = lens
+    if gps:
+        (lat, lat_ref), (lon, lon_ref) = gps
+        g = exif.get_ifd(0x8825)
+        g[1], g[2], g[3], g[4] = lat_ref, lat, lon_ref, lon
+    im.save(OUT / name, exif=exif.tobytes(), quality=85)
+
+
+exif_jpeg("exif-full-rot6.jpg", (64, 48), orientation=6, original="2023:07:14 18:30:05",
+          offset="+02:00", make="TestMaker", model="TestCam 1", lens="TestLens 50mm",
+          gps=(((47.0, 22.0, 36.84), "N"), ((8.0, 32.0, 30.12), "E")))
+exif_jpeg("exif-digitized-only.jpg", (40, 30), digitized="2019:12:31 23:59:59")
+exif_jpeg("exif-placeholder-date.jpg", (40, 30), original="0000:00:00 00:00:00", orientation=1)
+exif_jpeg("exif-south-west.jpg", (40, 30), gps=(((33.0, 52.0, 7.68), "S"), ((151.0, 12.0, 33.48), "W")))
+Image.new("RGBA", (30, 20), (0, 128, 0, 255)).save(OUT / "no-exif.png")
+(OUT / "not-an-image.jpg").write_bytes(b"this is a text file with a .jpg name\n")
+full = (OUT / "exif-full-rot6.jpg").read_bytes()
+(OUT / "truncated.jpg").write_bytes(full[: len(full) // 3])
+(OUT / "name[shrink=2].jpg").write_bytes((OUT / "exif-digitized-only.jpg").read_bytes())
+
+subprocess.run(["vips", "copy", str(OUT / "exif-full-rot6.jpg"), str(OUT / "photo.avif") + "[Q=40]"], check=True)
+
+plain = OUT / "_plain.mp4"
+subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10",
+                "-f", "lavfi", "-i", "sine=d=1", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-metadata", "creation_time=2022-05-01T10:20:30Z",
+                "-metadata", "location=+47.3769+008.5417/", "-y", str(plain)], check=True)
+subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(plain), "-c", "copy",
+                "-map_metadata", "0", "-y", str(OUT / "video-rot90.mp4")], check=True)
+plain.unlink()
+print("fixtures written to", OUT)

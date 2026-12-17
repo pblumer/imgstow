@@ -34,6 +34,17 @@ Status: 2026-12-17 (updated after step 1, local session). Branch `claude/tender-
 - `tests/integration` (crate `imgstow-integration-tests`): end-to-end scan tests with real
   catalog + file system (idempotent rescan, originals byte/mtime unchanged, delete/change/
   return, empty walk, unreachable folder, non-UTF-8 name). Workspace: 40 tests pass.
+- `crates/metadata` (step 3, done): `MediaMetadataReader`. EXIF in process via kamadak-exif
+  (original -> digitized fallback, offsets kept unknown when absent, placeholder dates and
+  0/0 GPS dropped as warnings), dimensions/orientation via `vipsheader -a` (libvips decides
+  whether orientation is still to be applied: HEIF/AVIF report none because libheif
+  applies irot/imir), video via `ffprobe` JSON (display matrix -> EXIF orientation, Apple
+  local creation date preferred over UTC `creation_time`, ISO 6709 GPS, zero dates and
+  0x0 streams rejected). `process` module: subprocess runner (argument list, null stdin,
+  timeout, kill-on-drop, bounded and drained output) reused by step 4. File names with a
+  `[` get a neutral symlink because libvips parses `name[options]`.
+- `tests/fixtures/generate.py` + `tests/fixtures/media/` (all synthetic, < 13 KB each).
+  Tool-dependent tests skip with a notice unless `IMGSTOW_REQUIRE_MEDIA_TOOLS=1` (CI).
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -50,9 +61,11 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    jobs, job_issues(severity), audit_events. Keyset pagination on (capture_sort DESC, id).
 2. DONE — `crates/storage`: filesystem adapter; canonicalize, confine to root (no symlink
    escape), walkdir without following links, skip hidden/system files, streaming SHA-256.
-3. `crates/metadata`: kamadak-exif (DateTimeOriginal+OffsetTimeOriginal, make/model/lens,
+3. DONE — `crates/metadata`: kamadak-exif (DateTimeOriginal+OffsetTimeOriginal, make/model/lens,
    orientation, GPS), `vipsheader` for dimensions, `ffprobe -i file:<abs>` JSON for video.
-4. `crates/media`: subprocess backends with argument lists, timeouts, kill-on-drop:
+4. `crates/media` (NEXT; PoC finding: the local libvips 8.19 has `dcrawload` based on
+   LibRaw, so RAW may go through `vipsthumbnail` directly instead of `dcraw_emu`; verify
+   orientation and output with a real RAW sample before deciding): subprocess backends with argument lists, timeouts, kill-on-drop:
    `vipsthumbnail` (auto-rotate, `[Q=82,strip]`), RAW via `dcraw_emu -w -h -T -Z -`
    then vips (unverified: no licensed RAW fixtures reachable), video poster via
    `ffmpeg -nostdin -i file:<abs> -frames:v 1`. Rationale: crash isolation for untrusted
