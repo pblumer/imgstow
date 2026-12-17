@@ -1,0 +1,119 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { app } from './lib/state.svelte';
+  import AddFolderDialog from './components/AddFolderDialog.svelte';
+  import AssetGrid from './components/AssetGrid.svelte';
+  import DetailsPanel from './components/DetailsPanel.svelte';
+  import Icon from './components/Icon.svelte';
+  import IssuesDialog from './components/IssuesDialog.svelte';
+  import Onboarding from './components/Onboarding.svelte';
+  import SettingsDialog from './components/SettingsDialog.svelte';
+  import Sidebar from './components/Sidebar.svelte';
+  import SignIn from './components/SignIn.svelte';
+  import StatusBar from './components/StatusBar.svelte';
+  import TopBar from './components/TopBar.svelte';
+
+  let addFolder: AddFolderDialog | undefined = $state();
+  let settings: SettingsDialog | undefined = $state();
+  let issues: IssuesDialog | undefined = $state();
+
+  $effect(() => {
+    document.documentElement.dataset.theme = app.settings.theme;
+    document.documentElement.lang = app.locale;
+  });
+
+  onMount(() => {
+    void app.start();
+  });
+</script>
+
+{#if app.phase === 'loading'}
+  <p class="center muted" role="status">{app.t('common.loading')}</p>
+{:else if app.phase === 'unreachable'}
+  <div class="center">
+    <p role="alert">{app.t('common.unreachable')}</p>
+    <button class="button" type="button" onclick={() => void app.start()}>{app.t('common.retry')}</button>
+  </div>
+{:else if app.phase === 'signin'}
+  <SignIn />
+{:else if app.phase === 'onboarding'}
+  <Onboarding />
+{:else}
+  <div class="shell">
+    <TopBar onSettings={() => settings?.open()} />
+    {#if app.error}
+      <div class="banner" role="alert">
+        <Icon name="warning" size={16} />
+        <span>{app.t('common.error', { message: app.error })}</span>
+        <button class="icon-button" type="button" aria-label={app.t('common.close')} onclick={() => (app.error = null)}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+    {/if}
+    <div class="main">
+      <Sidebar onAddFolder={() => addFolder?.open()} />
+      <main class="content">
+        <AssetGrid onAddFolder={() => addFolder?.open()} />
+      </main>
+      {#if app.settings.detailsOpen}
+        <DetailsPanel />
+      {/if}
+    </div>
+    <StatusBar onIssues={(job) => void issues?.open(job)} />
+  </div>
+  <AddFolderDialog bind:this={addFolder} />
+  <SettingsDialog bind:this={settings} />
+  <IssuesDialog bind:this={issues} />
+{/if}
+
+<style>
+  .shell {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+    background: var(--surface-2);
+    color: var(--danger);
+    border-bottom: 1px solid var(--border);
+  }
+  .banner span {
+    flex: 1;
+    color: var(--text);
+  }
+  .center {
+    min-height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: var(--space-3);
+  }
+  .muted {
+    color: var(--muted);
+    margin: 0;
+  }
+  @media (max-width: 900px) {
+    .main :global(.details) {
+      display: none;
+    }
+  }
+  @media (max-width: 640px) {
+    .main :global(.sidebar) {
+      display: none;
+    }
+  }
+</style>

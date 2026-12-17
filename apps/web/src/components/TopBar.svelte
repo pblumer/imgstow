@@ -1,0 +1,84 @@
+<script lang="ts">
+  import { isTauri } from '@tauri-apps/api/core';
+  import { app } from '../lib/state.svelte';
+  import Icon from './Icon.svelte';
+  import Logo from './Logo.svelte';
+
+  let { onSettings }: { onSettings: () => void } = $props();
+  // The desktop window signs in by itself; signing out there would lock the user out.
+  const canSignOut = !isTauri();
+</script>
+
+<header class="bar">
+  <div class="brand"><Logo /> <span>imgstow</span></div>
+  {#if app.libraries.length > 1}
+    <label class="visually-hidden" for="library-select">{app.t('top.library')}</label>
+    <select
+      id="library-select"
+      class="input library"
+      value={app.libraryId}
+      onchange={(e) => void app.openLibrary(e.currentTarget.value)}
+    >
+      {#each app.libraries as library (library.id)}
+        <option value={library.id}>{library.name}</option>
+      {/each}
+    </select>
+  {:else if app.library}
+    <span class="library-name">{app.library.name}</span>
+  {/if}
+  <div class="spacer"></div>
+  <button
+    class="icon-button"
+    type="button"
+    aria-pressed={app.settings.detailsOpen}
+    aria-label={app.t('top.details')}
+    title={app.t('top.details')}
+    onclick={() => app.updateSettings({ detailsOpen: !app.settings.detailsOpen })}
+  >
+    <Icon name="panel" />
+  </button>
+  <button class="icon-button" type="button" aria-label={app.t('top.settings')} title={app.t('top.settings')} onclick={onSettings}>
+    <Icon name="settings" />
+  </button>
+  {#if canSignOut}
+    <button
+      class="icon-button"
+      type="button"
+      aria-label={app.t('top.signOut')}
+      title={app.t('top.signOut')}
+      onclick={() => void app.signOut()}
+    >
+      <Icon name="logout" />
+    </button>
+  {/if}
+</header>
+
+<style>
+  .bar {
+    height: var(--bar-height);
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-3) 0 var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 600;
+    font-size: 16px;
+    margin-right: var(--space-3);
+  }
+  .library {
+    width: auto;
+    min-width: 180px;
+  }
+  .library-name {
+    color: var(--muted);
+  }
+  .spacer {
+    flex: 1;
+  }
+</style>

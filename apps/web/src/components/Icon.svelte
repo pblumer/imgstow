@@ -1,0 +1,38 @@
+<script lang="ts" module>
+  // Own line icons on a 24px grid, 1.8px stroke.
+  const PATHS = {
+    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+    plus: 'M12 5v14M5 12h14',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
+    settings:
+      'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2.2.2-1.3-1.3L16.7 5 14 4l-1 2h-2l-1-2-2.7 1 .2 2.2L6.2 8.5 4 8.3 3 11l2 1v0l-2 1 1 3 2.2-.2 1.3 1.3-.2 2.2 2.7 1 1-2h2l1 2 2.7-1-.2-2.2 1.3-1.3 2.2.2 1-3z',
+    panel: 'M4 5h16v14H4zM15 5v14',
+    logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10',
+    close: 'M6 6l12 12M18 6L6 18',
+    image: 'M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15.5 8.5h.01',
+    video: 'M4 6h11v12H4zM15 10l5-3v10l-5-3',
+    warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
+    offline: 'M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 4.5-2.7M19 13a10 10 0 0 0-3-2.1M12 20h.01',
+    lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
+  } as const;
+  export type IconName = keyof typeof PATHS;
+</script>
+
+<script lang="ts">
+  let { name, size = 18 }: { name: IconName; size?: number } = $props();
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+>
+  <path d={PATHS[name]} />
+</svg>

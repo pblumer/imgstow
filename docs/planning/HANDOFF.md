@@ -1,6 +1,6 @@
 # Handoff — work in progress (M0)
 
-Status: 2026-12-17 (updated after step 6a, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
+Status: 2026-12-17 (updated after step 7, local session). Branch `claude/tender-edison-v2xcwc`. Source of requirements:
 `docs/prompts/imgstow-implementation.md` (unchanged). Scope being executed: section 15
 (foundation docs + M0 vertical slice).
 
@@ -85,6 +85,30 @@ Status: 2026-12-17 (updated after step 6a, local session). Branch `claude/tender
   unchanged) and checks that 0.0.0.0 is refused. Workspace: 77 tests pass.
   `tool_version` now cuts "Copyright ..." (changes the generator string once).
   Open: no lock against two processes on one data directory yet.
+- `apps/web` (step 7, done): Svelte 5.61 (runes) + TypeScript 6.0 strict + Vite 8, exact
+  versions pinned, `package-lock.json` committed, Node >= 22.12 (local: 26.15).
+  TypeScript 7 was not taken because typescript-eslint 8.76 supports < 6.1.
+  Sign-in (`#key=` fragment posted once and removed from the address bar, or key form),
+  skippable onboarding (library + folder, scan starts immediately), top bar, sidebar
+  (folders with read-only/offline/last scan, rescan, add folder, missing media tools),
+  virtualized grid (listbox with `aria-activedescendant`, arrow/page/home/end keys,
+  keyset paging while scrolling, placeholder for undecodable files, video duration badge,
+  offline marker not colour-only), details panel (capture time as recorded + offset +
+  source, dimensions, size, camera, lens, GPS, codecs, copies with presence/availability/
+  hash), status bar (count, job progress, cancel, problems dialog), settings dialog
+  (system/light/dark, language auto/en/de-CH, thumbnail size, reset; stored settings are
+  validated field by field). i18n with typed keys (en, de-CH; Swiss spelling checked).
+  Own design tokens (warm white / anthracite-navy, petrol accent), own logo and line icons.
+  API types generated from `docs/api/openapi.json` by `scripts/gen-api-types.mjs`
+  (own script: openapi-typescript requires TypeScript 5); `npm run check:api` detects drift.
+  Desktop folder picker via `@tauri-apps/api` `invoke('select_folder')` only inside Tauri.
+  Checks: `npm run check` (svelte-check, 0 warnings), `npm run lint`, `npm test`
+  (23 unit tests: API client, grid windowing/navigation, i18n completeness, formatting,
+  settings fallback), `npm run build` (96 KB JS, 34 KB gzip).
+  Verified in headless Chromium 159 against the real server (CDP script, not yet in the
+  repo): sign-in link, key removed from URL, cookie not readable by JS, 46-item library,
+  selection by click and keys, details, dark mode, de-CH, no CSP violations or exceptions
+  (only the expected 422 for the two broken fixtures).
 - Housekeeping: `.gitignore` (target/ was accidentally committed in dd251a9 and is now
   untracked), `rustfmt.toml` (max_width 120), whole workspace formatted, clippy clean.
 
@@ -114,11 +138,11 @@ metadata, media, api, apps/server, apps/desktop (default-members exclude desktop
    `docs/api/openapi.json`. Auth M0: access key -> session cookie (HttpOnly,
    SameSite=Strict), Host allow-list (DNS rebinding), Origin check + custom header on
    mutations, loopback-only bind. SPA embedded via rust-embed from `apps/web/dist`.
-6. SERVER DONE, DESKTOP AFTER STEP 7 — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
+6. SERVER DONE, DESKTOP NEXT — `apps/server` (clap: --data-dir, --bind 127.0.0.1:8787, --media-root allow-list,
    prints login URL with key in fragment). `apps/desktop` Tauri 2.13: embedded API on
    127.0.0.1:0, window loads it with bootstrap key; single command `select_folder`
    granted to the loopback origin only.
-7. NEXT — `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
+7. DONE — `apps/web`: Svelte 5 + TS strict + Vite; onboarding, sidebar, virtualized grid,
    details panel, job status bar, i18n en + de-CH, dark/light/system.
 8. Docs: README, development-program (IDs, status), traceability matrix, architecture
    overview + ER, ADRs 0001-0009, threat model, design concept + wireframes + icon,

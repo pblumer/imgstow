@@ -1,0 +1,246 @@
+/* imgstow design tokens. Calm neutral surfaces, one petrol accent; photos carry the colour. */
+:root {
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius: 8px;
+  --radius-small: 5px;
+  --grid-gap: 6px;
+  --sidebar-width: 240px;
+  --details-width: 300px;
+  --bar-height: 48px;
+  --status-height: 34px;
+
+  color-scheme: light;
+  --bg: #f6f4f0;
+  --surface: #fbfaf7;
+  --surface-2: #eeebe5;
+  --surface-3: #e4e0d8;
+  --border: #dcd7ce;
+  --text: #1d2126;
+  --muted: #565d66;
+  --accent: #1d6a82;
+  --accent-strong: #15536a;
+  --on-accent: #ffffff;
+  --accent-soft: #d9e9ee;
+  --danger: #a3332b;
+  --warning: #8a5a00;
+  --tile: #e7e3dc;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.14);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #12161b;
+  --surface: #181d23;
+  --surface-2: #20262e;
+  --surface-3: #29313b;
+  --border: #2d3540;
+  --text: #e6e8eb;
+  --muted: #a3abb5;
+  --accent: #62b4cf;
+  --accent-strong: #86c8dd;
+  --on-accent: #0b1a20;
+  --accent-soft: #1d3540;
+  --danger: #f08a80;
+  --warning: #e0b45c;
+  --tile: #222932;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] {
+    color-scheme: dark;
+    --bg: #12161b;
+    --surface: #181d23;
+    --surface-2: #20262e;
+    --surface-3: #29313b;
+    --border: #2d3540;
+    --text: #e6e8eb;
+    --muted: #a3abb5;
+    --accent: #62b4cf;
+    --accent-strong: #86c8dd;
+    --on-accent: #0b1a20;
+    --accent-soft: #1d3540;
+    --danger: #f08a80;
+    --warning: #e0b45c;
+    --tile: #222932;
+    --shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+.button.quiet:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.icon-button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.icon-button[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field .hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+}
+
+.input:focus-visible {
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+.error-text {
+  color: var(--danger);
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+dialog {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  width: min(520px, calc(100vw - 32px));
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
