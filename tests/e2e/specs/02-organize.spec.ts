@@ -85,6 +85,35 @@ test('a smart album follows its rule', async () => {
   await expect(count(page)).toHaveText('1 item');
 });
 
+test('the search finds files, folders, tags and albums, combined with filters', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  const search = page.getByRole('searchbox', { name: 'Search' });
+  // Folder name (2024/Rome, two files) and the tag Holiday/Rome; any case.
+  await search.fill('rome');
+  await expect(count(page)).toHaveText('3 items');
+  // A tag set earlier, and an album name.
+  await search.fill('holiday');
+  await expect(count(page)).toHaveText('1 item');
+  await search.fill('best of');
+  await expect(count(page)).toHaveText('1 item');
+  await expect(page.getByRole('option', { name: /^photo\.avif/ })).toBeVisible();
+  // Every word must match; combined with the kind filter.
+  await search.fill('2024 mp4');
+  await expect(count(page)).toHaveText('0 items');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(search).toHaveValue('');
+  await expect(count(page)).toHaveText('8 items');
+  await search.fill('mp4');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('photos');
+  await expect(count(page)).toHaveText('0 items');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('all');
+  await expect(count(page)).toHaveText('1 item');
+  // Esc clears the search.
+  await search.press('Escape');
+  await expect(count(page)).toHaveText('8 items');
+});
+
 test('originals are never changed', async () => {
   expect(snapshot(server.media)).toEqual(before);
 });

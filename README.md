@@ -6,10 +6,10 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: milestone M0 (foundation), not ready for everyday use.** imgstow can
-> reference existing folders read-only, scan them, read metadata, render thumbnails and
-> show them as a timeline or by folder. Albums, search, editing, S3, multi-user and
-> installers are planned. See the [development program](docs/planning/development-program.md)
+> **Status: milestone M1 (library) complete on Linux, not ready for everyday use.**
+> imgstow can reference and import folders, organize, search and export a library of
+> 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)). Editing,
+> video work, S3, multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today
@@ -20,6 +20,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
   A preview comes first. Every file is verified by checksum before it appears, and an
   interrupted import can be continued. Sources are only read.
 - Ratings, favourites, picks, hierarchical tags, albums, smart albums and a trash.
+- Search by any part of a file or folder name, tag, album, camera or lens, ignoring
+  case and accents, combined with every filter.
 - Export of the organisation (ratings, tags, albums, capture time, locations with
   checksums) as JSON, CSV and one XMP sidecar per file, in a documented format.
 - Identical media (same checksum) side by side: keep one, the others go to the trash
@@ -88,6 +90,11 @@ npm run check && npm run lint && npm test && npm run check:api && npm run build
 # Browser end-to-end tests (needs the web build above and the server binary)
 cargo build -p imgstow-server
 cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test
+
+# Benchmarks with 100'000 generated files (release build; results in poc-results.md)
+cargo build --release -p imgstow-server
+node tests/benchmarks/real-files.mjs --count 100000   # scan, rescan, memory, search, warm start
+node tests/benchmarks/scroll.mjs --count 100000       # scrolling with real thumbnails (needs tests/e2e set up)
 ```
 
 After an API change, regenerate the OpenAPI document and the TypeScript types:
@@ -111,6 +118,7 @@ apps/desktop         Tauri 2 host
 apps/web             Svelte 5 + TypeScript SPA
 tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
 tests/e2e            browser end-to-end tests (Playwright) against the real server
+tests/benchmarks     scan, start, search and scrolling benchmarks with generated files
 docs/                specification, planning, architecture, ADRs, security, design, legal
 ```
 

@@ -2,8 +2,8 @@
 
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, ExportId, Flag, ImportId,
-    JobId, JobStatus, LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
-    StorageRootId, TagPath,
+    JobId, JobStatus, LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SearchTerms,
+    SmartAlbumId, StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -254,6 +254,9 @@ pub struct TimelineFilter {
     /// The trash instead of the library: only trashed media (all other views
     /// never show them).
     pub trash: bool,
+    /// Text search: every term must occur in the asset's file paths, tags,
+    /// albums, camera, lens or format.
+    pub search: Option<SearchTerms>,
 }
 
 impl TimelineFilter {
@@ -269,6 +272,7 @@ impl TimelineFilter {
             && self.smart_album.is_none()
             && self.rule.is_none()
             && !self.trash
+            && self.search.is_none()
     }
 }
 

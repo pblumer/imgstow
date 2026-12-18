@@ -1267,6 +1267,15 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "description": "Text search, up to 8 whitespace-separated terms (200 characters); each\nmust occur in a file path, tag, album name, camera, lens or format,\nignoring case and accents. Empty or blank: no search.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` of the previous page.",
@@ -2638,6 +2647,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text search, up to 8 whitespace-separated terms (200 characters); each\nmust occur in a file path, tag, album name, camera, lens or format,\nignoring case and accents. Empty or blank: no search.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],

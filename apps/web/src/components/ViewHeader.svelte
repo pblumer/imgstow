@@ -110,6 +110,24 @@
     </label>
   {/if}
   <div class="controls">
+    <input
+      class="input search"
+      type="search"
+      maxlength="200"
+      value={app.searchInput}
+      placeholder={app.t('view.searchPlaceholder')}
+      aria-label={app.t('view.search')}
+      title={app.t('view.searchHint')}
+      oninput={(e) => app.setSearchInput(e.currentTarget.value)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') void app.applySearch();
+        else if (e.key === 'Escape' && app.searchInput) {
+          e.stopPropagation();
+          app.setSearchInput('');
+          void app.applySearch();
+        }
+      }}
+    />
     <label>
       <span class="visually-hidden">{app.t('view.kind')}</span>
       <select
@@ -184,6 +202,11 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .search {
+    width: 20ch;
+    min-height: 30px;
+    padding: 4px 8px;
   }
   .rule {
     flex-shrink: 0;

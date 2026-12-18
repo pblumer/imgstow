@@ -9,7 +9,7 @@ use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, ExportId, Flag, ImportId,
     JobId, JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath,
-    SmartAlbumId, StorageRootId, TagId, TagPath,
+    SearchTerms, SmartAlbumId, StorageRootId, TagId, TagPath,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
@@ -69,6 +69,9 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     if let Some(rule) = &filter.rule {
         push_rule(query, rule);
     }
+    if let Some(search) = &filter.search {
+        push_search(query, search);
+    }
     if let Some(album) = filter.album {
         query.push(" AND a.id IN (SELECT i.asset_id FROM album_items i WHERE i.album_id = ");
         query.push_bind(album.to_string());
@@ -100,6 +103,27 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
         }
         query.push(")");
     }
+}
+
+/// Text search over the search documents (migration 0011): terms of three or
+/// more characters through the trigram index, shorter ones by substring
+/// (lower-cased, ASCII only) over the matching documents. The set of matches
+/// is built once; `+a.id` keeps SQLite from looping over it by primary key,
+/// so pages follow the timeline index and stop early even when a term matches
+/// most of the library (ADR 0020 has the measurements).
+fn push_search(query: &mut QueryBuilder<Sqlite>, search: &SearchTerms) {
+    query.push(" AND +a.id IN (SELECT d.asset_id FROM search_docs d WHERE 1 = 1");
+    if let Some(fts) = search.fts_query() {
+        query.push(" AND d.id IN (SELECT rowid FROM search_index WHERE search_index MATCH ");
+        query.push_bind(fts);
+        query.push(")");
+    }
+    for term in search.short_terms() {
+        query.push(" AND instr(lower(d.text), lower(");
+        query.push_bind(term.to_owned());
+        query.push(")) > 0");
+    }
+    query.push(")");
 }
 
 fn push_kind(query: &mut QueryBuilder<Sqlite>, kind: Option<KindFilter>) {
@@ -500,17 +524,13 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn find_colliding_path(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<String>> {
-        sqlx::query_scalar(
-            "SELECT relative_path FROM asset_locations
-              WHERE storage_root_id = ?1 AND collision_key = ?2 AND relative_path <> ?3
-              ORDER BY relative_path LIMIT 1",
-        )
-        .bind(root.to_string())
-        .bind(path.collision_key())
-        .bind(path.as_str())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(db_err)
+        sqlx::query_scalar(COLLIDING_PATH)
+            .bind(root.to_string())
+            .bind(path.collision_key())
+            .bind(path.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)
     }
 
     async fn insert_asset_with_location(&self, asset: &NewAsset, location: &NewLocation, job: JobId) -> AppResult<()> {
@@ -1554,9 +1574,38 @@ pub(crate) async fn insert_asset_rows(
     Ok(())
 }
 
+/// Another file whose path differs only by letter case or Unicode form.
+///
+/// `+relative_path`: without the plus SQLite walks the (root, path) index to skip
+/// the sort and reads every location of the folder, which made the first scan of
+/// 100k files quadratic (5.7 ms per file at 20k). With it the collision index
+/// finds the few candidates and sorts them.
+const COLLIDING_PATH: &str = "SELECT relative_path FROM asset_locations
+  WHERE storage_root_id = ?1 AND collision_key = ?2 AND relative_path <> ?3
+  ORDER BY +relative_path LIMIT 1";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn collision_check_uses_the_collision_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = SqliteCatalog::open(dir.path()).await.unwrap();
+        let plan: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {COLLIDING_PATH}")))
+                .bind("root")
+                .bind("key")
+                .bind("path")
+                .fetch_all(&catalog.pool)
+                .await
+                .unwrap();
+        let detail = plan.iter().map(|row| row.3.as_str()).collect::<Vec<_>>().join("; ");
+        assert!(
+            detail.contains("asset_locations_collision (storage_root_id=? AND collision_key=?)"),
+            "{detail}"
+        );
+    }
 
     #[test]
     fn display_dimensions_swap_for_rotated_orientations() {

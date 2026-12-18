@@ -164,6 +164,66 @@ Synthetic catalog with 500'000 media, 2 % of them copies of earlier files (about
 Both scan the covering hash index once (`asset_locations_sha256`) and look up members
 by hash. Groups are therefore computed on demand and not stored (ADR 0017).
 
+## Update 2026-12-18 (M1 exit, real files at 100k)
+
+Real files instead of catalog records: `tests/benchmarks/real-files.mjs` generates
+100'000 distinct, valid JPEGs with EXIF (1 KB each, 12 years × 12 months), runs the
+release server and measures over HTTP. The media tools are hidden for the scan
+(thumbnails would otherwise render in the background); `tests/benchmarks/scroll.mjs`
+repeats the scan with the tools and measures scrolling with real thumbnails.
+
+| Measurement | 100'000 files |
+| --- | --- |
+| First scan (hash, EXIF, catalog, search index) | **106 s** (945 files/s), 0 errors |
+| Second scan, nothing changed | **8.4 s**, 100'000 unchanged |
+| Peak memory of the server during both scans | **43 MiB** (VmHWM) |
+| Warm start: process start to listening / to the first timeline page | **9–11 ms / 19–24 ms** (5 restarts) |
+| Timeline summary / first page of 200 (HTTP, p50 / p95) | 1.1 / 1.5 · 3.8 / 6.9 ms |
+| Search: rare file name / folder year / with 3+ stars | 23.6 / 35.7 · 30.5 / 38.2 · 32.9 / 38.9 ms |
+| Search: term in every document (camera make) | 109 / 124 ms |
+| Search summary (days with counts) | 19.0 / 27.2 ms |
+| First scan with the media tools on | 141.5 s |
+| 3'000 thumbnails rendered on demand (8 parallel requests) | 68 s |
+| UI: first thumbnail after navigation incl. sign-in | 560 ms |
+| UI: scrolling 3 s at 30 and 100 px per frame over cached thumbnails (headless Chromium 1400×860) | p95 frame 16.7 / 16.8 ms, max 16.8 ms, no frame over 25 ms, all visible images loaded |
+
+Search in the synthetic catalog (`timeline_bench`, 100'000 records with cameras,
+lenses and folders; p95 in ms, summary of days · first page + total):
+
+| Search | p95 |
+| --- | --- |
+| Rare file name | 8.4 · 19.3 |
+| Year (`2017`) | 32.7 · 56.2 |
+| Folder word (`bench`) | 33.4 · 38.1 |
+| Two terms (`lens 2019`) | 29.2 · 47.2 |
+| Two terms, one short (`cam 3`) | 106 · 123 |
+| Term in every document (`cam`, `maker`) | 119–123 · 118–133 |
+
+Before `+a.id IN (…)` (ADR 0020) the everything-matching terms took 306–324 ms.
+
+**Finding: the first scan was quadratic.** The first 100k run took 1'940 s (52
+files/s; 379 files/s at 2'000 files). Per-statement timing showed the case/Unicode
+collision check growing linearly with the folder (0.6 → 5.7 ms per file at 20k), under
+the insert lock: SQLite walked the `(root, path)` unique index to avoid sorting
+instead of using the collision index. `ORDER BY +relative_path` fixed it (now
+guarded by a query-plan test); the bug was older than the search (also on `main`).
+
+**Cost of the search index during scans** (20k files, both builds with the fix):
+12.8 s without, 18.3 s with the index (+0.27 ms per file). FTS5 itself costs about
+30 µs per document; the rest is the trigger work inside the location insert. A
+second trigger on the asset insert wrote every document twice and was removed.
+With real photos (hashing megabytes per file) the share is a few percent.
+
+**Load sensitivity.** The reference machine is a laptop (`powersave` governor). A
+repeat later in the evening with other applications running (load average 6–7)
+was 1.6–2.4 × slower in every figure, `main` included (20k control scan 12.8 →
+23.1 s): first scan 173 s, second scan 16 s, warm start 41–51 ms, first page
+9.9 / 14.3 ms, search 57–76 ms, and the everything-matching term 264 / **279 ms**,
+above the 200 ms target. Selective searches stay far below it under load.
+
+Not covered: real photos with larger files (hash time), HEIC and video at this
+scale, a 1M real-file run, a 60 Hz reference device with a GPU, Windows and macOS.
+
 ## Deviations from the M0 gate
 
 - macOS and Windows: core tests run in CI, but no media tools, no app run, no

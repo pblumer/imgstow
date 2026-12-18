@@ -6,7 +6,7 @@ use imgstow_application::ports::CatalogRepository;
 use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{
     AccessMode, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId,
-    LocationId, MediaFormat, Presence, RelativeMediaPath, StorageRootId, TagPath,
+    LocationId, MediaFormat, Presence, RelativeMediaPath, SearchTerms, StorageRootId, TagPath,
 };
 use std::collections::HashSet;
 use time::OffsetDateTime;
@@ -1621,4 +1621,170 @@ async fn trash_hides_media_everywhere_and_purge_only_removes_trashed_ones() {
         cat.get_library(f.library).await.unwrap().unwrap().trash_retention_days,
         7
     );
+}
+
+/// LIB-03.3: text search over paths, tags, albums, camera, lens and format,
+/// kept current by triggers, combinable with other filters.
+#[tokio::test]
+async fn text_search_finds_paths_tags_albums_and_cameras_and_stays_current() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let root = f.root.id;
+    let rome = add_shot(
+        &f,
+        job,
+        root,
+        "2024/Roma/IMG_0001.jpg",
+        "2024:05:01 10:00:00",
+        MediaFormat::Jpeg,
+        1,
+        Some("EOS R5"),
+        Some("RF 24-70mm"),
+        None,
+    )
+    .await;
+    let zurich = add_shot(
+        &f,
+        job,
+        root,
+        "2023/Zürich See/DSC_0002.jpg",
+        "2023:05:01 10:00:00",
+        MediaFormat::Jpeg,
+        2,
+        Some("X-T5"),
+        None,
+        None,
+    )
+    .await;
+    let video = add_shot(
+        &f,
+        job,
+        root,
+        "clips/a.mp4",
+        "2022:05:01 10:00:00",
+        MediaFormat::Mp4,
+        3,
+        None,
+        None,
+        None,
+    )
+    .await;
+    let cat = &f.catalog;
+    let find = |text: &'static str| {
+        let filter = TimelineFilter {
+            search: Some(SearchTerms::parse(text).unwrap()),
+            ..TimelineFilter::default()
+        };
+        async move {
+            let page = cat
+                .list_assets(f.library, &filter, &PageStart::Beginning, 50)
+                .await
+                .unwrap();
+            let days = cat.timeline_days(f.library, &filter).await.unwrap();
+            let ids: HashSet<AssetId> = page.items.iter().map(|a| a.id).collect();
+            assert_eq!(days.iter().map(|d| d.count).sum::<u64>(), ids.len() as u64, "{text}");
+            ids
+        }
+    };
+    let set = |ids: &[AssetId]| ids.iter().copied().collect::<HashSet<_>>();
+
+    // Paths (folder and file names), case- and accent-insensitive; substrings.
+    assert_eq!(find("roma").await, set(&[rome]));
+    assert_eq!(find("img_00").await, set(&[rome]));
+    assert_eq!(find("zurich see").await, set(&[zurich]));
+    assert_eq!(find("2024 img").await, set(&[rome]));
+    // Camera, lens, format.
+    assert_eq!(find("eos").await, set(&[rome]));
+    assert_eq!(find("24-70").await, set(&[rome]));
+    assert_eq!(find("mp4").await, set(&[video]));
+    // Short terms (no index) still filter; every term must match.
+    assert_eq!(find("T5").await, set(&[zurich]));
+    assert_eq!(find("roma x-t5").await, set(&[]));
+    // FTS5 syntax is literal text.
+    assert_eq!(find("\"roma\" OR NEAR(").await, set(&[]));
+
+    // Tags and albums, also after changes.
+    let r = cat.get_asset(rome).await.unwrap().unwrap();
+    cat.update_assets(
+        f.library,
+        &[AssetVersion {
+            id: rome,
+            revision: r.summary.revision,
+        }],
+        &AssetChanges {
+            add_tags: vec![tag("Reisen/Italien")],
+            ..AssetChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(find("italien").await, set(&[rome]));
+    let album = cat
+        .insert_album(
+            f.library,
+            None,
+            AlbumKind::Album,
+            &AlbumName::new("Sommerferien").unwrap(),
+        )
+        .await
+        .unwrap();
+    cat.change_album_items(f.library, album, &[zurich], &[]).await.unwrap();
+    assert_eq!(find("sommer").await, set(&[zurich]));
+    let rev = cat
+        .list_albums(f.library)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|a| a.id == album)
+        .unwrap()
+        .revision;
+    cat.update_album(
+        album,
+        &AlbumUpdate {
+            revision: rev,
+            name: Some(AlbumName::new("Herbst").unwrap()),
+            parent: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(find("sommer").await, set(&[]));
+    assert_eq!(find("herbst").await, set(&[zurich]));
+    cat.change_album_items(f.library, album, &[], &[zurich]).await.unwrap();
+    assert_eq!(find("herbst").await, set(&[]));
+    let r = cat.get_asset(rome).await.unwrap().unwrap();
+    cat.update_assets(
+        f.library,
+        &[AssetVersion {
+            id: rome,
+            revision: r.summary.revision,
+        }],
+        &AssetChanges {
+            remove_tags: vec![tag("Reisen/Italien")],
+            ..AssetChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(find("italien").await, set(&[]));
+
+    // Combined with another filter, and with the trash.
+    let videos_only = TimelineFilter {
+        kind: Some(KindFilter::Videos),
+        search: Some(SearchTerms::parse("2024").unwrap()),
+        ..TimelineFilter::default()
+    };
+    assert!(
+        cat.list_assets(f.library, &videos_only, &PageStart::Beginning, 50)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    cat.set_trashed(f.library, &[rome], Some(OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    assert_eq!(find("roma").await, set(&[]));
+    cat.purge_trashed(f.library, &[rome]).await.unwrap();
+    assert_eq!(find("eos").await, set(&[]));
 }

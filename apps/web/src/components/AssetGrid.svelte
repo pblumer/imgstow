@@ -109,22 +109,22 @@
 
 {#if count === 0 && !app.timeline}
   <div class="empty" aria-busy="true"></div>
-{:else if count === 0 && app.view.kind === 'album' && !app.kind && app.minRating === 0 && app.mark === 'all'}
+{:else if count === 0 && app.view.kind === 'album' && !app.filtering}
   <div class="empty" role="status">
     <Icon name="album" size={36} />
     <p>{app.t('album.empty')}</p>
   </div>
-{:else if count === 0 && app.view.kind === 'trash' && !app.kind && app.minRating === 0 && app.mark === 'all'}
+{:else if count === 0 && app.view.kind === 'trash' && !app.filtering}
   <div class="empty" role="status">
     <Icon name="trash" size={36} />
     <p>{app.t('trash.isEmpty')}</p>
   </div>
-{:else if count === 0 && app.view.kind === 'smart' && !app.kind && app.minRating === 0 && app.mark === 'all'}
+{:else if count === 0 && app.view.kind === 'smart' && !app.filtering}
   <div class="empty" role="status">
     <Icon name="smart" size={36} />
     <p>{app.t('smart.empty')}</p>
   </div>
-{:else if count === 0 && (app.minRating > 0 || app.mark !== 'all')}
+{:else if count === 0 && (app.minRating > 0 || app.mark !== 'all' || app.search)}
   <div class="empty" role="status">
     <Icon name="image" size={36} />
     <p>{app.t('grid.emptyFiltered')}</p>
