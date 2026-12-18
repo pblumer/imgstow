@@ -78,6 +78,13 @@ describe('Api', () => {
     expect(calls[9]!.input).toBe('/api/v1/imports/i%2F1/items?action=copy&after=7&limit=50');
     await api.createImport('l', '/media/card', 'r1', 'year_month');
     expect(calls[10]!.init?.body).toBe('{"source":"/media/card","target_root_id":"r1","layout":"year_month"}');
+    await api.duplicates('l', '11.abc', 20, true);
+    expect(calls[11]!.input).toBe('/api/v1/libraries/l/duplicates?limit=20&cursor=11.abc&ignored=true');
+    await api.resolveDuplicates('l', [{ sha256: 's', keep: 'a', trash: ['b'] }], false);
+    expect(calls[12]!.input).toBe('/api/v1/libraries/l/duplicates/resolve');
+    expect(calls[12]!.init?.body).toBe('{"decisions":[{"sha256":"s","keep":"a","trash":["b"]}],"merge":false}');
+    await api.ignoreDuplicates('l', 's', true);
+    expect(calls[13]!.init?.body).toBe('{"sha256":"s","ignored":true}');
   });
 });
 

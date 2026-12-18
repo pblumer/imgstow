@@ -1367,6 +1367,253 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/duplicates": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Groups of media with the same content (SHA-256), largest files first, with\ndetails to compare them and a suggestion which one to keep.",
+        "operationId": "duplicate_groups",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Groups per page, 1 to 100, default 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "ignored",
+            "in": "query",
+            "description": "`true`: the groups marked as intended instead of the open ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/duplicates/ignore": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Marks a group as intended, so it no longer counts as a duplicate, or undoes that.",
+        "operationId": "ignore_duplicates",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoreDuplicatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "Not a SHA-256",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/duplicates/resolve": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Keeps one medium per group and moves the others to the trash (restorable;\nfiles are not touched). Groups that changed meanwhile are reported as stale\nand left unchanged.",
+        "operationId": "resolve_duplicates",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDuplicatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateResolution"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, a medium twice, nothing to trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/duplicates/summary": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Counts of bit-identical duplicates in the library (media outside the trash).",
+        "operationId": "duplicate_summary",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/events": {
       "get": {
         "tags": [
@@ -3389,6 +3636,151 @@
           }
         }
       },
+      "DuplicateDecision": {
+        "type": "object",
+        "description": "The user's decision for one group: keep one medium, move the others to the trash.",
+        "required": [
+          "sha256",
+          "keep",
+          "trash"
+        ],
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "trash": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "Media of the group to move to the trash (at least one)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DuplicateGroup": {
+        "type": "object",
+        "description": "Media with the same content, with everything needed to compare them.",
+        "required": [
+          "sha256",
+          "size_bytes",
+          "ignored",
+          "suggested",
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetDetail"
+            }
+          },
+          "ignored": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "suggested": {
+            "$ref": "#/components/schemas/AssetId",
+            "description": "The medium suggested to keep (a suggestion only; nothing happens without a decision)."
+          }
+        }
+      },
+      "DuplicatePage": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateGroup"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque cursor for the next page; absent on the last page."
+          }
+        }
+      },
+      "DuplicateResolution": {
+        "type": "object",
+        "required": [
+          "resolved",
+          "trashed",
+          "stale"
+        ],
+        "properties": {
+          "resolved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups resolved as decided.",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Groups left unchanged because they changed meanwhile (reload and decide again)."
+          },
+          "trashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media moved to the trash.",
+            "minimum": 0
+          }
+        }
+      },
+      "DuplicateSummary": {
+        "type": "object",
+        "description": "Bit-identical duplicates of a library (media outside the trash).",
+        "required": [
+          "groups",
+          "extra",
+          "extra_bytes",
+          "ignored"
+        ],
+        "properties": {
+          "extra": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media beyond the first in each group.",
+            "minimum": 0
+          },
+          "extra_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of those extra media.",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups of media with the same content (not ignored).",
+            "minimum": 0
+          },
+          "ignored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups marked as intended.",
+            "minimum": 0
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "description": "Machine-readable error body of every failed API request.",
@@ -3540,6 +3932,24 @@
             "description": "imgstow version of the answering process."
           }
         }
+      },
+      "IgnoreDuplicatesRequest": {
+        "type": "object",
+        "required": [
+          "sha256",
+          "ignored"
+        ],
+        "properties": {
+          "ignored": {
+            "type": "boolean",
+            "description": "`true`: the copies are intended; `false`: show the group again."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the group (lower-case hex)."
+          }
+        },
+        "additionalProperties": false
       },
       "ImageBytes": {
         "type": "string",
@@ -4101,6 +4511,26 @@
         "enum": [
           "filesystem"
         ]
+      },
+      "ResolveDuplicatesRequest": {
+        "type": "object",
+        "required": [
+          "decisions"
+        ],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateDecision"
+            },
+            "description": "1 to 100 groups."
+          },
+          "merge": {
+            "type": "boolean",
+            "description": "Let the kept medium take over the highest rating, the favourite mark,\ntags and albums of the others (default true)."
+          }
+        },
+        "additionalProperties": false
       },
       "RuleMatch": {
         "type": "object",

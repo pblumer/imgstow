@@ -9,6 +9,7 @@
   let {
     onAddFolder,
     onImport,
+    onDuplicates,
     onNewAlbum,
     onEditAlbum,
     onNewSmartAlbum,
@@ -16,6 +17,7 @@
   }: {
     onAddFolder: () => void;
     onImport: () => void;
+    onDuplicates: () => void;
     onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
     onEditAlbum: (album: Album) => void;
     onNewSmartAlbum: () => void;
@@ -74,6 +76,13 @@
       <span class="name">{app.t('sidebar.trash')}</span>
       {#if app.trashCount > 0}<span class="count">{app.trashCount}</span>{/if}
     </button>
+    {#if app.duplicates && (app.duplicates.groups > 0 || app.duplicates.ignored > 0)}
+      <button class="item" type="button" onclick={onDuplicates}>
+        <Icon name="duplicate" size={16} />
+        <span class="name">{app.t('sidebar.duplicates')}</span>
+        {#if app.duplicates.groups > 0}<span class="count">{app.duplicates.groups}</span>{/if}
+      </button>
+    {/if}
   </section>
   <section>
     <div class="heading">

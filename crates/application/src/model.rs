@@ -391,6 +391,68 @@ pub struct ExcludedFile {
     pub modified_at: Option<OffsetDateTime>,
 }
 
+// ----- duplicates (LIB-03.5) ---------------------------------------------------------
+
+/// Bit-identical duplicates of a library (media outside the trash).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DuplicateSummary {
+    /// Groups of media with the same content (not ignored).
+    pub groups: u64,
+    /// Media beyond the first in each group.
+    pub extra: u64,
+    /// Size of those extra media.
+    pub extra_bytes: u64,
+    /// Groups marked as intended.
+    pub ignored: u64,
+}
+
+/// A group of catalog entries found by the catalog (ids only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateKey {
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub assets: Vec<AssetId>,
+    pub ignored: bool,
+}
+
+/// Media with the same content, with everything needed to compare them.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DuplicateGroup {
+    pub sha256: String,
+    pub size_bytes: u64,
+    pub ignored: bool,
+    /// The medium suggested to keep (a suggestion only; nothing happens without a decision).
+    pub suggested: AssetId,
+    pub assets: Vec<AssetDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DuplicatePage {
+    pub groups: Vec<DuplicateGroup>,
+    /// Opaque cursor for the next page; absent on the last page.
+    pub next_cursor: Option<String>,
+}
+
+/// The user's decision for one group: keep one medium, move the others to the trash.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateDecision {
+    pub sha256: String,
+    pub keep: AssetId,
+    /// Media of the group to move to the trash (at least one).
+    pub trash: Vec<AssetId>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct DuplicateResolution {
+    /// Groups resolved as decided.
+    pub resolved: u64,
+    /// Media moved to the trash.
+    pub trashed: u64,
+    /// Groups left unchanged because they changed meanwhile (reload and decide again).
+    pub stale: Vec<String>,
+}
+
 // ----- managed import (LIB-01.2, IMP-01, CAT-05) ----------------------------------
 
 /// How imported files are organized in the managed folder (by local capture

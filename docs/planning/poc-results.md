@@ -151,6 +151,19 @@ The library summary stays a lookup in the maintained day counts, which now skip
 trashed media. Hiding the trash first made the facets miss their covering indexes
 (45 → 242 ms at 100k); partial indexes `WHERE trashed_at IS NULL` restored them.
 
+## Update 2026-12-18 (M1, duplicates)
+
+Synthetic catalog with 500'000 media, 2 % of them copies of earlier files (about
+9'700 groups), real indexes; warm cache:
+
+| Query | Time |
+| --- | --- |
+| Duplicate summary (groups, extra copies, bytes) | 116 ms |
+| One page of 20 groups (largest first) | 118 ms |
+
+Both scan the covering hash index once (`asset_locations_sha256`) and look up members
+by hash. Groups are therefore computed on demand and not stored (ADR 0017).
+
 ## Deviations from the M0 gate
 
 - macOS and Windows: core tests run in CI, but no media tools, no app run, no

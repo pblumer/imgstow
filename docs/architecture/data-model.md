@@ -18,6 +18,7 @@ erDiagram
     storage_roots ||--o{ jobs : "scanned by"
     jobs ||--o{ job_issues : "reports"
     storage_roots ||--o{ excluded_files : "skips"
+    libraries ||--o{ duplicate_ignores : "intended copies"
     libraries ||--o{ imports : "imports into"
     storage_roots ||--o{ imports : "target"
     imports ||--o{ import_items : "journal"
@@ -81,6 +82,11 @@ erDiagram
         text target_path
         text state "planned | staged | published | committed | skipped | failed"
         text asset_id
+    }
+    duplicate_ignores {
+        text library_id PK
+        text sha256 PK "content of the group"
+        text created_at
     }
     excluded_files {
         text storage_root_id PK
@@ -155,6 +161,7 @@ erDiagram
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
 | `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
 | `import_items` | `PRIMARY KEY (import_id, seq)`, `import_items_state (import_id, state, seq)`, `import_items_target (target_key) WHERE action = 'copy'` | journal in plan order; recovery; names reserved by unfinished imports (ADR 0016) |
+| `duplicate_ignores` | `PRIMARY KEY (library_id, sha256)` | groups marked as intended; groups themselves are computed from `asset_locations_sha256` (ADR 0017) |
 | `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
 | all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |

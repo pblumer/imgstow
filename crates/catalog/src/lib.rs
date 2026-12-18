@@ -9,6 +9,7 @@
 
 mod albums;
 mod convert;
+mod duplicates;
 mod fsguard;
 mod imports;
 mod repo;

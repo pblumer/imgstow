@@ -20,6 +20,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
   A preview comes first. Every file is verified by checksum before it appears, and an
   interrupted import can be continued. Sources are only read.
 - Ratings, favourites, picks, hierarchical tags, albums, smart albums and a trash.
+- Identical media (same checksum) side by side: keep one, the others go to the trash
+  with their rating, tags and albums carried over; or mark copies as intended.
   Removing media changes the catalog only; files stay on disk.
 - Incremental, cancellable scans with a list of problems per file. Offline drives keep
   their entries, which show as unavailable.

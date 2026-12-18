@@ -1279,6 +1279,125 @@ async fn job_progress_is_streamed_as_server_sent_events() {
 }
 
 #[tokio::test]
+async fn duplicates_over_http() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json();
+    std::fs::create_dir_all(env.media.path().join("copies")).unwrap();
+    std::fs::copy(env.media.path().join("a.jpg"), env.media.path().join("copies/a.jpg")).unwrap();
+    let library = library["id"].as_str().unwrap().to_owned();
+    let folder = call(
+        Method::POST,
+        format!("/api/v1/libraries/{library}/folders"),
+        Some(json!({ "path": env.media.path().to_str().unwrap() })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scan = || async {
+        let job = call(Method::POST, format!("/api/v1/folders/{folder}/scans"), None)
+            .await
+            .json()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let job = call(Method::GET, format!("/api/v1/jobs/{job}"), None).await.json();
+            if job["status"] != "running" && job["status"] != "queued" {
+                return job;
+            }
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    assert_eq!(scan().await["added"], 4);
+    let base = format!("/api/v1/libraries/{library}/duplicates");
+    let summary = call(Method::GET, format!("{base}/summary"), None).await.json();
+    assert_eq!(
+        (summary["groups"].as_u64(), summary["extra"].as_u64()),
+        (Some(1), Some(1))
+    );
+    let page = call(Method::GET, format!("{base}?limit=10"), None).await.json();
+    let group = &page["groups"][0];
+    assert_eq!(group["assets"].as_array().unwrap().len(), 2);
+    assert!(group["assets"][0]["locations"][0]["relative_path"].is_string());
+    let sha = group["sha256"].clone();
+    let keep = group["suggested"].clone();
+    let other = group["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].clone())
+        .find(|id| *id != keep)
+        .unwrap();
+
+    let bad = call(Method::GET, format!("{base}?cursor=x"), None).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let bad = call(
+        Method::POST,
+        format!("{base}/resolve"),
+        Some(json!({ "decisions": [{ "sha256": sha, "keep": keep, "trash": [] }] })),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let ignored = call(
+        Method::POST,
+        format!("{base}/ignore"),
+        Some(json!({ "sha256": sha, "ignored": true })),
+    )
+    .await;
+    assert_eq!(ignored.status, StatusCode::NO_CONTENT);
+    let summary = call(Method::GET, format!("{base}/summary"), None).await.json();
+    assert_eq!(
+        (summary["groups"].as_u64(), summary["ignored"].as_u64()),
+        (Some(0), Some(1))
+    );
+    call(
+        Method::POST,
+        format!("{base}/ignore"),
+        Some(json!({ "sha256": sha, "ignored": false })),
+    )
+    .await;
+
+    let done = call(
+        Method::POST,
+        format!("{base}/resolve"),
+        Some(json!({ "decisions": [{ "sha256": sha, "keep": keep, "trash": [other] }] })),
+    )
+    .await;
+    assert_eq!(done.status, StatusCode::OK);
+    let done = done.json();
+    assert_eq!(
+        (done["resolved"].as_u64(), done["trashed"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(done["stale"], json!([]));
+    let summary = call(Method::GET, format!("{base}/summary"), None).await.json();
+    assert_eq!(summary["groups"], 0);
+    assert!(
+        env.media.path().join("copies/a.jpg").exists(),
+        "files are never touched"
+    );
+}
+
+#[tokio::test]
 async fn trash_restore_purge_and_rescan() {
     let env = env().await;
     let cookie = login(&env.router).await;

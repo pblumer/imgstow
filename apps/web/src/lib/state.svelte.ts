@@ -9,6 +9,7 @@ import type {
   Job,
   JobItemIssue,
   Album,
+  DuplicateSummary,
   AlbumKind,
   AssetVersion,
   Facets,
@@ -112,6 +113,8 @@ export class AppState {
   smartAlbums = $state.raw<SmartAlbum[]>([]);
   /** Media in the trash (for the sidebar). */
   trashCount = $state(0);
+  /** Bit-identical duplicates of the library (LIB-03.5). */
+  duplicates = $state<DuplicateSummary | null>(null);
   /** A trash action shown for confirmation. */
   trashAction = $state.raw<TrashAction | null>(null);
   /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
@@ -365,7 +368,7 @@ export class AppState {
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
     this.connectEvents(id);
-    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums(), this.loadTrashCount()]);
+    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums(), this.loadTrashCount(), this.loadDuplicateSummary()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
@@ -499,6 +502,24 @@ export class AppState {
     }
   }
 
+  // ----- duplicates ----------------------------------------------------------
+
+  async loadDuplicateSummary(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const summary = await this.api.duplicateSummary(library);
+      if (library === this.libraryId) this.duplicates = summary;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** After decisions in the duplicates dialog: views, counts and the details panel. */
+  async afterDuplicatesResolved(ids: string[]): Promise<void> {
+    await this.afterTrashChanged(ids);
+  }
+
   // ----- trash ---------------------------------------------------------------
 
   async loadTrashCount(): Promise<void> {
@@ -586,7 +607,7 @@ export class AppState {
       this.detail = null;
       this.selected = -1;
     }
-    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadAlbums(), this.loadTrashCount()]);
+    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadAlbums(), this.loadTrashCount(), this.loadDuplicateSummary()]);
   }
 
   async setTrashRetention(days: number): Promise<void> {
@@ -957,7 +978,7 @@ export class AppState {
   /** Reloads what shows changed media: visible pages, tags, the details panel. */
   private async afterAssetsChanged(ids: string[]): Promise<void> {
     const focusedId = this.detail?.id;
-    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadTrashCount()]);
+    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadTrashCount(), this.loadDuplicateSummary()]);
     if (focusedId && ids.includes(focusedId)) await this.refreshDetail(focusedId);
   }
 
@@ -1259,7 +1280,10 @@ export class AppState {
   private async refreshLibrary(library: string, finished: boolean): Promise<void> {
     try {
       await Promise.all([this.reloadAssets(), this.loadTrees()]);
-      if (finished && library === this.libraryId) this.folders = await this.api.folders(library);
+      if (finished && library === this.libraryId) {
+        this.folders = await this.api.folders(library);
+        await this.loadDuplicateSummary();
+      }
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
     }

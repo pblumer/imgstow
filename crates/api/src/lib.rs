@@ -56,6 +56,19 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::purge_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
         .route("/libraries/{library_id}/trash/empty", post(routes::empty_trash))
+        .route("/libraries/{library_id}/duplicates", get(routes::duplicate_groups))
+        .route(
+            "/libraries/{library_id}/duplicates/summary",
+            get(routes::duplicate_summary),
+        )
+        .route(
+            "/libraries/{library_id}/duplicates/resolve",
+            post(routes::resolve_duplicates),
+        )
+        .route(
+            "/libraries/{library_id}/duplicates/ignore",
+            post(routes::ignore_duplicates),
+        )
         .route(
             "/libraries/{library_id}/folders",
             get(routes::list_folders).post(routes::add_folder),

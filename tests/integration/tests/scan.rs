@@ -438,3 +438,161 @@ async fn concurrent_scan_reports_every_case_collision() {
     let collisions = issues.iter().filter(|i| i.message.contains("collide")).count();
     assert_eq!(collisions, 10, "{issues:?}");
 }
+
+/// Bit-identical files are grouped; nothing is removed without a decision; a
+/// decision keeps one medium, merges the organisation of the others into it
+/// and moves them to the trash (files untouched); stale decisions change nothing.
+#[tokio::test]
+async fn duplicates_are_grouped_and_resolved_only_by_decision() {
+    use imgstow_application::model::{AlbumKind, AssetChanges, AssetVersion, DuplicateDecision};
+    use imgstow_domain::TagPath;
+
+    let env = env(&[]).await;
+    let media = env.media();
+    write(&media, "2024/a.jpg", b"same bytes");
+    write(&media, "2024/b.jpg", b"other bytes");
+    write(&media, "2024/single.jpg", b"unique");
+    scan(&env).await;
+    assert_eq!(env.app.duplicate_summary(env.library).await.unwrap().groups, 0);
+    // Copies turn up later (here at shorter paths): the originals are still suggested.
+    write(&media, "c/a.jpg", b"same bytes");
+    write(&media, "c/a2.jpg", b"same bytes");
+    write(&media, "c/b.jpg", b"other bytes");
+    let before = snapshot(&media);
+    scan(&env).await;
+
+    let summary = env.app.duplicate_summary(env.library).await.unwrap();
+    assert_eq!((summary.groups, summary.extra, summary.ignored), (2, 3, 0));
+    assert_eq!(summary.extra_bytes, 2 * 10 + 11);
+    // Largest files first, paged.
+    let first = env
+        .app
+        .duplicate_groups(env.library, None, Some(1), false)
+        .await
+        .unwrap();
+    assert_eq!(first.groups.len(), 1);
+    assert_eq!(first.groups[0].size_bytes, 11);
+    let second = env
+        .app
+        .duplicate_groups(env.library, first.next_cursor.as_deref(), Some(1), false)
+        .await
+        .unwrap();
+    assert!(second.next_cursor.is_none());
+    let (b, a) = (&first.groups[0], &second.groups[0]);
+    assert_eq!((a.assets.len(), b.assets.len()), (3, 2));
+    let path = |g: &imgstow_application::model::DuplicateGroup, id| {
+        g.assets.iter().find(|d| d.summary.id == id).unwrap().locations[0]
+            .relative_path
+            .clone()
+    };
+    // Without organisation the medium cataloged first is suggested.
+    assert_eq!(path(a, a.suggested), "2024/a.jpg");
+    assert_eq!(path(b, b.suggested), "2024/b.jpg");
+
+    // Organise the copies; the decision keeps the original and merges.
+    let id_of = |p: &str| {
+        a.assets
+            .iter()
+            .find(|d| d.locations[0].relative_path == p)
+            .unwrap()
+            .summary
+            .id
+    };
+    let (keep, copy, copy2) = (id_of("2024/a.jpg"), id_of("c/a.jpg"), id_of("c/a2.jpg"));
+    let detail = env.app.get_asset(copy).await.unwrap();
+    env.app
+        .update_assets(
+            env.library,
+            vec![AssetVersion {
+                id: copy,
+                revision: detail.summary.revision,
+            }],
+            AssetChanges {
+                rating: Some(4),
+                favorite: Some(true),
+                add_tags: vec![TagPath::new("Reisen/Rom").unwrap()],
+                ..AssetChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    let album = env
+        .app
+        .create_album(env.library, None, AlbumKind::Album, "Rom")
+        .await
+        .unwrap();
+    env.app.change_album_items(album.id, vec![copy2], vec![]).await.unwrap();
+    // Now the organised copy is suggested; the user decides otherwise.
+    let groups = env.app.duplicate_groups(env.library, None, None, false).await.unwrap();
+    let a = groups.groups.iter().find(|g| g.size_bytes == 10).unwrap();
+    assert_eq!(a.suggested, copy);
+
+    // Invalid decisions are refused before anything changes.
+    let decide = |keep, trash: Vec<_>| DuplicateDecision {
+        sha256: a.sha256.clone(),
+        keep,
+        trash,
+    };
+    for bad in [
+        decide(keep, vec![]),
+        decide(keep, vec![keep]),
+        decide(keep, vec![copy, copy]),
+    ] {
+        assert!(env.app.resolve_duplicates(env.library, vec![bad], true).await.is_err());
+    }
+    // A decision naming a medium of another group is stale and changes nothing.
+    let foreign = b.assets[0].summary.id;
+    let stale = env
+        .app
+        .resolve_duplicates(env.library, vec![decide(keep, vec![foreign])], true)
+        .await
+        .unwrap();
+    assert_eq!((stale.resolved, stale.trashed, stale.stale.len()), (0, 0, 1));
+
+    let done = env
+        .app
+        .resolve_duplicates(env.library, vec![decide(keep, vec![copy, copy2])], true)
+        .await
+        .unwrap();
+    assert_eq!((done.resolved, done.trashed), (1, 2));
+    let kept = env.app.get_asset(keep).await.unwrap();
+    assert_eq!((kept.summary.rating, kept.summary.favorite), (4, true));
+    assert_eq!(kept.tags, vec!["Reisen/Rom".to_owned()]);
+    assert_eq!(kept.albums, vec![album.id]);
+    assert!(env.app.get_asset(copy).await.unwrap().summary.trashed_at.is_some());
+    // Deciding again on the same group is stale (the copies are in the trash).
+    let again = env
+        .app
+        .resolve_duplicates(env.library, vec![decide(keep, vec![copy])], true)
+        .await
+        .unwrap();
+    assert_eq!(again.stale.len(), 1);
+
+    // The other group is intended: ignored, then shown again.
+    env.app
+        .set_duplicate_ignored(env.library, &b.sha256, true)
+        .await
+        .unwrap();
+    let summary = env.app.duplicate_summary(env.library).await.unwrap();
+    assert_eq!((summary.groups, summary.extra, summary.ignored), (0, 0, 1));
+    let ignored = env.app.duplicate_groups(env.library, None, None, true).await.unwrap();
+    assert_eq!(ignored.groups.len(), 1);
+    assert!(ignored.groups[0].ignored);
+    env.app
+        .set_duplicate_ignored(env.library, &b.sha256, false)
+        .await
+        .unwrap();
+    assert_eq!(env.app.duplicate_summary(env.library).await.unwrap().groups, 1);
+
+    // Restoring a copy brings its group back; files never changed.
+    env.app.restore_assets(env.library, vec![copy]).await.unwrap();
+    assert_eq!(env.app.duplicate_summary(env.library).await.unwrap().groups, 2);
+    assert!(env.app.set_duplicate_ignored(env.library, "nope", true).await.is_err());
+    assert!(
+        env.app
+            .duplicate_groups(env.library, Some("garbage"), None, false)
+            .await
+            .is_err()
+    );
+    assert_eq!(snapshot(&media), before);
+}
