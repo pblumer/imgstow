@@ -13,7 +13,7 @@ mod web;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, patch, post};
 use imgstow_application::App;
 use std::sync::Arc;
 
@@ -55,6 +55,18 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::change_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
         .route("/libraries/{library_id}/tags", get(routes::list_tags))
+        .route(
+            "/libraries/{library_id}/albums",
+            get(routes::list_albums).post(routes::create_album),
+        )
+        .route(
+            "/albums/{album_id}",
+            patch(routes::update_album).delete(routes::delete_album),
+        )
+        .route(
+            "/albums/{album_id}/items",
+            post(routes::change_album_items).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
         .route("/folders/{folder_id}/scans", post(routes::start_scan))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))

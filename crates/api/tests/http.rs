@@ -672,6 +672,116 @@ async fn media_slice_over_http() {
     let reply = get(format!("/api/v1/libraries/{library_id}/assets?min_rating=0")).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
 
+    // Albums: folder, album, media, filter, rename with revision, delete.
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let albums_uri = format!("/api/v1/libraries/{library_id}/albums");
+    let folder = call(
+        Method::POST,
+        albums_uri.clone(),
+        Some(json!({ "name": "Reisen", "kind": "folder" })),
+    )
+    .await;
+    assert_eq!(folder.status, StatusCode::CREATED);
+    let folder = folder.json();
+    let album = call(
+        Method::POST,
+        albums_uri.clone(),
+        Some(json!({ "name": " Rom ", "kind": "album", "parent_id": folder["id"] })),
+    )
+    .await;
+    assert_eq!(album.status, StatusCode::CREATED);
+    let album = album.json();
+    assert_eq!(
+        (album["name"].as_str(), album["revision"].as_u64()),
+        (Some("Rom"), Some(1))
+    );
+    let dup = call(
+        Method::POST,
+        albums_uri.clone(),
+        Some(json!({ "name": "rom", "kind": "album", "parent_id": folder["id"] })),
+    )
+    .await;
+    assert_eq!(dup.status, StatusCode::CONFLICT);
+    let album_id = album["id"].as_str().unwrap().to_owned();
+    let items = call(
+        Method::POST,
+        format!("/api/v1/albums/{album_id}/items"),
+        Some(json!({ "add": [newest[0]["id"], newest[1]["id"]] })),
+    )
+    .await;
+    assert_eq!(items.status, StatusCode::OK);
+    assert_eq!(items.json()["added"], 2);
+    let into_folder = call(
+        Method::POST,
+        format!("/api/v1/albums/{}/items", folder["id"].as_str().unwrap()),
+        Some(json!({ "add": [newest[0]["id"]] })),
+    )
+    .await;
+    assert_eq!(into_folder.status, StatusCode::BAD_REQUEST);
+    let in_album = get(format!("/api/v1/libraries/{library_id}/timeline?album={album_id}"))
+        .await
+        .json();
+    assert_eq!(in_album["total"], 2);
+    let detail = get(format!("/api/v1/assets/{}", newest[0]["id"].as_str().unwrap()))
+        .await
+        .json();
+    assert_eq!(detail["albums"], json!([album_id]));
+    let listed = get(albums_uri.clone()).await.json();
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+    let renamed = call(
+        Method::PATCH,
+        format!("/api/v1/albums/{album_id}"),
+        Some(json!({ "revision": 1, "name": "Roma", "parent_id": null })),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK);
+    let renamed = renamed.json();
+    assert_eq!(
+        (
+            renamed["name"].as_str(),
+            renamed["parent_id"].is_null(),
+            renamed["revision"].as_u64()
+        ),
+        (Some("Roma"), true, Some(2))
+    );
+    let stale = call(
+        Method::PATCH,
+        format!("/api/v1/albums/{album_id}"),
+        Some(json!({ "revision": 1, "name": "X" })),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    let stale = call(Method::DELETE, format!("/api/v1/albums/{album_id}?revision=1"), None).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    let deleted = call(Method::DELETE, format!("/api/v1/albums/{album_id}?revision=2"), None).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let gone = get(format!("/api/v1/libraries/{library_id}/timeline?album={album_id}")).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    let still = get(format!("/api/v1/assets/{}", newest[0]["id"].as_str().unwrap())).await;
+    assert_eq!(still.status, StatusCode::OK, "media stay when their album is deleted");
+    for bad in [
+        json!({ "name": "", "kind": "album" }),
+        json!({ "name": "x", "kind": "smart" }),
+        json!({ "name": "x", "kind": "album", "x": 1 }),
+    ] {
+        let reply = call(Method::POST, albums_uri.clone(), Some(bad.clone())).await;
+        assert!(
+            reply.status == StatusCode::BAD_REQUEST || reply.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            reply.status
+        );
+    }
+
     let mut items: Vec<Value> = page["items"].as_array().unwrap().clone();
     items.extend(rest["items"].as_array().unwrap().iter().cloned());
     let id_of = |name: &str| {

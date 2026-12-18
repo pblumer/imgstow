@@ -7,8 +7,8 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
-    MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagId,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
+    LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagId,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
@@ -65,6 +65,11 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
         query.push(" AND t.key < ");
         query.push_bind(format!("{key}0"));
         query.push("))");
+    }
+    if let Some(album) = filter.album {
+        query.push(" AND a.id IN (SELECT i.asset_id FROM album_items i WHERE i.album_id = ");
+        query.push_bind(album.to_string());
+        query.push(")");
     }
     if let Some(folder) = &filter.folder {
         query.push(
@@ -754,6 +759,42 @@ impl CatalogRepository for SqliteCatalog {
             .collect()
     }
 
+    async fn list_albums(&self, library: LibraryId) -> AppResult<Vec<Album>> {
+        crate::albums::list(&self.pool, library).await
+    }
+
+    async fn get_album(&self, id: AlbumId) -> AppResult<Option<Album>> {
+        crate::albums::get_album(&self.pool, id).await
+    }
+
+    async fn insert_album(
+        &self,
+        library: LibraryId,
+        parent: Option<AlbumId>,
+        kind: AlbumKind,
+        name: &AlbumName,
+    ) -> AppResult<AlbumId> {
+        crate::albums::insert(&self.pool, library, parent, kind, name).await
+    }
+
+    async fn update_album(&self, id: AlbumId, update: &AlbumUpdate) -> AppResult<()> {
+        crate::albums::update(&self.pool, id, update).await
+    }
+
+    async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()> {
+        crate::albums::delete(&self.pool, id, revision).await
+    }
+
+    async fn change_album_items(
+        &self,
+        library: LibraryId,
+        album: AlbumId,
+        add: &[AssetId],
+        remove: &[AssetId],
+    ) -> AppResult<AlbumItemsResult> {
+        crate::albums::change_items(&self.pool, library, album, add, remove).await
+    }
+
     async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
         if filter.is_plain() {
             return self.library_days(library, filter).await;
@@ -855,6 +896,7 @@ impl CatalogRepository for SqliteCatalog {
             audio_codec: get(&row, "audio_codec")?,
             locations,
             tags,
+            albums: crate::albums::albums_of(&self.pool, id).await?,
         }))
     }
 

@@ -13,10 +13,11 @@ use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
-    AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, FolderFilter, FolderNode, Job, JobItemIssue,
-    KindFilter, Library, PageStart, StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus,
+    Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult,
+    FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, StorageRoot, TagCount, Timeline,
+    TimelineFilter, TimelineOrder, ToolStatus,
 };
-use imgstow_domain::{AssetId, Flag, JobId, LibraryId, StorageRootId, TagPath};
+use imgstow_domain::{AlbumId, AssetId, Flag, JobId, LibraryId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
@@ -263,6 +264,7 @@ pub async fn list_jobs(
         (status = 200, content_type = "text/event-stream", body = Job,
          description = "Server-sent events. `job`: a job of this library was created, made progress or \
 finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). \
+`albums`: albums or their media changed; reload albums and album views. \
 `resync`: events were missed; reload jobs and assets. A comment line is \
 sent every 15 s to keep the connection open."),
         (status = 404, body = ErrorBody)),
@@ -289,6 +291,7 @@ pub async fn library_events(
             Delivery::Event(AppEvent::Job { job }) => Event::default()
                 .event("job")
                 .data(serde_json::to_string(&job).unwrap_or_default()),
+            Delivery::Event(AppEvent::Albums { .. }) => Event::default().event("albums").data("{}"),
             Delivery::Event(AppEvent::Assets { ids, .. }) => Event::default()
                 .event("assets")
                 .data(serde_json::json!({ "ids": ids }).to_string()),
@@ -362,6 +365,8 @@ pub struct TimelineQuery {
     pub flag: Option<Flag>,
     /// This tag and every tag below it, e.g. `Travel/Italy`.
     pub tag: Option<String>,
+    /// Only media in this album.
+    pub album: Option<AlbumId>,
 }
 
 impl TimelineQuery {
@@ -395,6 +400,7 @@ impl TimelineQuery {
             favorite: self.favorite.unwrap_or(false),
             flag: self.flag,
             tag,
+            album: self.album,
         })
     }
 }
@@ -500,6 +506,153 @@ pub async fn change_assets(
         remove_tags: tags(request.remove_tags)?,
     };
     Ok(Json(state.app.update_assets(library, request.items, changes).await?))
+}
+
+/// Albums and album folders of a library, sorted by name; the client builds
+/// the tree from `parent_id`.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/albums", tag = "albums",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<Album>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_albums(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<Album>>> {
+    Ok(Json(state.app.list_albums(library).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateAlbumRequest {
+    pub name: String,
+    pub kind: AlbumKind,
+    /// Album folder to create it in; top level when absent.
+    pub parent_id: Option<AlbumId>,
+}
+
+/// Creates an album or album folder.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/albums", tag = "albums",
+    params(("library_id" = LibraryId, Path)),
+    request_body = CreateAlbumRequest,
+    responses(
+        (status = 201, body = Album),
+        (status = 400, body = ErrorBody, description = "Invalid name, parent is not a folder, nested too deep"),
+        (status = 404, body = ErrorBody, description = "Unknown library or parent"),
+        (status = 409, body = ErrorBody, description = "A sibling has the same name"),
+    ),
+    security(("session" = [])))]
+pub async fn create_album(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<CreateAlbumRequest>,
+) -> ApiResult<(StatusCode, Json<Album>)> {
+    let album = state
+        .app
+        .create_album(library, request.parent_id, request.kind, &request.name)
+        .await?;
+    Ok((StatusCode::CREATED, Json(album)))
+}
+
+/// Distinguishes an absent field (`None`) from an explicit `null` (`Some(None)`).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateAlbumRequest {
+    /// The revision the change is based on.
+    pub revision: u64,
+    pub name: Option<String>,
+    /// Folder to move to; `null` moves to the top level, absent keeps it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<AlbumId>, nullable)]
+    pub parent_id: Option<Option<AlbumId>>,
+}
+
+/// Renames and/or moves an album or folder.
+#[utoipa::path(patch, path = "/api/v1/albums/{album_id}", tag = "albums",
+    params(("album_id" = AlbumId, Path)),
+    request_body = UpdateAlbumRequest,
+    responses(
+        (status = 200, body = Album),
+        (status = 400, body = ErrorBody, description = "Invalid name or target, a folder into itself, nested too deep"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed elsewhere (stale revision) or name taken"),
+    ),
+    security(("session" = [])))]
+pub async fn update_album(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<AlbumId>,
+    ApiJson(request): ApiJson<UpdateAlbumRequest>,
+) -> ApiResult<Json<Album>> {
+    Ok(Json(
+        state
+            .app
+            .update_album(album, request.revision, request.name.as_deref(), request.parent_id)
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct RevisionQuery {
+    /// The revision the deletion is based on.
+    pub revision: u64,
+}
+
+/// Deletes an album (its media stay in the library and in other albums) or an
+/// empty album folder.
+#[utoipa::path(delete, path = "/api/v1/albums/{album_id}", tag = "albums",
+    params(("album_id" = AlbumId, Path), RevisionQuery),
+    responses(
+        (status = 204),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed elsewhere, or the folder is not empty"),
+    ),
+    security(("session" = [])))]
+pub async fn delete_album(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<AlbumId>,
+    ApiQuery(query): ApiQuery<RevisionQuery>,
+) -> ApiResult<StatusCode> {
+    state.app.delete_album(album, query.revision).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AlbumItemsRequest {
+    #[serde(default)]
+    pub add: Vec<AssetId>,
+    #[serde(default)]
+    pub remove: Vec<AssetId>,
+}
+
+/// Adds media to an album and removes others (1 to 5000 in all). Files are
+/// never copied or deleted.
+#[utoipa::path(post, path = "/api/v1/albums/{album_id}/items", tag = "albums",
+    params(("album_id" = AlbumId, Path)),
+    request_body = AlbumItemsRequest,
+    responses(
+        (status = 200, body = AlbumItemsResult),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates, or an album folder"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn change_album_items(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<AlbumId>,
+    ApiJson(request): ApiJson<AlbumItemsRequest>,
+) -> ApiResult<Json<AlbumItemsResult>> {
+    Ok(Json(
+        state.app.change_album_items(album, request.add, request.remove).await?,
+    ))
 }
 
 /// Tags of a library with the number of media carrying each one directly.

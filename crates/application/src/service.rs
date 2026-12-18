@@ -3,7 +3,9 @@
 use crate::error::{AppError, AppResult};
 use crate::model::*;
 use crate::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
-use imgstow_domain::{AccessMode, AssetId, Availability, JobId, JobStatus, LibraryId, StorageRootId};
+use imgstow_domain::{
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, JobId, JobStatus, LibraryId, StorageRootId,
+};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -395,6 +397,131 @@ impl App {
         self.inner.catalog.list_tags(library).await
     }
 
+    // ----- albums ------------------------------------------------------------
+
+    pub async fn list_albums(&self, library: LibraryId) -> AppResult<Vec<Album>> {
+        self.require_library(library).await?;
+        self.inner.catalog.list_albums(library).await
+    }
+
+    async fn require_album(&self, id: AlbumId) -> AppResult<Album> {
+        self.inner
+            .catalog
+            .get_album(id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("album {id}")))
+    }
+
+    fn album_name(name: &str) -> AppResult<AlbumName> {
+        AlbumName::new(name).map_err(|e| AppError::InvalidInput(e.to_string()))
+    }
+
+    /// Creates an album or album folder, at the top level or in a folder.
+    pub async fn create_album(
+        &self,
+        library: LibraryId,
+        parent: Option<AlbumId>,
+        kind: AlbumKind,
+        name: &str,
+    ) -> AppResult<Album> {
+        self.require_library(library).await?;
+        let name = Self::album_name(name)?;
+        let id = self.inner.catalog.insert_album(library, parent, kind, &name).await?;
+        let album = self.require_album(id).await?;
+        self.inner
+            .catalog
+            .append_audit("albums.create", &id.to_string(), json!({ "kind": kind.as_str() }))
+            .await?;
+        self.publish_albums(library);
+        Ok(album)
+    }
+
+    /// Renames and/or moves an album based on the revision the client saw.
+    pub async fn update_album(
+        &self,
+        id: AlbumId,
+        revision: u64,
+        name: Option<&str>,
+        parent: Option<Option<AlbumId>>,
+    ) -> AppResult<Album> {
+        let album = self.require_album(id).await?;
+        if name.is_none() && parent.is_none() {
+            return Err(AppError::InvalidInput("nothing to change".into()));
+        }
+        let update = AlbumUpdate {
+            revision,
+            name: name.map(Self::album_name).transpose()?,
+            parent,
+        };
+        self.inner.catalog.update_album(id, &update).await?;
+        self.inner
+            .catalog
+            .append_audit(
+                "albums.update",
+                &id.to_string(),
+                json!({ "renamed": update.name.is_some(), "moved": update.parent.is_some() }),
+            )
+            .await?;
+        self.publish_albums(album.library_id);
+        self.require_album(id).await
+    }
+
+    /// Deletes an album (its media stay in the library) or an empty folder.
+    pub async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()> {
+        let album = self.require_album(id).await?;
+        self.inner.catalog.delete_album(id, revision).await?;
+        self.inner
+            .catalog
+            .append_audit(
+                "albums.delete",
+                &id.to_string(),
+                json!({ "kind": album.kind.as_str(), "count": album.count }),
+            )
+            .await?;
+        self.publish_albums(album.library_id);
+        Ok(())
+    }
+
+    /// Adds media to an album and removes others, in one transaction.
+    pub async fn change_album_items(
+        &self,
+        id: AlbumId,
+        add: Vec<AssetId>,
+        remove: Vec<AssetId>,
+    ) -> AppResult<AlbumItemsResult> {
+        let album = self.require_album(id).await?;
+        if album.kind != AlbumKind::Album {
+            return Err(AppError::InvalidInput("album folders hold albums, not media".into()));
+        }
+        let total = add.len() + remove.len();
+        if total == 0 || total > MAX_BATCH_ITEMS {
+            return Err(AppError::InvalidInput(format!(
+                "a change applies to 1 to {MAX_BATCH_ITEMS} media at a time"
+            )));
+        }
+        let mut seen = std::collections::HashSet::with_capacity(total);
+        if !add.iter().chain(&remove).all(|i| seen.insert(*i)) {
+            return Err(AppError::InvalidInput("each medium may appear only once".into()));
+        }
+        let result = self
+            .inner
+            .catalog
+            .change_album_items(album.library_id, id, &add, &remove)
+            .await?;
+        if result.added > 0 || result.removed > 0 {
+            self.inner
+                .catalog
+                .append_audit(
+                    "albums.items",
+                    &id.to_string(),
+                    json!({ "added": result.added, "removed": result.removed }),
+                )
+                .await?;
+            self.publish_albums(album.library_id);
+        }
+        Ok(result)
+    }
+
     async fn check_timeline_filter(&self, library: LibraryId, mut filter: TimelineFilter) -> AppResult<TimelineFilter> {
         self.require_library(library).await?;
         if filter
@@ -402,6 +529,17 @@ impl App {
             .is_some_and(|r| r == 0 || r > imgstow_domain::MAX_RATING)
         {
             return Err(AppError::InvalidInput("min_rating must be 1 to 5".into()));
+        }
+        if let Some(album) = filter.album {
+            let album = self.require_album(album).await?;
+            if album.library_id != library {
+                return Err(AppError::NotFound(format!("album {} in this library", album.id)));
+            }
+            if album.kind != AlbumKind::Album {
+                return Err(AppError::InvalidInput(
+                    "album folders hold no media of their own".into(),
+                ));
+            }
         }
         if let Some(folder) = &mut filter.folder {
             let root = self.require_root(folder.root).await?;
