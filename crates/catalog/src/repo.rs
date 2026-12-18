@@ -899,6 +899,33 @@ impl CatalogRepository for SqliteCatalog {
         crate::trash::remove_exclusion(&self.pool, root, path).await
     }
 
+    async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary> {
+        crate::duplicates::summary(&self.pool, library).await
+    }
+    async fn duplicate_groups(
+        &self,
+        library: LibraryId,
+        after: Option<(u64, String)>,
+        limit: u32,
+        ignored: bool,
+    ) -> AppResult<Vec<DuplicateKey>> {
+        crate::duplicates::groups(&self.pool, library, after, limit, ignored).await
+    }
+    async fn set_duplicate_ignored(&self, library: LibraryId, sha256: &str, ignored: bool) -> AppResult<()> {
+        crate::duplicates::set_ignored(&self.pool, library, sha256, ignored).await
+    }
+    async fn resolve_duplicates(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        keep: AssetId,
+        trash: &[AssetId],
+        merge: bool,
+        at: OffsetDateTime,
+    ) -> AppResult<u64> {
+        crate::duplicates::resolve(&self.pool, library, sha256, keep, trash, merge, at).await
+    }
+
     async fn insert_import(&self, import: &Import) -> AppResult<()> {
         crate::imports::insert(&self.pool, import).await
     }

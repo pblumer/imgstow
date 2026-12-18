@@ -18,6 +18,7 @@ use imgstow_application::model::{
     PageStart, RuleMatch, SmartAlbum, SmartRule, StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder,
     ToolStatus, TrashResult,
 };
+use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_domain::{AlbumId, AssetId, Flag, ImportId, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
@@ -804,6 +805,131 @@ pub async fn change_album_items(
     Ok(Json(
         state.app.change_album_items(album, request.add, request.remove).await?,
     ))
+}
+
+// ----- duplicates -----------------------------------------------------------------
+
+/// Counts of bit-identical duplicates in the library (media outside the trash).
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/duplicates/summary", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = DuplicateSummary), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn duplicate_summary(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<DuplicateSummary>> {
+    Ok(Json(state.app.duplicate_summary(library).await?))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicatesQuery {
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// Groups per page, 1 to 100, default 20.
+    pub limit: Option<u32>,
+    /// `true`: the groups marked as intended instead of the open ones.
+    pub ignored: Option<bool>,
+}
+
+/// Groups of media with the same content (SHA-256), largest files first, with
+/// details to compare them and a suggestion which one to keep.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/duplicates", tag = "assets",
+    params(("library_id" = LibraryId, Path), DuplicatesQuery),
+    responses(
+        (status = 200, body = DuplicatePage),
+        (status = 400, body = ErrorBody, description = "Invalid cursor"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn duplicate_groups(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<DuplicatesQuery>,
+) -> ApiResult<Json<DuplicatePage>> {
+    Ok(Json(
+        state
+            .app
+            .duplicate_groups(
+                library,
+                query.cursor.as_deref(),
+                query.limit,
+                query.ignored.unwrap_or(false),
+            )
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveDuplicatesRequest {
+    /// 1 to 100 groups.
+    pub decisions: Vec<DuplicateDecision>,
+    /// Let the kept medium take over the highest rating, the favourite mark,
+    /// tags and albums of the others (default true).
+    #[serde(default = "default_true")]
+    pub merge: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Keeps one medium per group and moves the others to the trash (restorable;
+/// files are not touched). Groups that changed meanwhile are reported as stale
+/// and left unchanged.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/duplicates/resolve", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = ResolveDuplicatesRequest,
+    responses(
+        (status = 200, body = DuplicateResolution),
+        (status = 400, body = ErrorBody, description = "Empty or too large, a medium twice, nothing to trash"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn resolve_duplicates(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<ResolveDuplicatesRequest>,
+) -> ApiResult<Json<DuplicateResolution>> {
+    Ok(Json(
+        state
+            .app
+            .resolve_duplicates(library, request.decisions, request.merge)
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IgnoreDuplicatesRequest {
+    /// SHA-256 of the group (lower-case hex).
+    pub sha256: String,
+    /// `true`: the copies are intended; `false`: show the group again.
+    pub ignored: bool,
+}
+
+/// Marks a group as intended, so it no longer counts as a duplicate, or undoes that.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/duplicates/ignore", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = IgnoreDuplicatesRequest,
+    responses(
+        (status = 204),
+        (status = 400, body = ErrorBody, description = "Not a SHA-256"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn ignore_duplicates(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<IgnoreDuplicatesRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .app
+        .set_duplicate_ignored(library, &request.sha256, request.ignored)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ----- trash -------------------------------------------------------------------

@@ -96,6 +96,33 @@ pub trait CatalogRepository: Send + Sync {
     async fn find_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<ExcludedFile>>;
     async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()>;
 
+    // ----- duplicates (LIB-03.5) -------------------------------------------------
+
+    async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary>;
+    /// Groups of media with the same content, largest first, after `after`
+    /// (`(size, sha256)` of the last group of the previous page).
+    async fn duplicate_groups(
+        &self,
+        library: LibraryId,
+        after: Option<(u64, String)>,
+        limit: u32,
+        ignored: bool,
+    ) -> AppResult<Vec<DuplicateKey>>;
+    async fn set_duplicate_ignored(&self, library: LibraryId, sha256: &str, ignored: bool) -> AppResult<()>;
+    /// In one transaction: checks that `keep` and `trash` are exactly media of
+    /// the group outside the trash (`Conflict` otherwise), optionally merges
+    /// the organisation of `trash` into `keep` (highest rating, favourite,
+    /// tags, albums) and moves `trash` to the trash. Returns the media moved.
+    async fn resolve_duplicates(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        keep: AssetId,
+        trash: &[AssetId],
+        merge: bool,
+        at: OffsetDateTime,
+    ) -> AppResult<u64>;
+
     // ----- managed import (journal, CAT-05) -------------------------------------
 
     async fn insert_import(&self, import: &Import) -> AppResult<()>;

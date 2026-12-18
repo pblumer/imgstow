@@ -31,6 +31,10 @@ import type {
   Timeline,
   TimelineOrder,
   TrashResult,
+  DuplicateDecision,
+  DuplicatePage,
+  DuplicateResolution,
+  DuplicateSummary,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -201,6 +205,22 @@ export class Api {
   }
   emptyTrash(library: string): Promise<TrashResult> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/empty`);
+  }
+  duplicateSummary(library: string): Promise<DuplicateSummary> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/duplicates/summary`);
+  }
+  /** Groups of identical media, largest files first. */
+  duplicates(library: string, cursor: string | null, limit: number, ignored = false): Promise<DuplicatePage> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    if (ignored) params.set('ignored', 'true');
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/duplicates?${params}`);
+  }
+  resolveDuplicates(library: string, decisions: DuplicateDecision[], merge: boolean): Promise<DuplicateResolution> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/duplicates/resolve`, { decisions, merge });
+  }
+  ignoreDuplicates(library: string, sha256: string, ignored: boolean): Promise<void> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/duplicates/ignore`, { sha256, ignored });
   }
   setTrashRetention(library: string, days: number): Promise<Library> {
     return this.request('PATCH', `/libraries/${encodeURIComponent(library)}`, { trash_retention_days: days });

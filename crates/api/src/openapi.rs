@@ -9,8 +9,9 @@ use imgstow_application::model::{
     ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
 use imgstow_application::model::{
-    CameraCount, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout, ImportStatus,
-    ImportSummary, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult, ValueCount,
+    CameraCount, DuplicateDecision, DuplicateGroup, DuplicatePage, DuplicateResolution, DuplicateSummary, Facets,
+    FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout, ImportStatus, ImportSummary,
+    LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult, ValueCount,
 };
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -61,6 +62,10 @@ use utoipa::{Modify, OpenApi};
         routes::restore_assets,
         routes::purge_assets,
         routes::empty_trash,
+        routes::duplicate_summary,
+        routes::duplicate_groups,
+        routes::resolve_duplicates,
+        routes::ignore_duplicates,
         routes::list_smart_albums,
         routes::create_smart_album,
         routes::update_smart_album,
@@ -79,6 +84,8 @@ use utoipa::{Modify, OpenApi};
         SmartAlbum, SmartRule, LocationRule, OnlineRule, RuleMatch, CreateSmartAlbumRequest, UpdateSmartAlbumRequest,
         Facets, CameraCount, ValueCount, FormatCount, MediaFormat,
         TrashRequest, TrashResult, UpdateLibraryRequest,
+        DuplicateSummary, DuplicateGroup, DuplicatePage, DuplicateDecision, DuplicateResolution,
+        ResolveDuplicatesRequest, IgnoreDuplicatesRequest,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
     )),
     modifiers(&SessionCookie),

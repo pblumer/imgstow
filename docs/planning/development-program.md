@@ -79,7 +79,10 @@ Order chosen by risk and dependency:
    at start and resume; sources are only read (LIB-01.2, IMP-01, CAT-05; ADR 0016).
    Open: drag and drop/browser upload, MTP/PTP, later re-verification of managed
    files.
-7. Bit-identical duplicates by hash (LIB-03.5, first part).
+7. DONE — bit-identical duplicates by hash: computed groups with comparison and a
+   suggestion, keep one and trash the others (with merged organisation), mark as
+   intended (LIB-03.5 first part; ADR 0017). Similar photos by perceptual hash follow
+   in M2.
 8. Catalog export (metadata-only) and XMP sidecars in a protected area (LIB-04.2,
    LIB-04.4).
 9. Automated E2E suite (QA-04), decode limits for untrusted media (SEC-01.3).
@@ -137,7 +140,7 @@ Order chosen by risk and dependency:
 | LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done except the smart album criteria "edited" and "import source", which need M2 edits and the managed import) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
-| LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | | Planned |
+| LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | In Progress: EXIF verified; IPTC/XMP planned |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | | Planned |

@@ -258,6 +258,77 @@ export type DayCount = {
 };
 
 /**
+ * The user's decision for one group: keep one medium, move the others to the trash.
+ */
+export type DuplicateDecision = {
+  keep: AssetId;
+  sha256: string;
+  /**
+   * Media of the group to move to the trash (at least one).
+   */
+  trash: AssetId[];
+};
+
+/**
+ * Media with the same content, with everything needed to compare them.
+ */
+export type DuplicateGroup = {
+  assets: AssetDetail[];
+  ignored: boolean;
+  sha256: string;
+  size_bytes: number;
+  /**
+   * The medium suggested to keep (a suggestion only; nothing happens without a decision).
+   */
+  suggested: AssetId;
+};
+
+export type DuplicatePage = {
+  groups: DuplicateGroup[];
+  /**
+   * Opaque cursor for the next page; absent on the last page.
+   */
+  next_cursor?: string | null;
+};
+
+export type DuplicateResolution = {
+  /**
+   * Groups resolved as decided.
+   */
+  resolved: number;
+  /**
+   * Groups left unchanged because they changed meanwhile (reload and decide again).
+   */
+  stale: string[];
+  /**
+   * Media moved to the trash.
+   */
+  trashed: number;
+};
+
+/**
+ * Bit-identical duplicates of a library (media outside the trash).
+ */
+export type DuplicateSummary = {
+  /**
+   * Media beyond the first in each group.
+   */
+  extra: number;
+  /**
+   * Size of those extra media.
+   */
+  extra_bytes: number;
+  /**
+   * Groups of media with the same content (not ignored).
+   */
+  groups: number;
+  /**
+   * Groups marked as intended.
+   */
+  ignored: number;
+};
+
+/**
  * Machine-readable error body of every failed API request.
  */
 export type ErrorBody = {
@@ -338,6 +409,17 @@ export type Health = {
    * imgstow version of the answering process.
    */
   version: string;
+};
+
+export type IgnoreDuplicatesRequest = {
+  /**
+   * `true`: the copies are intended; `false`: show the group again.
+   */
+  ignored: boolean;
+  /**
+   * SHA-256 of the group (lower-case hex).
+   */
+  sha256: string;
 };
 
 /**
@@ -532,6 +614,18 @@ export type OnlineRule = "online" | "offline";
 export type Presence = "present" | "missing";
 
 export type ProviderKind = "filesystem";
+
+export type ResolveDuplicatesRequest = {
+  /**
+   * 1 to 100 groups.
+   */
+  decisions: DuplicateDecision[];
+  /**
+   * Let the kept medium take over the highest rating, the favourite mark,
+   * tags and albums of the others (default true).
+   */
+  merge?: boolean | null;
+};
 
 /**
  * Number of media a rule currently matches.

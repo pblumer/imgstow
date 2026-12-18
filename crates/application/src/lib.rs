@@ -4,6 +4,7 @@
 //! [`ports`]. Hosts (HTTP API, desktop, server) call the services in this
 //! crate and contain no business logic of their own.
 
+pub mod duplicates;
 pub mod error;
 pub mod events;
 pub mod import;

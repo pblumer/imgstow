@@ -200,9 +200,10 @@ PR #6); smart albums as typed, parameterized rules with facets, live match count
 revisions (ADR 0014, PR #7); trash at catalog level with retention, restore, removal
 for good and excluded files so rescans leave removed media out (ADR 0015, branch
 PR #8); managed folders and imports with plan (dry run), per-file journal, recovery
-and resume (ADR 0016, branch `claude/m1-managed-import`).
-Next: duplicates by hash,
-metadata export, automated E2E (the CDP scripts used so far live only in the session
+and resume (ADR 0016, PR #9); bit-identical duplicates with comparison, suggestion,
+keep-and-trash with merged organisation and "intended" groups (ADR 0017, branch
+`claude/m1-duplicates`).
+Next: metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 
 ## Environment notes
