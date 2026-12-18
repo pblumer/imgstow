@@ -4132,6 +4132,10 @@
           "parent"
         ],
         "properties": {
+          "include_originals": {
+            "type": "boolean",
+            "description": "Full export: also copy every original, verified by checksum (default false)."
+          },
           "include_trashed": {
             "type": "boolean",
             "description": "Also export media in the trash (default false)."
@@ -4395,6 +4399,7 @@
           "folder",
           "status",
           "include_trashed",
+          "include_originals",
           "assets",
           "files",
           "bytes",
@@ -4435,6 +4440,10 @@
           },
           "id": {
             "$ref": "#/components/schemas/ExportId"
+          },
+          "include_originals": {
+            "type": "boolean",
+            "description": "A full export: originals are copied too."
           },
           "include_trashed": {
             "type": "boolean"

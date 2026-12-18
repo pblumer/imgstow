@@ -423,6 +423,22 @@ pub trait StorageProvider: Send + Sync {
     /// on this file system).
     async fn write_export_files(&self, dir: &Path, files: Vec<ExportWrite>) -> AppResult<Vec<Option<String>>>;
 
+    /// Copies an original into the export folder as `rel` (full export),
+    /// keeping its modification time, and returns size and SHA-256 of the
+    /// bytes read. `Ok(Err(reason))` when the original cannot be read (missing,
+    /// offline, not a regular file) or `rel` was already written; errors
+    /// writing the copy are `Err`.
+    async fn copy_into_export(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        dir: &Path,
+        rel: &str,
+    ) -> AppResult<Result<ExportFileSum, String>>;
+
+    /// Flushes one file of an export folder to disk.
+    async fn flush_export_file(&self, dir: &Path, rel: &str) -> AppResult<()>;
+
     /// Flushes every file below the folder to disk and returns size and
     /// SHA-256 of each, read back from disk, sorted by path.
     async fn export_checksums(&self, dir: &Path) -> AppResult<Vec<ExportFileSum>>;

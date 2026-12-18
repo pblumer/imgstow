@@ -117,7 +117,7 @@ impl LoadedExport {
                 parsed.format_version
             )));
         }
-        if parsed.kind != "metadata" {
+        if parsed.kind != "metadata" && parsed.kind != "full" {
             return Err(AppError::Unsupported(format!(
                 "exports of kind '{}' cannot be applied",
                 parsed.kind
@@ -945,6 +945,7 @@ mod tests {
                 sha256: sha(n),
                 presence: Presence::Present,
                 sidecar: None,
+                original: None,
             }],
         }
     }

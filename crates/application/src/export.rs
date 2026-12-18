@@ -23,7 +23,7 @@ use crate::ports::{ExportFileSum, ExportWrite};
 use crate::service::App;
 use imgstow_domain::{
     AccessMode, AlbumId, AssetId, CaptureTimeSource, ExportId, Flag, JobId, JobStatus, LibraryId, MediaFormat,
-    MediaKind, Presence, StorageRootId,
+    MediaKind, Presence, RelativeMediaPath, StorageRootId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -77,6 +77,12 @@ pub struct ExportCounts {
     pub sidecars: u64,
     /// Sidecars not written (see the job's issues).
     pub sidecars_skipped: u64,
+    /// Originals copied (full export).
+    #[serde(default)]
+    pub originals: u64,
+    /// Originals not copied (see the job's issues).
+    #[serde(default)]
+    pub originals_skipped: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +146,9 @@ pub struct ExportLocationRecord {
     pub presence: Presence,
     /// Path of the XMP sidecar in this export, if written.
     pub sidecar: Option<String>,
+    /// Path of the copy of the original in this export (full export only).
+    #[serde(default)]
+    pub original: Option<String>,
 }
 
 /// One entry of `albums.json` (folders first-level order as in the catalog).
@@ -172,7 +181,13 @@ impl App {
     /// Starts a metadata export of the library into a new folder inside
     /// `parent`. The folder must exist, lie within the allowed folders and not
     /// inside a folder of any library (those are never written, ADR 0004).
-    pub async fn start_export(&self, library: LibraryId, parent: &str, include_trashed: bool) -> AppResult<Export> {
+    pub async fn start_export(
+        &self,
+        library: LibraryId,
+        parent: &str,
+        include_trashed: bool,
+        include_originals: bool,
+    ) -> AppResult<Export> {
         let lib = self.require_library(library).await?;
         let parent = self.inner.storage.resolve_folder(parent).await?;
         self.check_folder_policy(&parent)?;
@@ -227,6 +242,7 @@ impl App {
             folder: partial,
             status: ExportStatus::Running,
             include_trashed,
+            include_originals,
             assets: 0,
             files: 0,
             bytes: 0,
@@ -243,7 +259,11 @@ impl App {
             .append_audit(
                 "export.start",
                 &id.to_string(),
-                json!({ "library": library.to_string(), "include_trashed": include_trashed }),
+                json!({
+                    "library": library.to_string(),
+                    "include_trashed": include_trashed,
+                    "include_originals": include_originals,
+                }),
             )
             .await?;
         self.publish_job(job.id).await;
@@ -329,7 +349,12 @@ impl App {
             .get_library(export.library_id)
             .await?
             .ok_or_else(|| AppError::NotFound("library not found".into()))?;
-        let roots = export_roots(&catalog.list_storage_roots(export.library_id).await?);
+        let root_list = catalog.list_storage_roots(export.library_id).await?;
+        let storage_roots: HashMap<StorageRootId, StorageRoot> = root_list.iter().map(|r| (r.id, r.clone())).collect();
+        let roots = export_roots(&root_list);
+        // SHA-256 of every copied original as read, checked against the copy
+        // read back from disk at the end.
+        let mut copied: HashMap<String, String> = HashMap::new();
         let sidecar_folder: HashMap<StorageRootId, String> =
             roots.iter().map(|r| (r.id, r.sidecar_folder.clone())).collect();
         let albums = catalog.list_albums(export.library_id).await?;
@@ -392,6 +417,23 @@ impl App {
                 }
             }
             let results = storage.write_export_files(dir, writes).await?;
+            if export.include_originals {
+                self.copy_originals(
+                    export,
+                    dir,
+                    &mut records,
+                    &storage_roots,
+                    &sidecar_folder,
+                    &mut counts,
+                    &mut copied,
+                    progress,
+                    cancel,
+                )
+                .await?;
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
+            }
             for ((r, l, rel), skipped) in targets.into_iter().zip(results) {
                 match skipped {
                     None => {
@@ -471,7 +513,7 @@ impl App {
                     },
                     ExportWrite {
                         rel: "README.txt".into(),
-                        bytes: README.as_bytes().to_vec(),
+                        bytes: readme(export.include_originals).into_bytes(),
                         append: false,
                     },
                 ],
@@ -481,10 +523,20 @@ impl App {
             return Ok(());
         }
         let files = storage.export_checksums(dir).await?;
+        for file in &files {
+            if let Some(sha256) = copied.get(&file.path)
+                && *sha256 != file.sha256
+            {
+                return Err(AppError::Internal(format!(
+                    "the copy of '{}' differs from the original after writing",
+                    file.path
+                )));
+            }
+        }
         let manifest = ExportManifest {
             format: EXPORT_FORMAT.into(),
             format_version: EXPORT_FORMAT_VERSION,
-            kind: "metadata".into(),
+            kind: if export.include_originals { "full" } else { "metadata" }.into(),
             generator: format!("imgstow {}", env!("CARGO_PKG_VERSION")),
             created_at: export.created_at,
             library: ExportLibrary {
@@ -510,7 +562,78 @@ impl App {
             )
             .await?;
         // Flush the manifest too (its own checksum is not listed).
-        storage.export_checksums(dir).await?;
+        storage.flush_export_file(dir, "manifest.json").await?;
+        Ok(())
+    }
+
+    /// Copies the originals of one page of records (full export) and notes
+    /// in each location where its copy is.
+    #[allow(clippy::too_many_arguments)]
+    async fn copy_originals(
+        &self,
+        export: &Export,
+        dir: &Path,
+        records: &mut [ExportAssetRecord],
+        roots: &HashMap<StorageRootId, StorageRoot>,
+        folders: &HashMap<StorageRootId, String>,
+        counts: &mut ExportCounts,
+        copied: &mut HashMap<String, String>,
+        progress: &mut JobProgress,
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
+        let catalog = &self.inner.catalog;
+        let mut reported = std::time::Instant::now();
+        for (n, asset) in records.iter_mut().enumerate() {
+            for location in &mut asset.locations {
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
+                let (Some(root), Some(folder)) = (roots.get(&location.root_id), folders.get(&location.root_id)) else {
+                    continue;
+                };
+                let rel = format!("originals/{folder}/{}", location.relative_path);
+                let outcome = if location.presence != Presence::Present {
+                    Err("missing at the last scan; not copied".to_owned())
+                } else {
+                    match RelativeMediaPath::new(&location.relative_path) {
+                        Ok(path) => self.inner.storage.copy_into_export(root, &path, dir, &rel).await?,
+                        Err(err) => Err(format!("invalid path ({err})")),
+                    }
+                };
+                match outcome {
+                    Ok(sum) => {
+                        if sum.sha256 != location.sha256 {
+                            progress.warning_count += 1;
+                            catalog
+                                .add_job_issue(
+                                    export.job_id,
+                                    IssueSeverity::Warning,
+                                    &rel,
+                                    "changed since the last scan; the copy has the current content",
+                                )
+                                .await?;
+                        }
+                        copied.insert(rel.clone(), sum.sha256);
+                        location.original = Some(rel);
+                        counts.originals += 1;
+                    }
+                    Err(reason) => {
+                        counts.originals_skipped += 1;
+                        progress.warning_count += 1;
+                        catalog
+                            .add_job_issue(export.job_id, IssueSeverity::Warning, &rel, &reason)
+                            .await?;
+                    }
+                }
+            }
+            // Large files: show progress within a page.
+            if reported.elapsed() >= std::time::Duration::from_secs(1) {
+                reported = std::time::Instant::now();
+                progress.processed = counts.assets + n as u64 + 1;
+                catalog.update_job_progress(export.job_id, progress).await?;
+                self.publish_job(export.job_id).await;
+            }
+        }
         Ok(())
     }
 
@@ -536,12 +659,26 @@ impl App {
 
 // ----- building blocks ---------------------------------------------------------
 
-const README: &str = "imgstow metadata export (format imgstow.export, version 1)\n\
-\n\
-This folder holds the organisation of a library, not the photos and videos\n\
-themselves. Originals were not changed.\n\
-\n\
-manifest.json      format, library, counts, folders and the SHA-256 of every file\n\
+fn readme(full: bool) -> String {
+    let (title, intro, originals) = if full {
+        (
+            "imgstow full export",
+            "This folder holds the organisation of a library and a copy of its photos\n\
+             and videos. The originals in the library were not changed.\n",
+            "originals/         a copy of every original, in the folder layout of the library\n",
+        )
+    } else {
+        (
+            "imgstow metadata export",
+            "This folder holds the organisation of a library, not the photos and videos\n\
+             themselves. Originals were not changed.\n",
+            "",
+        )
+    };
+    format!("{title} (format imgstow.export, version 1)\n\n{intro}\n{README}{originals}")
+}
+
+const README: &str = "manifest.json      format, library, counts, folders and the SHA-256 of every file\n\
 assets.jsonl       one medium per line (JSON)\n\
 assets.csv         one row per file, for spreadsheets (UTF-8)\n\
 albums.json        albums and album folders\n\
@@ -594,6 +731,7 @@ fn record(row: ExportAssetRow) -> ExportAssetRecord {
                 sha256: l.sha256,
                 presence: l.presence,
                 sidecar: None,
+                original: None,
             })
             .collect(),
     }
@@ -887,6 +1025,7 @@ mod tests {
                 sha256: "ab".repeat(32),
                 presence: Presence::Present,
                 sidecar: None,
+                original: None,
             }],
         }
     }

@@ -299,6 +299,9 @@ pub struct CreateExport {
     /// Also export media in the trash (default false).
     #[serde(default)]
     pub include_trashed: bool,
+    /// Full export: also copy every original, verified by checksum (default false).
+    #[serde(default)]
+    pub include_originals: bool,
 }
 
 /// Starts a metadata-only export of the library (JSON, CSV, XMP sidecars and a
@@ -321,7 +324,7 @@ pub async fn create_export(
 ) -> ApiResult<(StatusCode, Json<Export>)> {
     let export = state
         .app
-        .start_export(library, &body.parent, body.include_trashed)
+        .start_export(library, &body.parent, body.include_trashed, body.include_originals)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(export)))
 }
