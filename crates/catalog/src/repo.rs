@@ -23,6 +23,18 @@ macro_rules! online_copy {
     };
 }
 
+/// Ids of assets with at least one copy that cannot be read now (missing, or on
+/// an offline root). Usually a small set, found through indexes: only these
+/// assets need the per-asset check for an online copy.
+macro_rules! unavailable_copies {
+    () => {
+        "SELECT u.asset_id FROM asset_locations u WHERE u.presence = 'missing'
+         UNION ALL
+         SELECT u.asset_id FROM storage_roots r JOIN asset_locations u ON u.storage_root_id = r.id
+          WHERE r.availability = 'offline'"
+    };
+}
+
 /// Columns of an asset row plus its primary file path and availability.
 macro_rules! asset_select {
     () => {
@@ -177,20 +189,30 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
             }
         }
     }
+    // An asset without unavailable copies is online; only the others need the
+    // per-asset check (the set is built once per query).
     match rule.availability {
         None => {}
         Some(OnlineRule::Online) => {
-            query.push(concat!(" AND ", online_copy!()));
+            query.push(concat!(
+                " AND (a.id NOT IN (",
+                unavailable_copies!(),
+                ") OR ",
+                online_copy!(),
+                ")"
+            ));
         }
         Some(OnlineRule::Offline) => {
-            query.push(concat!(" AND NOT ", online_copy!()));
+            query.push(concat!(
+                " AND a.id IN (",
+                unavailable_copies!(),
+                ") AND NOT ",
+                online_copy!()
+            ));
         }
     }
     if !rule.storage_roots.is_empty() {
-        query.push(
-            " AND EXISTS (SELECT 1 FROM asset_locations s
-                WHERE s.asset_id = a.id AND s.presence = 'present'",
-        );
+        query.push(" AND a.id IN (SELECT s.asset_id FROM asset_locations s WHERE s.presence = 'present'");
         push_in(
             query,
             "s.storage_root_id",
