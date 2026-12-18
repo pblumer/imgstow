@@ -94,6 +94,12 @@ impl App {
             Ok(count) => tracing::warn!(count, "recovered interrupted imports"),
             Err(err) => tracing::error!(error = %err, "import recovery failed"),
         }
+        // Exports: remove the unfinished folders of interrupted exports.
+        match self.recover_exports().await {
+            Ok(0) => {}
+            Ok(count) => tracing::warn!(count, "removed unfinished exports"),
+            Err(err) => tracing::error!(error = %err, "export recovery failed"),
+        }
         // Media past their trash retention are removed now and every few hours.
         self.spawn_trash_expiry();
         Ok(n)

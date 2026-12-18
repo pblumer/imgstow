@@ -1,9 +1,9 @@
 //! Records exchanged between the application layer, its ports and hosts.
 
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, ImportId, JobId,
-    JobStatus, LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId, StorageRootId,
-    TagPath,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, ExportId, Flag, ImportId,
+    JobId, JobStatus, LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
+    StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -453,6 +453,104 @@ pub struct DuplicateResolution {
     pub stale: Vec<String>,
 }
 
+// ----- metadata export (LIB-04.4) ------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportStatus {
+    Running,
+    Finished,
+    Failed,
+    Cancelled,
+}
+
+impl ExportStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Finished => "finished",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "running" => Some(Self::Running),
+            "finished" => Some(Self::Finished),
+            "failed" => Some(Self::Failed),
+            "cancelled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+/// A metadata export: where it is written and how far it got.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Export {
+    pub id: ExportId,
+    pub library_id: LibraryId,
+    pub job_id: JobId,
+    /// Folder chosen for the export.
+    pub parent: String,
+    /// Name of the export folder inside `parent`.
+    pub folder: String,
+    pub status: ExportStatus,
+    pub include_trashed: bool,
+    /// Media written.
+    pub assets: u64,
+    /// Files written (data files and XMP sidecars).
+    pub files: u64,
+    pub bytes: u64,
+    pub message: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+/// One file of a medium as the catalog knows it (export rows).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportLocationRow {
+    pub root_id: StorageRootId,
+    pub relative_path: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub presence: Presence,
+}
+
+/// A medium with everything a metadata export contains, read in id order.
+#[derive(Debug, Clone)]
+pub struct ExportAssetRow {
+    pub id: AssetId,
+    pub kind: MediaKind,
+    pub format: MediaFormat,
+    pub capture_local: String,
+    pub capture_offset: Option<String>,
+    pub capture_source: CaptureTimeSource,
+    /// Stored (sensor) dimensions and the EXIF orientation.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub orientation: Option<u16>,
+    pub duration_ms: Option<u64>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub gps_latitude: Option<f64>,
+    pub gps_longitude: Option<f64>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub rating: u8,
+    pub favorite: bool,
+    pub flag: Flag,
+    pub trashed_at: Option<OffsetDateTime>,
+    pub revision: u64,
+    pub tags: Vec<String>,
+    pub albums: Vec<AlbumId>,
+    pub locations: Vec<ExportLocationRow>,
+}
+
 // ----- managed import (LIB-01.2, IMP-01, CAT-05) ----------------------------------
 
 /// How imported files are organized in the managed folder (by local capture
@@ -754,6 +852,8 @@ pub enum JobKind {
     ImportPlan,
     /// Copy of a planned import into a managed folder.
     Import,
+    /// Metadata-only export of a library into a new folder.
+    Export,
 }
 
 impl JobKind {
@@ -762,6 +862,7 @@ impl JobKind {
             Self::Scan => "scan",
             Self::ImportPlan => "import_plan",
             Self::Import => "import",
+            Self::Export => "export",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -769,6 +870,7 @@ impl JobKind {
             "scan" => Some(Self::Scan),
             "import_plan" => Some(Self::ImportPlan),
             "import" => Some(Self::Import),
+            "export" => Some(Self::Export),
             _ => None,
         }
     }

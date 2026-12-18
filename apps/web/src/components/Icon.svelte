@@ -21,6 +21,7 @@
     album: 'M6 4h12v16H6zM9 4v16M12 9h3',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
     import: 'M12 4v11M7 10l5 5 5-5M4 19h16',
+    export: 'M12 15V4M7 9l5-5 5 5M4 19h16',
     duplicate: 'M8 8h12v12H8zM16 8V4H4v12h4',
     restore: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4',
     smart: 'M6 4h12v16H6zM9 4v16M14.5 8.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z',

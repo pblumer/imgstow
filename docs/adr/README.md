@@ -24,6 +24,7 @@ corrections are fine.
 | [0015](0015-trash-at-catalog-level.md) | Trash at catalog level for referenced folders | Accepted |
 | [0016](0016-managed-import-with-per-file-journal.md) | Managed folders and imports with a per-file journal | Accepted |
 | [0017](0017-bit-identical-duplicates.md) | Bit-identical duplicates by content hash | Accepted |
+| [0018](0018-metadata-export-and-xmp-sidecars.md) | Metadata export with XMP sidecars in the export | Accepted |
 
 Template:
 

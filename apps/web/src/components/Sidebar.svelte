@@ -10,6 +10,7 @@
     onAddFolder,
     onImport,
     onDuplicates,
+    onExport,
     onNewAlbum,
     onEditAlbum,
     onNewSmartAlbum,
@@ -18,6 +19,7 @@
     onAddFolder: () => void;
     onImport: () => void;
     onDuplicates: () => void;
+    onExport: () => void;
     onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
     onEditAlbum: (album: Album) => void;
     onNewSmartAlbum: () => void;
@@ -236,6 +238,10 @@
     <button class="button quiet add" type="button" onclick={onImport}>
       <Icon name="import" size={16} />
       {app.t('import.open')}
+    </button>
+    <button class="button quiet add" type="button" onclick={onExport}>
+      <Icon name="export" size={16} />
+      {app.t('export.open')}
     </button>
   </section>
   {#if missingTools.length > 0}

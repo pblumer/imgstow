@@ -9,9 +9,9 @@ use imgstow_application::model::{
     ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
 use imgstow_application::model::{
-    CameraCount, DuplicateDecision, DuplicateGroup, DuplicatePage, DuplicateResolution, DuplicateSummary, Facets,
-    FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout, ImportStatus, ImportSummary,
-    LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult, ValueCount,
+    CameraCount, DuplicateDecision, DuplicateGroup, DuplicatePage, DuplicateResolution, DuplicateSummary, Export,
+    ExportStatus, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout, ImportStatus,
+    ImportSummary, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult, ValueCount,
 };
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -41,6 +41,9 @@ use utoipa::{Modify, OpenApi};
         routes::import_items,
         routes::start_import,
         routes::discard_import,
+        routes::create_export,
+        routes::list_exports,
+        routes::get_export,
         routes::folder_tree,
         routes::start_scan,
         routes::list_jobs,
@@ -86,6 +89,7 @@ use utoipa::{Modify, OpenApi};
         TrashRequest, TrashResult, UpdateLibraryRequest,
         DuplicateSummary, DuplicateGroup, DuplicatePage, DuplicateDecision, DuplicateResolution,
         ResolveDuplicatesRequest, IgnoreDuplicatesRequest,
+        CreateExport, Export, ExportStatus,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
     )),
     modifiers(&SessionCookie),
@@ -97,6 +101,7 @@ use utoipa::{Modify, OpenApi};
         (name = "assets", description = "Timeline, details and thumbnails"),
         (name = "albums", description = "Albums, album folders and smart albums"),
         (name = "imports", description = "Imports into managed folders (plan, copy, journal)"),
+        (name = "exports", description = "Metadata exports (JSON, CSV, XMP sidecars, manifest)"),
     )
 )]
 pub struct ApiDoc;

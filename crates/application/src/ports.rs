@@ -4,7 +4,7 @@ use crate::error::AppResult;
 use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, ImportId, JobId, JobStatus, LibraryId, LocationId,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, ExportId, ImportId, JobId, JobStatus, LibraryId, LocationId,
     MediaFormat, RelativeMediaPath, SmartAlbumId, StorageRootId,
 };
 use std::path::{Path, PathBuf};
@@ -122,6 +122,25 @@ pub trait CatalogRepository: Send + Sync {
         merge: bool,
         at: OffsetDateTime,
     ) -> AppResult<u64>;
+
+    // ----- metadata export (LIB-04.4) ---------------------------------------------
+
+    async fn insert_export(&self, export: &Export) -> AppResult<()>;
+    async fn get_export(&self, id: ExportId) -> AppResult<Option<Export>>;
+    async fn list_exports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Export>>;
+    async fn exports_with_status(&self, status: ExportStatus) -> AppResult<Vec<Export>>;
+    /// Updates status, counts, folder name and message; sets `finished_at`
+    /// unless the status is `running`.
+    async fn update_export(&self, export: &Export) -> AppResult<()>;
+    async fn count_export_assets(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64>;
+    /// Media of the library in id order after `after`, with tags, albums and locations.
+    async fn export_assets(
+        &self,
+        library: LibraryId,
+        include_trashed: bool,
+        after: Option<AssetId>,
+        limit: u32,
+    ) -> AppResult<Vec<ExportAssetRow>>;
 
     // ----- managed import (journal, CAT-05) -------------------------------------
 
@@ -374,6 +393,48 @@ pub trait StorageProvider: Send + Sync {
 
     /// Removes a staged file; a missing file is not an error.
     async fn discard_staged(&self, target: &StorageRoot, staging: &str) -> AppResult<()>;
+
+    // ----- exports (outside storage roots) -------------------------------------
+
+    /// Creates the new, empty folder `name` inside the existing folder `parent`
+    /// (fails if it exists) and returns its path.
+    async fn create_export_dir(&self, parent: &Path, name: &str) -> AppResult<PathBuf>;
+
+    /// Writes files below an export folder, creating folders on the way.
+    /// `rel` is a relative path with `/` separators. A new file must not exist
+    /// yet; an `append` file is extended. Returns, per file, `None` when
+    /// written or the reason it was skipped (for example, a name that collides
+    /// on this file system).
+    async fn write_export_files(&self, dir: &Path, files: Vec<ExportWrite>) -> AppResult<Vec<Option<String>>>;
+
+    /// Flushes every file below the folder to disk and returns size and
+    /// SHA-256 of each, read back from disk, sorted by path.
+    async fn export_checksums(&self, dir: &Path) -> AppResult<Vec<ExportFileSum>>;
+
+    /// Renames the finished export folder to `name` inside the same parent,
+    /// never replacing anything (`name-2`, `name-3`, … when taken), and
+    /// returns the name used.
+    async fn finish_export_dir(&self, dir: &Path, name: &str) -> AppResult<String>;
+
+    /// Removes an unfinished export folder. Only a folder named like one
+    /// (`.imgstow-export-*.partial`) is removed; a missing one is not an error.
+    async fn remove_partial_export(&self, dir: &Path) -> AppResult<()>;
+}
+
+/// One write into an export folder.
+#[derive(Debug, Clone)]
+pub struct ExportWrite {
+    pub rel: String,
+    pub bytes: Vec<u8>,
+    pub append: bool,
+}
+
+/// A file of a finished export folder.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ExportFileSum {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 /// Reads technical and descriptive metadata from originals.

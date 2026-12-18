@@ -225,6 +225,18 @@ export type CreateAlbumRequest = {
   parent_id?: AlbumId | null;
 };
 
+export type CreateExport = {
+  /**
+   * Also export media in the trash (default false).
+   */
+  include_trashed?: boolean | null;
+  /**
+   * Absolute path of an existing folder outside the library's folders; the
+   * export is written into a new folder inside it.
+   */
+  parent: string;
+};
+
 export type CreateImport = {
   layout?: ImportLayout | null;
   /**
@@ -346,6 +358,44 @@ export type ErrorDetail = {
    */
   message: string;
 };
+
+/**
+ * A metadata export: where it is written and how far it got.
+ */
+export type Export = {
+  /**
+   * Media written.
+   */
+  assets: number;
+  bytes: number;
+  created_at: string;
+  /**
+   * Files written (data files and XMP sidecars).
+   */
+  files: number;
+  finished_at?: string | null;
+  /**
+   * Name of the export folder inside `parent`.
+   */
+  folder: string;
+  id: ExportId;
+  include_trashed: boolean;
+  job_id: JobId;
+  library_id: LibraryId;
+  message?: string | null;
+  /**
+   * Folder chosen for the export.
+   */
+  parent: string;
+  status: ExportStatus;
+};
+
+/**
+ * Identifier of a metadata export.
+ */
+export type ExportId = string;
+
+export type ExportStatus = "running" | "finished" | "failed" | "cancelled";
 
 /**
  * Values present in a library, for choosing rule criteria. Each list is sorted
@@ -551,7 +601,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import";
+export type JobKind = "scan" | "import_plan" | "import" | "export";
 
 /**
  * Lifecycle state of a durable job.

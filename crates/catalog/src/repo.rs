@@ -7,9 +7,9 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, ImportId, JobId,
-    JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
-    StorageRootId, TagId, TagPath,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, ExportId, Flag, ImportId,
+    JobId, JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath,
+    SmartAlbumId, StorageRootId, TagId, TagPath,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
@@ -924,6 +924,34 @@ impl CatalogRepository for SqliteCatalog {
         at: OffsetDateTime,
     ) -> AppResult<u64> {
         crate::duplicates::resolve(&self.pool, library, sha256, keep, trash, merge, at).await
+    }
+
+    async fn insert_export(&self, export: &Export) -> AppResult<()> {
+        crate::exports::insert(&self.pool, export).await
+    }
+    async fn get_export(&self, id: ExportId) -> AppResult<Option<Export>> {
+        crate::exports::get_one(&self.pool, id).await
+    }
+    async fn list_exports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Export>> {
+        crate::exports::list(&self.pool, library, limit).await
+    }
+    async fn exports_with_status(&self, status: ExportStatus) -> AppResult<Vec<Export>> {
+        crate::exports::with_status(&self.pool, status).await
+    }
+    async fn update_export(&self, export: &Export) -> AppResult<()> {
+        crate::exports::update(&self.pool, export).await
+    }
+    async fn count_export_assets(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
+        crate::exports::count_assets(&self.pool, library, include_trashed).await
+    }
+    async fn export_assets(
+        &self,
+        library: LibraryId,
+        include_trashed: bool,
+        after: Option<AssetId>,
+        limit: u32,
+    ) -> AppResult<Vec<ExportAssetRow>> {
+        crate::exports::assets(&self.pool, library, include_trashed, after, limit).await
     }
 
     async fn insert_import(&self, import: &Import) -> AppResult<()> {

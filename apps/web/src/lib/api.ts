@@ -35,6 +35,7 @@ import type {
   DuplicatePage,
   DuplicateResolution,
   DuplicateSummary,
+  Export,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -205,6 +206,19 @@ export class Api {
   }
   emptyTrash(library: string): Promise<TrashResult> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/empty`);
+  }
+  exports(library: string): Promise<Export[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/exports`);
+  }
+  /** Starts a metadata export into a new folder inside `parent`. */
+  createExport(library: string, parent: string, includeTrashed: boolean): Promise<Export> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/exports`, {
+      parent,
+      include_trashed: includeTrashed,
+    });
+  }
+  getExport(id: string): Promise<Export> {
+    return this.request('GET', `/exports/${encodeURIComponent(id)}`);
   }
   duplicateSummary(library: string): Promise<DuplicateSummary> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/duplicates/summary`);

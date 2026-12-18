@@ -10,6 +10,7 @@
 
   function describe(job: Job): string {
     const folder = app.folderName(job.storage_root_id);
+    if (job.kind === 'export') return describeExport(job);
     if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
       case 'running':
@@ -27,6 +28,16 @@
       case 'interrupted':
         return app.t('status.interrupted', { folder });
     }
+  }
+
+  function describeExport(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.export.running', { processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      return app.tp('status.export.done', job.processed);
+    }
+    return app.t(`job.${job.status}`);
   }
 
   /** Plan and copy jobs of an import; outcomes other than success use the job texts. */
@@ -71,7 +82,9 @@
             ? app.t('status.cancelling')
             : job.kind === 'scan'
               ? app.t('status.cancel')
-              : app.t('status.import.cancel')}
+              : job.kind === 'export'
+                ? app.t('status.export.cancel')
+                : app.t('status.import.cancel')}
         </button>
       {/if}
     </div>

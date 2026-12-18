@@ -312,6 +312,11 @@ export class AppState {
     }
   }
 
+  /** A job was started outside the state (e.g. an export): follow it without events. */
+  followNewJob(): void {
+    this.schedulePollWithoutEvents();
+  }
+
   async startImport(): Promise<void> {
     const current = this.currentImport;
     if (!current) return;

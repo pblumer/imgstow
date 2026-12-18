@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
+use imgstow_application::model::Export;
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
     FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout, Job, JobItemIssue, KindFilter, Library,
@@ -19,7 +20,9 @@ use imgstow_application::model::{
     ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
-use imgstow_domain::{AlbumId, AssetId, Flag, ImportId, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
+use imgstow_domain::{
+    AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath,
+};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
@@ -282,6 +285,64 @@ pub async fn create_import(
         .create_import(library, &body.source, body.target_root_id, body.layout)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(import)))
+}
+
+// ----- exports ------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateExport {
+    /// Absolute path of an existing folder outside the library's folders; the
+    /// export is written into a new folder inside it.
+    pub parent: String,
+    /// Also export media in the trash (default false).
+    #[serde(default)]
+    pub include_trashed: bool,
+}
+
+/// Starts a metadata-only export of the library (JSON, CSV, XMP sidecars and a
+/// manifest with checksums) into a new folder. Originals are not changed.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/exports", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = CreateExport,
+    responses(
+        (status = 202, body = Export),
+        (status = 400, body = ErrorBody, description = "Not a folder, or inside a library folder"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "An export of this library is running"),
+    ),
+    security(("session" = [])))]
+pub async fn create_export(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<CreateExport>,
+) -> ApiResult<(StatusCode, Json<Export>)> {
+    let export = state
+        .app
+        .start_export(library, &body.parent, body.include_trashed)
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(export)))
+}
+
+/// Recent exports of a library, newest first.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/exports", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<Export>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_exports(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<Export>>> {
+    Ok(Json(state.app.list_exports(library).await?))
+}
+
+#[utoipa::path(get, path = "/api/v1/exports/{export_id}", tag = "exports",
+    params(("export_id" = ExportId, Path)),
+    responses((status = 200, body = Export), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn get_export(State(state): State<ApiState>, ApiPath(id): ApiPath<ExportId>) -> ApiResult<Json<Export>> {
+    Ok(Json(state.app.get_export(id).await?))
 }
 
 /// Recent imports of a library, newest first (discarded ones are left out).
