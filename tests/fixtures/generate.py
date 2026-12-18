@@ -70,3 +70,31 @@ subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(pl
                 "-map_metadata", "0", "-y", str(OUT / "video-rot90.mp4")], check=True)
 plain.unlink()
 print("fixtures written to", OUT)
+
+# Descriptive metadata (LIB-04.1) written by exiftool, a widely used writer, so the
+# reader is checked against real XMP and IPTC-IIM output rather than our own bytes.
+EXIFTOOL = ["exiftool", "-q", "-overwrite_original"]
+Image.new("RGB", (40, 30), (40, 90, 160)).save(OUT / "xmp-iptc.jpg", quality=85)
+subprocess.run(EXIFTOOL + [
+    "-codedcharacterset=utf8",
+    "-XMP-dc:Title=Sunset at the lake", "-XMP-dc:Description=Zürich lakeside in the evening",
+    "-XMP-dc:Creator=Test Person", "-XMP-dc:Rights=CC0 1.0",
+    "-XMP-dc:Subject=lake", "-XMP-dc:Subject=sunset",
+    "-XMP-lr:HierarchicalSubject=Places|Zürich", "-XMP-xmp:Rating=4",
+    "-IPTC:ObjectName=IPTC title", "-IPTC:Caption-Abstract=IPTC caption",
+    "-IPTC:Keywords=iptc-only", "-IPTC:By-line=IPTC Person",
+    str(OUT / "xmp-iptc.jpg")], check=True)
+Image.new("RGB", (40, 30), (90, 160, 40)).save(OUT / "iptc-latin1.jpg", quality=85)
+subprocess.run(EXIFTOOL + [
+    "-charset", "iptc=Latin",
+    "-IPTC:Caption-Abstract=Café au lait", "-IPTC:Keywords=Genève", "-IPTC:Keywords=Café",
+    "-IPTC:CopyrightNotice=© Test", str(OUT / "iptc-latin1.jpg")], check=True)
+Image.new("RGB", (30, 20), (160, 40, 90)).save(OUT / "xmp.png")
+subprocess.run(EXIFTOOL + [
+    "-XMP-dc:Title=PNG title", "-XMP-dc:Subject=png keyword", "-XMP-xmp:Rating=2",
+    str(OUT / "xmp.png")], check=True)
+sidecar = OUT / "sidecar.xmp"
+sidecar.unlink(missing_ok=True)
+subprocess.run(["exiftool", "-q", "-o", str(sidecar),
+    "-XMP-dc:Title=Title from the sidecar", "-XMP-dc:Subject=sidecar keyword",
+    "-XMP-xmp:Rating=5"], check=True)

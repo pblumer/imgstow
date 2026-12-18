@@ -78,8 +78,55 @@ pub struct ExtractedMetadata {
     pub gps: Option<(f64, f64)>,
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
+    /// Title, description, creator, keywords and rating from XMP and IPTC.
+    pub descriptive: DescriptiveMetadata,
     /// Non-fatal problems found while reading metadata.
     pub warnings: Vec<String>,
+}
+
+/// Descriptive metadata written by other programs into the file (XMP, IPTC-IIM)
+/// or into an XMP sidecar next to it (LIB-04.1, ADR 0021). Kept apart from the
+/// catalog's own organisation: it is read again when the file or the sidecar
+/// changes and never overwrites ratings or tags made in imgstow.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DescriptiveMetadata {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// Creators, joined with "; ".
+    pub creator: Option<String>,
+    pub copyright: Option<String>,
+    /// Keywords; hierarchical keywords as paths with "/".
+    pub keywords: Vec<String>,
+    /// Rating as written by other programs: -1 (rejected) to 5, 0 for none.
+    pub rating: Option<i8>,
+}
+
+impl DescriptiveMetadata {
+    /// Values of `other` replace these where `other` has one (a sidecar over the
+    /// file, XMP over IPTC-IIM). Keywords are replaced as a whole.
+    pub fn overlay(self, other: DescriptiveMetadata) -> Self {
+        Self {
+            title: other.title.or(self.title),
+            description: other.description.or(self.description),
+            creator: other.creator.or(self.creator),
+            copyright: other.copyright.or(self.copyright),
+            keywords: if other.keywords.is_empty() {
+                self.keywords
+            } else {
+                other.keywords
+            },
+            rating: other.rating.or(self.rating),
+        }
+    }
+}
+
+/// An XMP sidecar next to a medium (`IMG_1.JPG.xmp` or `IMG_1.xmp`), identified
+/// by path, size and modification time so that a changed sidecar is read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidecarFile {
+    pub path: RelativeMediaPath,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
 }
 
 /// A new asset discovered by a scan together with its first location.
@@ -103,6 +150,8 @@ pub struct NewLocation {
     pub modified_at: Option<OffsetDateTime>,
     pub content_sha256: String,
     pub metadata_version: u32,
+    /// XMP sidecar read together with the file.
+    pub sidecar: Option<SidecarFile>,
 }
 
 /// The catalog's view of an existing location, used for incremental scans.
@@ -116,6 +165,8 @@ pub struct KnownLocation {
     pub presence: Presence,
     /// Metadata extraction version that produced the asset's metadata.
     pub metadata_version: u32,
+    /// The sidecar that was read with the file's metadata, if any.
+    pub sidecar: Option<SidecarFile>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -158,6 +209,8 @@ pub struct AssetLocationView {
     pub presence: Presence,
     pub root_availability: Availability,
     pub access_mode: AccessMode,
+    /// XMP sidecar read with this file, relative to the same storage root.
+    pub sidecar_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -173,6 +226,14 @@ pub struct AssetDetail {
     pub gps_longitude: Option<f64>,
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
+    /// Descriptive metadata from the file or its XMP sidecar (read-only here).
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub creator: Option<String>,
+    pub copyright: Option<String>,
+    pub keywords: Vec<String>,
+    /// Rating stored in the file or sidecar (-1 rejected, 0 none, 1 to 5).
+    pub file_rating: Option<i8>,
     pub locations: Vec<AssetLocationView>,
     /// Tag paths, sorted.
     pub tags: Vec<String>,

@@ -72,6 +72,9 @@ dunce = "1.0.5"
 # Pixel dimensions from image headers in process (JPEG, PNG, GIF), so the scan does
 # not start a libvips process per file. Pure Rust, MIT, no dependencies.
 imagesize = { version = "0.15.0", default-features = false, features = ["jpeg", "png", "gif"] }
+# XMP packets and sidecars (descriptive metadata, ADR 0021). Already in the tree via
+# plist; MIT. No DTD processing, so no entity expansion from untrusted files.
+quick-xml = { version = "0.42.0", default-features = false }
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros", "serde"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "fs", "process", "sync", "time", "signal", "io-util", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }

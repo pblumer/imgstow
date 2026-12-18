@@ -500,7 +500,8 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn find_location(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<KnownLocation>> {
         let row = sqlx::query(
-            "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence, metadata_version
+            "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence, metadata_version,
+                    sidecar_path, sidecar_size, sidecar_modified_ns
                FROM asset_locations WHERE storage_root_id = ?1 AND relative_path = ?2",
         )
         .bind(root.to_string())
@@ -518,6 +519,7 @@ impl CatalogRepository for SqliteCatalog {
                 presence: get_enum(&row, "presence", Presence::parse)?,
                 metadata_version: u32::try_from(get::<i64>(&row, "metadata_version")?)
                     .map_err(|_| AppError::internal("invalid metadata_version in catalog"))?,
+                sidecar: sidecar_from_row(&row)?,
             })
         })
         .transpose()
@@ -552,15 +554,18 @@ impl CatalogRepository for SqliteCatalog {
         sha256: &str,
         job: JobId,
         metadata_version: u32,
+        sidecar: Option<&SidecarFile>,
     ) -> AppResult<()> {
         let now = now();
         let m = metadata;
+        let d = &m.descriptive;
         let (lat, lon) = gps(m);
         let mut tx = self.pool.begin().await.map_err(db_err)?;
         let changed = sqlx::query(
             "UPDATE asset_locations
                 SET size_bytes = ?3, modified_at_ns = ?4, content_sha256 = ?5, presence = 'present',
-                    last_seen_job = ?6, updated_at = ?7, metadata_version = ?8
+                    last_seen_job = ?6, updated_at = ?7, metadata_version = ?8,
+                    sidecar_path = ?9, sidecar_size = ?10, sidecar_modified_ns = ?11
               WHERE id = ?1 AND asset_id = ?2",
         )
         .bind(location.to_string())
@@ -571,6 +576,9 @@ impl CatalogRepository for SqliteCatalog {
         .bind(job.to_string())
         .bind(&now)
         .bind(i64::from(metadata_version))
+        .bind(sidecar.map(|c| c.path.as_str()))
+        .bind(sidecar.map(|c| count(c.size_bytes)))
+        .bind(sidecar.and_then(|c| mtime_ns(c.modified_at)))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?
@@ -584,7 +592,9 @@ impl CatalogRepository for SqliteCatalog {
                     capture_sort = ?7, width = ?8, height = ?9, orientation = ?10, duration_ms = ?11,
                     camera_make = ?12, camera_model = ?13, lens_model = ?14, gps_latitude = ?15,
                     gps_longitude = ?16, video_codec = ?17, audio_codec = ?18,
-                    revision = revision + 1, updated_at = ?19
+                    revision = revision + 1, updated_at = ?19,
+                    title = ?20, description = ?21, creator = ?22, copyright = ?23, keywords = ?24,
+                    file_rating = ?25
               WHERE id = ?1",
         )
         .bind(asset.to_string())
@@ -606,6 +616,12 @@ impl CatalogRepository for SqliteCatalog {
         .bind(&m.video_codec)
         .bind(&m.audio_codec)
         .bind(&now)
+        .bind(&d.title)
+        .bind(&d.description)
+        .bind(&d.creator)
+        .bind(&d.copyright)
+        .bind(keywords_json(&d.keywords))
+        .bind(d.rating.map(i64::from))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -1152,7 +1168,7 @@ impl CatalogRepository for SqliteCatalog {
         let summary = summary_from_row(&row)?;
         let location_rows = sqlx::query(
             "SELECT l.id, l.storage_root_id, r.display_name, l.relative_path, l.size_bytes, l.content_sha256,
-                    l.presence, r.availability, r.access_mode
+                    l.presence, r.availability, r.access_mode, l.sidecar_path
                FROM asset_locations l JOIN storage_roots r ON r.id = l.storage_root_id
               WHERE l.asset_id = ?1
               ORDER BY (l.presence = 'present') DESC, l.id",
@@ -1174,6 +1190,7 @@ impl CatalogRepository for SqliteCatalog {
                     presence: get_enum(l, "presence", Presence::parse)?,
                     root_availability: get_enum(l, "availability", Availability::parse)?,
                     access_mode: get_enum(l, "access_mode", AccessMode::parse)?,
+                    sidecar_path: get(l, "sidecar_path")?,
                 })
             })
             .collect::<AppResult<Vec<_>>>()?;
@@ -1196,6 +1213,14 @@ impl CatalogRepository for SqliteCatalog {
             gps_longitude: get(&row, "gps_longitude")?,
             video_codec: get(&row, "video_codec")?,
             audio_codec: get(&row, "audio_codec")?,
+            title: get(&row, "title")?,
+            description: get(&row, "description")?,
+            creator: get(&row, "creator")?,
+            copyright: get(&row, "copyright")?,
+            keywords: keywords_from_json(get(&row, "keywords")?)?,
+            file_rating: get::<Option<i64>>(&row, "file_rating")?
+                .map(|r| i8::try_from(r).map_err(|_| corrupt("file_rating", r.to_string())))
+                .transpose()?,
             locations,
             tags,
             albums: crate::albums::albums_of(&self.pool, id).await?,
@@ -1507,6 +1532,43 @@ impl SqliteCatalog {
     }
 }
 
+/// Keywords as stored in `assets.keywords`: a JSON array, NULL when there are none.
+fn keywords_json(keywords: &[String]) -> Option<String> {
+    if keywords.is_empty() {
+        return None;
+    }
+    serde_json::to_string(keywords).ok()
+}
+
+fn keywords_from_json(value: Option<String>) -> AppResult<Vec<String>> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(text) => serde_json::from_str(&text).map_err(|_| corrupt("keywords", text)),
+    }
+}
+
+fn sidecar_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Option<SidecarFile>> {
+    let Some(raw) = get::<Option<String>>(row, "sidecar_path")? else {
+        return Ok(None);
+    };
+    let path = RelativeMediaPath::new(raw.clone()).map_err(|_| corrupt("sidecar_path", raw))?;
+    Ok(Some(SidecarFile {
+        path,
+        size_bytes: ucount("sidecar_size", get::<Option<i64>>(row, "sidecar_size")?.unwrap_or(0))?,
+        modified_at: mtime_from_ns(get(row, "sidecar_modified_ns")?)?,
+    }))
+}
+
+/// Catalog rating and flag of a new medium: taken from the file's own rating the
+/// first time it is cataloged (1 to 5 stars, -1 = rejected), never afterwards.
+fn initial_marks(file_rating: Option<i8>) -> (i64, &'static str) {
+    match file_rating {
+        Some(r @ 1..=5) => (i64::from(r), "none"),
+        Some(-1) => (0, "reject"),
+        _ => (0, "none"),
+    }
+}
+
 /// Inserts a new asset with its first location inside a transaction.
 pub(crate) async fn insert_asset_rows(
     tx: &mut sqlx::SqliteConnection,
@@ -1519,13 +1581,17 @@ pub(crate) async fn insert_asset_rows(
     }
     let now = now();
     let m = &asset.metadata;
+    let d = &m.descriptive;
     let (lat, lon) = gps(m);
+    let (rating, flag) = initial_marks(d.rating);
     sqlx::query(
         "INSERT INTO assets
            (id, library_id, kind, format, capture_local, capture_offset, capture_source, capture_sort,
             width, height, orientation, duration_ms, camera_make, camera_model, lens_model,
-            gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)",
+            gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at,
+            title, description, creator, copyright, keywords, file_rating, rating, flag)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20,
+                 ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
     )
     .bind(asset.id.to_string())
     .bind(asset.library_id.to_string())
@@ -1547,14 +1613,24 @@ pub(crate) async fn insert_asset_rows(
     .bind(&m.video_codec)
     .bind(&m.audio_codec)
     .bind(&now)
+    .bind(&d.title)
+    .bind(&d.description)
+    .bind(&d.creator)
+    .bind(&d.copyright)
+    .bind(keywords_json(&d.keywords))
+    .bind(d.rating.map(i64::from))
+    .bind(rating)
+    .bind(flag)
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    let sidecar = location.sidecar.as_ref();
     sqlx::query(
         "INSERT INTO asset_locations
            (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
-            content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12)",
+            content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version,
+            sidecar_path, sidecar_size, sidecar_modified_ns)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
     )
     .bind(location.id.to_string())
     .bind(location.asset_id.to_string())
@@ -1568,6 +1644,9 @@ pub(crate) async fn insert_asset_rows(
     .bind(&now)
     .bind(location.relative_path.parent())
     .bind(i64::from(location.metadata_version))
+    .bind(sidecar.map(|c| c.path.as_str()))
+    .bind(sidecar.map(|c| count(c.size_bytes)))
+    .bind(sidecar.and_then(|c| mtime_ns(c.modified_at)))
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;

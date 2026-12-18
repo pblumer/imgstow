@@ -45,6 +45,7 @@ pub trait CatalogRepository: Send + Sync {
         sha256: &str,
         job: JobId,
         metadata_version: u32,
+        sidecar: Option<&SidecarFile>,
     ) -> AppResult<()>;
     /// Marks a location as seen by `job` (present again if it was missing) and
     /// records the current size and modification time.
@@ -295,6 +296,8 @@ pub struct DiscoveredFile {
     pub format: MediaFormat,
     pub size_bytes: u64,
     pub modified_at: Option<OffsetDateTime>,
+    /// XMP sidecar next to the file (`<name>.xmp`, else `<stem>.xmp`).
+    pub sidecar: Option<SidecarFile>,
 }
 
 #[derive(Debug, Clone)]
@@ -354,6 +357,10 @@ pub trait StorageProvider: Send + Sync {
     /// Returns a local file path for reading the original by external tools.
     /// Enforces that the result stays inside the root (no symlink escape).
     async fn local_file(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<PathBuf>;
+
+    /// Reads a sidecar file below the root, at most `max_bytes` (larger files are
+    /// refused with `InvalidInput`). Only reads; sidecars are never written here.
+    async fn read_sidecar(&self, root: &StorageRoot, path: &RelativeMediaPath, max_bytes: u64) -> AppResult<Vec<u8>>;
 
     // ----- writes, only below managed (read-write) roots --------------------
 
@@ -441,7 +448,16 @@ pub struct ExportFileSum {
 #[async_trait]
 pub trait MetadataReader: Send + Sync {
     async fn read(&self, file: &Path, format: MediaFormat) -> AppResult<ExtractedMetadata>;
+
+    /// Descriptive metadata of an XMP sidecar (its bytes, at most
+    /// [`MAX_SIDECAR_BYTES`]). Readers without XMP support return nothing.
+    fn parse_sidecar(&self, _xmp: &[u8]) -> AppResult<DescriptiveMetadata> {
+        Ok(DescriptiveMetadata::default())
+    }
 }
+
+/// Largest XMP sidecar that is read; larger ones are reported and ignored.
+pub const MAX_SIDECAR_BYTES: u64 = 1 << 20;
 
 /// Renders derivatives (thumbnails) from originals into the cache.
 #[async_trait]

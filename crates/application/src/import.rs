@@ -844,6 +844,8 @@ impl App {
             modified_at,
             content_sha256: item.sha256.clone(),
             metadata_version: METADATA_VERSION,
+            // Imports copy the medium only; sidecars on the source are not taken along.
+            sidecar: None,
         };
         inner
             .catalog

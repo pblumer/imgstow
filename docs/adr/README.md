@@ -27,6 +27,7 @@ corrections are fine.
 | [0018](0018-metadata-export-and-xmp-sidecars.md) | Metadata export with XMP sidecars in the export | Accepted |
 | [0019](0019-browser-e2e-and-decode-limits.md) | Browser end-to-end tests with Playwright, and decode limits | Accepted |
 | [0020](0020-text-search-with-fts5-trigrams.md) | Text search with an FTS5 trigram index | Accepted |
+| [0021](0021-descriptive-metadata-from-xmp-iptc-and-sidecars.md) | Descriptive metadata from XMP, IPTC-IIM and XMP sidecars | Accepted |
 
 Template:
 

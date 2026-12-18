@@ -3376,6 +3376,7 @@
             "type": "object",
             "required": [
               "library_id",
+              "keywords",
               "locations",
               "tags",
               "albums"
@@ -3406,6 +3407,32 @@
                   "null"
                 ]
               },
+              "copyright": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "creator": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_rating": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Rating stored in the file or sidecar (-1 rejected, 0 none, 1 to 5)."
+              },
               "gps_latitude": {
                 "type": [
                   "number",
@@ -3419,6 +3446,12 @@
                   "null"
                 ],
                 "format": "double"
+              },
+              "keywords": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "lens_model": {
                 "type": [
@@ -3449,6 +3482,13 @@
                   "type": "string"
                 },
                 "description": "Tag paths, sorted."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Descriptive metadata from the file or its XMP sidecar (read-only here)."
               },
               "video_codec": {
                 "type": [
@@ -3499,6 +3539,13 @@
           },
           "root_display_name": {
             "type": "string"
+          },
+          "sidecar_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "XMP sidecar read with this file, relative to the same storage root."
           },
           "size_bytes": {
             "type": "integer",

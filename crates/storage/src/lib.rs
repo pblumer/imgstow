@@ -20,7 +20,7 @@
 //! handle-based opening is planned with the managed library (M1).
 
 use async_trait::async_trait;
-use imgstow_application::model::StorageRoot;
+use imgstow_application::model::{SidecarFile, StorageRoot};
 use imgstow_application::ports::{
     DiscoveredFile, ExportFileSum, ExportWrite, ScanEvent, StorageCapabilities, StorageProvider,
 };
@@ -362,6 +362,7 @@ fn walk(base: &Path, events: &Sender<ScanEvent>, cancel: &CancellationToken) -> 
         };
         let event = match entry.metadata() {
             Ok(meta) => ScanEvent::File(DiscoveredFile {
+                sidecar: find_sidecar(entry.path(), &path),
                 path,
                 format,
                 size_bytes: meta.len(),
@@ -377,6 +378,38 @@ fn walk(base: &Path, events: &Sender<ScanEvent>, cancel: &CancellationToken) -> 
         }
     }
     Ok(())
+}
+
+/// The XMP sidecar of a medium: `<name>.xmp` (darktable, digiKam) before
+/// `<stem>.xmp` (Lightroom, Capture One), lower or upper case extension. Only a
+/// regular file in the same folder counts; links are ignored like everywhere.
+fn find_sidecar(file: &Path, relative: &RelativeMediaPath) -> Option<SidecarFile> {
+    let name = file.file_name()?.to_str()?;
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let folder = relative.parent();
+    for base in [name, stem] {
+        for ext in ["xmp", "XMP"] {
+            let candidate = format!("{base}.{ext}");
+            let Ok(meta) = std::fs::symlink_metadata(file.with_file_name(&candidate)) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let joined = if folder.is_empty() {
+                candidate
+            } else {
+                format!("{folder}/{candidate}")
+            };
+            let path = RelativeMediaPath::new(joined).ok()?;
+            return Some(SidecarFile {
+                path,
+                size_bytes: meta.len(),
+                modified_at: meta.modified().ok().and_then(to_offset_datetime),
+            });
+        }
+    }
+    None
 }
 
 fn hash_file(path: &Path) -> std::io::Result<String> {
@@ -559,6 +592,31 @@ impl StorageProvider for FilesystemStorage {
         let root = root.clone();
         let path = path.clone();
         blocking(move || confined_file(&root, &path)).await
+    }
+
+    async fn read_sidecar(&self, root: &StorageRoot, path: &RelativeMediaPath, max_bytes: u64) -> AppResult<Vec<u8>> {
+        let root = root.clone();
+        let path = path.clone();
+        blocking(move || {
+            let file = confined_file(&root, &path)?;
+            let mut reader =
+                std::fs::File::open(&file).map_err(|e| io_err(&format!("cannot open '{}'", path.as_str()), e))?;
+            // Read one byte more than allowed to notice files that are too large,
+            // also when they grow between a size check and the read.
+            let mut bytes = Vec::new();
+            (&mut reader)
+                .take(max_bytes + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| io_err(&format!("cannot read '{}'", path.as_str()), e))?;
+            if bytes.len() as u64 > max_bytes {
+                return Err(AppError::InvalidInput(format!(
+                    "'{}' is larger than {max_bytes} bytes",
+                    path.as_str()
+                )));
+            }
+            Ok(bytes)
+        })
+        .await
     }
 
     async fn managed_folder_candidate(&self, location: &str) -> AppResult<PathBuf> {

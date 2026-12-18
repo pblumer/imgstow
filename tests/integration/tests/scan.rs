@@ -388,6 +388,7 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
             &known.content_sha256,
             second.id,
             0,
+            None,
         )
         .await
         .unwrap();

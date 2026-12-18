@@ -1865,6 +1865,7 @@ dependencies = [
  "imgstow-application",
  "imgstow-domain",
  "kamadak-exif",
+ "quick-xml",
  "serde",
  "serde_json",
  "tempfile",
