@@ -4,8 +4,8 @@ use crate::error::AppResult;
 use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, JobId, JobStatus, LibraryId, LocationId, MediaFormat,
-    RelativeMediaPath, SmartAlbumId, StorageRootId,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, ImportId, JobId, JobStatus, LibraryId, LocationId,
+    MediaFormat, RelativeMediaPath, SmartAlbumId, StorageRootId,
 };
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -95,6 +95,66 @@ pub trait CatalogRepository: Send + Sync {
     async fn set_trash_retention(&self, library: LibraryId, days: u32) -> AppResult<()>;
     async fn find_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<ExcludedFile>>;
     async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()>;
+
+    // ----- managed import (journal, CAT-05) -------------------------------------
+
+    async fn insert_import(&self, import: &Import) -> AppResult<()>;
+    async fn get_import(&self, id: ImportId) -> AppResult<Option<Import>>;
+    async fn list_imports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Import>>;
+    /// Imports whose status is one of `status` (recovery after a restart).
+    async fn imports_with_status(&self, status: &[ImportStatus]) -> AppResult<Vec<Import>>;
+    async fn set_import_status(
+        &self,
+        id: ImportId,
+        status: ImportStatus,
+        plan_job: Option<JobId>,
+        copy_job: Option<JobId>,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    /// Removes the items of an import (a failed or discarded plan).
+    async fn clear_import_items(&self, id: ImportId) -> AppResult<()>;
+    async fn insert_import_items(&self, id: ImportId, items: &[NewImportItem]) -> AppResult<()>;
+    /// A page of items in plan order, optionally of one action, after `after`.
+    async fn list_import_items(
+        &self,
+        id: ImportId,
+        action: Option<ImportAction>,
+        after: Option<u64>,
+        limit: u32,
+    ) -> AppResult<Vec<ImportItem>>;
+    /// Items to copy that are not committed yet, in plan order, after `after`.
+    async fn pending_import_items(&self, id: ImportId, after: Option<u64>, limit: u32) -> AppResult<Vec<JournalItem>>;
+    async fn set_import_item_state(
+        &self,
+        id: ImportId,
+        seq: u64,
+        state: ImportItemState,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    /// Changes the target of a planned item (its name was taken meanwhile).
+    async fn retarget_import_item(&self, id: ImportId, seq: u64, target: &RelativeMediaPath) -> AppResult<()>;
+    /// Marks a planned item as a duplicate found while copying.
+    async fn skip_import_item(&self, id: ImportId, seq: u64, duplicate_of: AssetId) -> AppResult<()>;
+    /// Writes asset and location and marks the item committed, in one transaction.
+    async fn commit_import_item(
+        &self,
+        id: ImportId,
+        seq: u64,
+        asset: &NewAsset,
+        location: &NewLocation,
+        job: JobId,
+    ) -> AppResult<()>;
+    async fn import_summary(&self, id: ImportId) -> AppResult<ImportSummary>;
+    /// An asset of the library with this content, if any (duplicate check).
+    async fn asset_with_content(&self, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>>;
+    /// Whether a path is taken in a storage root: by a cataloged file (same
+    /// collision key) or reserved by an unfinished import item of another import.
+    async fn target_taken(
+        &self,
+        root: StorageRootId,
+        path: &RelativeMediaPath,
+        except: Option<ImportId>,
+    ) -> AppResult<bool>;
 
     /// Smart albums of a library, sorted by name.
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>>;
@@ -248,6 +308,45 @@ pub trait StorageProvider: Send + Sync {
     /// Returns a local file path for reading the original by external tools.
     /// Enforces that the result stays inside the root (no symlink escape).
     async fn local_file(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<PathBuf>;
+
+    // ----- writes, only below managed (read-write) roots --------------------
+
+    /// Validates a folder for a new managed root without changing anything:
+    /// an existing empty folder, or a new folder in an existing parent. Returns
+    /// the canonical path it will have.
+    async fn managed_folder_candidate(&self, location: &str) -> AppResult<PathBuf>;
+
+    /// Creates the folder from [`Self::managed_folder_candidate`] if needed
+    /// (it must still be empty) and the hidden work area for staging.
+    async fn prepare_managed_folder(&self, folder: &Path) -> AppResult<()>;
+
+    /// Whether a file or folder exists at `path` below the root.
+    async fn exists(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<bool>;
+
+    /// Size and modification time of a file below the root.
+    async fn stat(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<(u64, Option<OffsetDateTime>)>;
+
+    /// Copies a file from `source` into the staging area of the managed
+    /// `target` as `<staging>.part` (never replacing a file), keeps the source's
+    /// modification time, flushes it to disk and returns the SHA-256 of the
+    /// bytes read from the source.
+    async fn stage_copy(
+        &self,
+        source: &StorageRoot,
+        path: &RelativeMediaPath,
+        target: &StorageRoot,
+        staging: &str,
+    ) -> AppResult<String>;
+
+    /// SHA-256 of a staged file read back from disk (verification).
+    async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>>;
+
+    /// Moves a staged file to `path` without replacing anything (`Conflict`
+    /// when the path is taken) and flushes the folder.
+    async fn publish_staged(&self, target: &StorageRoot, staging: &str, path: &RelativeMediaPath) -> AppResult<()>;
+
+    /// Removes a staged file; a missing file is not an error.
+    async fn discard_staged(&self, target: &StorageRoot, staging: &str) -> AppResult<()>;
 }
 
 /// Reads technical and descriptive metadata from originals.

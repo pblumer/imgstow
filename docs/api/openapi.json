@@ -433,6 +433,246 @@
         }
       }
     },
+    "/api/v1/imports/{import_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "An import with its plan summary and progress.",
+        "operationId": "get_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/discard": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Drops a plan that is not being copied. Already copied media stay.",
+        "operationId": "discard_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Planning or copying",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/items": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "The files of an import in plan order: what is planned and how far it got.",
+        "operationId": "import_items",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "Only items with this planned action.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImportAction"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Items after this position (`seq` of the last item of the previous page).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500, default 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImportItem"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/start": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Copies a planned import into its managed folder, or continues a cancelled\nor interrupted copy. The source is only read.",
+        "operationId": "start_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not planned, or the managed folder is busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The managed folder is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -1343,6 +1583,145 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Recent imports of a library, newest first (discarded ones are left out).",
+        "operationId": "list_imports",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Import"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Plans an import (dry run): walks and hashes the source and records what\nwould be copied, skipped as a duplicate, or renamed. Nothing is copied yet.",
+        "operationId": "create_import",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid source, target not managed, or overlapping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The managed folder is busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The managed folder is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/jobs": {
       "get": {
         "tags": [
@@ -1384,6 +1763,90 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/managed-folders": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Sets up a folder that imgstow manages: imports copy media into it. The folder\nmust be empty, or new inside an existing folder (then it is created).",
+        "operationId": "add_managed_folder",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an absolute path, or the parent does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not empty, or overlapping another folder",
             "content": {
               "application/json": {
                 "schema": {
@@ -2859,6 +3322,27 @@
         },
         "additionalProperties": false
       },
+      "CreateImport": {
+        "type": "object",
+        "required": [
+          "source",
+          "target_root_id"
+        ],
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/ImportLayout"
+          },
+          "source": {
+            "type": "string",
+            "description": "Absolute path of the folder to import from; it is only read."
+          },
+          "target_root_id": {
+            "$ref": "#/components/schemas/StorageRootId",
+            "description": "A managed folder of the library."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateLibrary": {
         "type": "object",
         "required": [
@@ -3062,6 +3546,288 @@
         "format": "binary",
         "description": "Binary image data."
       },
+      "Import": {
+        "type": "object",
+        "required": [
+          "id",
+          "library_id",
+          "target_root_id",
+          "source",
+          "layout",
+          "status",
+          "created_at",
+          "summary"
+        ],
+        "properties": {
+          "copy_job_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ImportId"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/ImportLayout"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan_job_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ImportSummary"
+          },
+          "target_root_id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          }
+        }
+      },
+      "ImportAction": {
+        "type": "string",
+        "description": "What the plan intends for a source file.",
+        "enum": [
+          "copy",
+          "duplicate",
+          "error"
+        ]
+      },
+      "ImportId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of an import (plan and copy of a source folder)."
+      },
+      "ImportItem": {
+        "type": "object",
+        "description": "One file of an import, as planned and as far as it got.",
+        "required": [
+          "seq",
+          "source_path",
+          "format",
+          "size_bytes",
+          "action",
+          "renamed",
+          "state"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ImportAction"
+          },
+          "asset_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capture_local": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duplicate_of": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/MediaFormat"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "renamed": {
+            "type": "boolean"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "source_path": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportItemState"
+          },
+          "target_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ImportItemState": {
+        "type": "string",
+        "description": "Journal state of one file (CAT-05).",
+        "enum": [
+          "planned",
+          "staged",
+          "published",
+          "committed",
+          "skipped",
+          "failed"
+        ]
+      },
+      "ImportLayout": {
+        "type": "string",
+        "description": "How imported files are organized in the managed folder (by local capture\ntime, then the original file name).",
+        "enum": [
+          "year_month",
+          "year_month_day",
+          "year",
+          "flat"
+        ]
+      },
+      "ImportStatus": {
+        "type": "string",
+        "enum": [
+          "planning",
+          "planned",
+          "copying",
+          "finished",
+          "failed",
+          "discarded"
+        ]
+      },
+      "ImportSummary": {
+        "type": "object",
+        "description": "Counts of an import plan and its progress.",
+        "required": [
+          "files",
+          "bytes",
+          "photos",
+          "raws",
+          "videos",
+          "to_copy",
+          "copy_bytes",
+          "duplicates",
+          "renamed",
+          "unreadable",
+          "committed",
+          "failed",
+          "formats"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "committed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "copy_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "duplicates": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormatCount"
+            },
+            "description": "File formats with their counts, most frequent first."
+          },
+          "photos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "raws": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "renamed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files to copy under a changed name because the name was taken.",
+            "minimum": 0
+          },
+          "to_copy": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files to copy and their size.",
+            "minimum": 0
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files that could not be read while planning.",
+            "minimum": 0
+          },
+          "videos": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "IssueSeverity": {
         "type": "string",
         "enum": [
@@ -3197,7 +3963,9 @@
       "JobKind": {
         "type": "string",
         "enum": [
-          "scan"
+          "scan",
+          "import_plan",
+          "import"
         ]
       },
       "JobStatus": {
@@ -3837,7 +4605,7 @@
     },
     {
       "name": "libraries",
-      "description": "Libraries and referenced folders"
+      "description": "Libraries, referenced and managed folders"
     },
     {
       "name": "jobs",
@@ -3850,6 +4618,10 @@
     {
       "name": "albums",
       "description": "Albums, album folders and smart albums"
+    },
+    {
+      "name": "imports",
+      "description": "Imports into managed folders (plan, copy, journal)"
     }
   ]
 }

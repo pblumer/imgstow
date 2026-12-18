@@ -225,6 +225,18 @@ export type CreateAlbumRequest = {
   parent_id?: AlbumId | null;
 };
 
+export type CreateImport = {
+  layout?: ImportLayout | null;
+  /**
+   * Absolute path of the folder to import from; it is only read.
+   */
+  source: string;
+  /**
+   * A managed folder of the library.
+   */
+  target_root_id: StorageRootId;
+};
+
 export type CreateLibrary = {
   name: string;
 };
@@ -333,6 +345,92 @@ export type Health = {
  */
 export type ImageBytes = string;
 
+export type Import = {
+  copy_job_id?: JobId | null;
+  created_at: string;
+  id: ImportId;
+  layout: ImportLayout;
+  library_id: LibraryId;
+  message?: string | null;
+  plan_job_id?: JobId | null;
+  source: string;
+  status: ImportStatus;
+  summary: ImportSummary;
+  target_root_id: StorageRootId;
+};
+
+/**
+ * What the plan intends for a source file.
+ */
+export type ImportAction = "copy" | "duplicate" | "error";
+
+/**
+ * Identifier of an import (plan and copy of a source folder).
+ */
+export type ImportId = string;
+
+/**
+ * One file of an import, as planned and as far as it got.
+ */
+export type ImportItem = {
+  action: ImportAction;
+  asset_id?: AssetId | null;
+  capture_local?: string | null;
+  duplicate_of?: AssetId | null;
+  format: MediaFormat;
+  message?: string | null;
+  renamed: boolean;
+  seq: number;
+  size_bytes: number;
+  source_path: string;
+  state: ImportItemState;
+  target_path?: string | null;
+};
+
+/**
+ * Journal state of one file (CAT-05).
+ */
+export type ImportItemState = "planned" | "staged" | "published" | "committed" | "skipped" | "failed";
+
+/**
+ * How imported files are organized in the managed folder (by local capture
+ * time, then the original file name).
+ */
+export type ImportLayout = "year_month" | "year_month_day" | "year" | "flat";
+
+export type ImportStatus = "planning" | "planned" | "copying" | "finished" | "failed" | "discarded";
+
+/**
+ * Counts of an import plan and its progress.
+ */
+export type ImportSummary = {
+  bytes: number;
+  committed: number;
+  copy_bytes: number;
+  duplicates: number;
+  failed: number;
+  files: number;
+  /**
+   * File formats with their counts, most frequent first.
+   */
+  formats: FormatCount[];
+  photos: number;
+  raws: number;
+  /**
+   * Files to copy under a changed name because the name was taken.
+   */
+  renamed: number;
+  /**
+   * Files to copy and their size.
+   */
+  to_copy: number;
+  /**
+   * Files that could not be read while planning.
+   */
+  unreadable: number;
+  videos: number;
+};
+
 export type IssueSeverity = "warning" | "error";
 
 export type Job = {
@@ -371,7 +469,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan";
+export type JobKind = "scan" | "import_plan" | "import";
 
 /**
  * Lifecycle state of a durable job.

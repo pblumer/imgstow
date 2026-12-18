@@ -22,6 +22,7 @@ corrections are fine.
 | [0013](0013-albums-and-album-folders.md) | Albums and album folders | Accepted |
 | [0014](0014-smart-albums-as-parameterized-rules.md) | Smart albums as parameterized rules | Accepted |
 | [0015](0015-trash-at-catalog-level.md) | Trash at catalog level for referenced folders | Accepted |
+| [0016](0016-managed-import-with-per-file-journal.md) | Managed folders and imports with a per-file journal | Accepted |
 
 Template:
 

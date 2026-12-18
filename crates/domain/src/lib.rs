@@ -9,7 +9,7 @@ pub mod organize;
 pub mod path;
 pub mod time;
 
-pub use ids::{AlbumId, AssetId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId};
+pub use ids::{AlbumId, AssetId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId};
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};
 pub use path::{RelativeMediaPath, RelativePathError};

@@ -21,6 +21,8 @@ import type {
   SystemInfo,
   Timeline,
   TimelineOrder,
+  Import,
+  ImportLayout,
 } from './api-types';
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
@@ -87,6 +89,8 @@ export class AppState {
   libraryId = $state<string | null>(null);
   folders = $state<StorageRoot[]>([]);
   jobs = $state<Job[]>([]);
+  /** The import shown in the import dialog (plan, progress, result). */
+  currentImport = $state.raw<Import | null>(null);
   /** Real folder structure per referenced folder (storage root id). */
   trees = $state<Record<string, FolderNode[]>>({});
   /** Expanded tree nodes, keyed `${folder}:${path}`. */
@@ -256,6 +260,95 @@ export class AppState {
 
   get library(): Library | null {
     return this.libraries.find((l) => l.id === this.libraryId) ?? null;
+  }
+
+  /** The folder imports copy into (the library's managed folder), if set up. */
+  get managedFolder(): StorageRoot | undefined {
+    return this.folders.find((f) => f.access_mode === 'read_write');
+  }
+
+  // ----- import --------------------------------------------------------------
+
+  /** Sets up the managed folder. Returns an error text or null. */
+  async addManagedFolder(path: string): Promise<string | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const folder = await this.api.addManagedFolder(library, path.trim());
+      this.folders = [...this.folders, folder];
+      await this.loadTrees();
+      return null;
+    } catch (err) {
+      return this.describeError(err);
+    }
+  }
+
+  /** The import to show when the dialog opens: one that is not done yet. */
+  async loadOpenImport(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const imports = await this.api.imports(library);
+      this.currentImport = imports.find((i) => ['planning', 'planned', 'copying'].includes(i.status)) ?? null;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** Plans an import (dry run). Returns an error text or null. */
+  async planImport(source: string, layout: ImportLayout): Promise<string | null> {
+    const library = this.libraryId;
+    const target = this.managedFolder;
+    if (!library || !target) return null;
+    try {
+      this.currentImport = await this.api.createImport(library, source.trim(), target.id, layout);
+      this.schedulePollWithoutEvents();
+      return null;
+    } catch (err) {
+      return this.describeError(err);
+    }
+  }
+
+  async startImport(): Promise<void> {
+    const current = this.currentImport;
+    if (!current) return;
+    try {
+      this.currentImport = await this.api.startImport(current.id);
+      this.schedulePollWithoutEvents();
+    } catch (err) {
+      this.error = this.describeError(err);
+      await this.refreshImport();
+    }
+  }
+
+  async discardImport(): Promise<void> {
+    const current = this.currentImport;
+    if (!current) return;
+    try {
+      await this.api.discardImport(current.id);
+      this.currentImport = null;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  async refreshImport(): Promise<void> {
+    const current = this.currentImport;
+    if (!current) return;
+    try {
+      const fresh = await this.api.getImport(current.id);
+      if (this.currentImport?.id === fresh.id) this.currentImport = fresh;
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 404)) this.error = this.describeError(err);
+    }
+  }
+
+  /** The running job of the current import, if any. */
+  get importJob(): Job | undefined {
+    const current = this.currentImport;
+    if (!current) return undefined;
+    const id = current.status === 'planning' ? current.plan_job_id : current.copy_job_id;
+    return this.jobs.find((j) => j.id === id);
   }
 
   folderName(id: string | null | undefined): string {
@@ -1147,6 +1240,8 @@ export class AppState {
     const wasActive = this.jobs.some((j) => j.id === job.id && isActive(j));
     this.jobs = upsertJob(this.jobs, job);
     if (!isActive(job)) this.cancelling.delete(job.id);
+    const current = this.currentImport;
+    if (current && (current.plan_job_id === job.id || current.copy_job_id === job.id)) void this.refreshImport();
     if (wasActive && !isActive(job)) {
       // Finished: show the final state at once.
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
@@ -1176,6 +1271,11 @@ export class AppState {
     return this.jobs.filter(isActive);
   }
 
+  /** Jobs started here are followed by polling when no event stream is open. */
+  private schedulePollWithoutEvents(): void {
+    if (!this.events) this.schedulePoll();
+  }
+
   private schedulePoll(): void {
     if (this.pollTimer) return;
     this.pollTimer = setTimeout(() => void this.poll(), POLL_MS);
@@ -1199,12 +1299,13 @@ export class AppState {
         if (!jobs.some((j) => j.id === id && isActive(j))) this.cancelling.delete(id);
       }
       // Show new items and folders while the scan runs (onboarding promise) and once at the end.
-      await Promise.all([this.reloadAssets(), this.loadTrees()]);
+      await Promise.all([this.reloadAssets(), this.loadTrees(), this.refreshImport()]);
       if (finished) this.folders = await this.api.folders(library);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
     }
-    if (this.jobs.some(isActive) && !this.events) this.schedulePoll();
+    const importBusy = this.currentImport && ['planning', 'copying'].includes(this.currentImport.status);
+    if ((this.jobs.some(isActive) || importBusy) && !this.events) this.schedulePoll();
   }
 }
 

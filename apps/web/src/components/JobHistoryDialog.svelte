@@ -30,7 +30,8 @@
   }
 
   function folder(job: Job): string {
-    return app.folderName(job.storage_root_id) || app.t('history.removedFolder');
+    const name = app.folderName(job.storage_root_id) || app.t('history.removedFolder');
+    return job.kind === 'scan' ? name : `${app.t(`history.kind.${job.kind}`)} · ${name}`;
   }
 
   function duration(job: Job): string {

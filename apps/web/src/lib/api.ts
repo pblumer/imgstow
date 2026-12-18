@@ -13,6 +13,10 @@ import type {
   ErrorBody,
   FolderNode,
   Health,
+  Import,
+  ImportAction,
+  ImportItem,
+  ImportLayout,
   Job,
   JobItemIssue,
   KindFilter,
@@ -235,6 +239,35 @@ export class Api {
   }
   addFolder(library: string, path: string): Promise<StorageRoot> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/folders`, { path });
+  }
+  addManagedFolder(library: string, path: string): Promise<StorageRoot> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/managed-folders`, { path });
+  }
+  imports(library: string): Promise<Import[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/imports`);
+  }
+  createImport(library: string, source: string, target: string, layout: ImportLayout): Promise<Import> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/imports`, {
+      source,
+      target_root_id: target,
+      layout,
+    });
+  }
+  getImport(id: string): Promise<Import> {
+    return this.request('GET', `/imports/${encodeURIComponent(id)}`);
+  }
+  importItems(id: string, action: ImportAction | null, after: number | null, limit = 100): Promise<ImportItem[]> {
+    const params = new URLSearchParams();
+    if (action) params.set('action', action);
+    if (after !== null) params.set('after', String(after));
+    params.set('limit', String(limit));
+    return this.request('GET', `/imports/${encodeURIComponent(id)}/items?${params}`);
+  }
+  startImport(id: string): Promise<Import> {
+    return this.request('POST', `/imports/${encodeURIComponent(id)}/start`);
+  }
+  discardImport(id: string): Promise<Import> {
+    return this.request('POST', `/imports/${encodeURIComponent(id)}/discard`);
   }
   startScan(folder: string): Promise<Job> {
     return this.request('POST', `/folders/${encodeURIComponent(folder)}/scans`);

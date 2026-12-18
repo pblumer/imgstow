@@ -10,6 +10,7 @@
 
   function describe(job: Job): string {
     const folder = app.folderName(job.storage_root_id);
+    if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
       case 'running':
         return app.t('status.running', { folder, processed: job.processed, discovered: job.discovered });
@@ -26,6 +27,23 @@
       case 'interrupted':
         return app.t('status.interrupted', { folder });
     }
+  }
+
+  /** Plan and copy jobs of an import; outcomes other than success use the job texts. */
+  function describeImport(job: Job, folder: string): string {
+    const plan = job.kind === 'import_plan';
+    if (job.status === 'running' || job.status === 'queued') {
+      return plan
+        ? app.t('status.import_plan.running', { processed: job.processed, discovered: job.discovered })
+        : app.t('status.import.running', { folder, processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      const done = plan
+        ? app.t('status.import_plan.done')
+        : app.t('status.import.done', { folder, added: job.added, unchanged: job.unchanged });
+      return job.error_count > 0 ? `${done} · ${app.t('status.showIssues', { count: job.error_count })}` : done;
+    }
+    return job.message ?? app.t(`job.${job.status}`);
   }
 </script>
 
@@ -49,7 +67,11 @@
       {/if}
       {#if isActive(job)}
         <button class="button small" type="button" disabled={app.cancelling.has(job.id)} onclick={() => void app.cancel(job.id)}>
-          {app.cancelling.has(job.id) ? app.t('status.cancelling') : app.t('status.cancel')}
+          {app.cancelling.has(job.id)
+            ? app.t('status.cancelling')
+            : job.kind === 'scan'
+              ? app.t('status.cancel')
+              : app.t('status.import.cancel')}
         </button>
       {/if}
     </div>

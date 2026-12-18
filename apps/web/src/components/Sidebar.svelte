@@ -8,12 +8,14 @@
 
   let {
     onAddFolder,
+    onImport,
     onNewAlbum,
     onEditAlbum,
     onNewSmartAlbum,
     onEditSmartAlbum,
   }: {
     onAddFolder: () => void;
+    onImport: () => void;
     onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
     onEditAlbum: (album: Album) => void;
     onNewSmartAlbum: () => void;
@@ -221,6 +223,10 @@
     <button class="button quiet add" type="button" onclick={onAddFolder}>
       <Icon name="plus" size={16} />
       {app.t('sidebar.addFolder')}
+    </button>
+    <button class="button quiet add" type="button" onclick={onImport}>
+      <Icon name="import" size={16} />
+      {app.t('import.open')}
     </button>
   </section>
   {#if missingTools.length > 0}

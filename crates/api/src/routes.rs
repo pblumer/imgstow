@@ -14,10 +14,11 @@ use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
-    FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, RuleMatch, SmartAlbum, SmartRule,
-    StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
+    FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout, Job, JobItemIssue, KindFilter, Library,
+    PageStart, RuleMatch, SmartAlbum, SmartRule, StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder,
+    ToolStatus, TrashResult,
 };
-use imgstow_domain::{AlbumId, AssetId, Flag, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
+use imgstow_domain::{AlbumId, AssetId, Flag, ImportId, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
@@ -219,6 +220,149 @@ pub async fn add_folder(
 ) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
     let root = state.app.add_referenced_folder(library, &body.path).await?;
     Ok((StatusCode::CREATED, Json(root)))
+}
+
+/// Sets up a folder that imgstow manages: imports copy media into it. The folder
+/// must be empty, or new inside an existing folder (then it is created).
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/managed-folders", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    request_body = AddFolder,
+    responses(
+        (status = 201, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Not an absolute path, or the parent does not exist"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Not empty, or overlapping another folder"),
+    ),
+    security(("session" = [])))]
+pub async fn add_managed_folder(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<AddFolder>,
+) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
+    let root = state.app.add_managed_folder(library, &body.path).await?;
+    Ok((StatusCode::CREATED, Json(root)))
+}
+
+// ----- imports -----------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateImport {
+    /// Absolute path of the folder to import from; it is only read.
+    pub source: String,
+    /// A managed folder of the library.
+    pub target_root_id: StorageRootId,
+    #[serde(default)]
+    pub layout: ImportLayout,
+}
+
+/// Plans an import (dry run): walks and hashes the source and records what
+/// would be copied, skipped as a duplicate, or renamed. Nothing is copied yet.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/imports", tag = "imports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = CreateImport,
+    responses(
+        (status = 202, body = Import),
+        (status = 400, body = ErrorBody, description = "Invalid source, target not managed, or overlapping"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "The managed folder is busy"),
+        (status = 503, body = ErrorBody, description = "The managed folder is not reachable"),
+    ),
+    security(("session" = [])))]
+pub async fn create_import(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<CreateImport>,
+) -> ApiResult<(StatusCode, Json<Import>)> {
+    let import = state
+        .app
+        .create_import(library, &body.source, body.target_root_id, body.layout)
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(import)))
+}
+
+/// Recent imports of a library, newest first (discarded ones are left out).
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/imports", tag = "imports",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<Import>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_imports(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<Import>>> {
+    Ok(Json(state.app.list_imports(library).await?))
+}
+
+/// An import with its plan summary and progress.
+#[utoipa::path(get, path = "/api/v1/imports/{import_id}", tag = "imports",
+    params(("import_id" = ImportId, Path)),
+    responses((status = 200, body = Import), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn get_import(State(state): State<ApiState>, ApiPath(id): ApiPath<ImportId>) -> ApiResult<Json<Import>> {
+    Ok(Json(state.app.get_import(id).await?))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ImportItemsQuery {
+    /// Only items with this planned action.
+    pub action: Option<ImportAction>,
+    /// Items after this position (`seq` of the last item of the previous page).
+    pub after: Option<u64>,
+    /// 1 to 500, default 100.
+    pub limit: Option<u32>,
+}
+
+/// The files of an import in plan order: what is planned and how far it got.
+#[utoipa::path(get, path = "/api/v1/imports/{import_id}/items", tag = "imports",
+    params(("import_id" = ImportId, Path), ImportItemsQuery),
+    responses((status = 200, body = Vec<ImportItem>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn import_items(
+    State(state): State<ApiState>,
+    ApiPath(id): ApiPath<ImportId>,
+    ApiQuery(query): ApiQuery<ImportItemsQuery>,
+) -> ApiResult<Json<Vec<ImportItem>>> {
+    Ok(Json(
+        state
+            .app
+            .import_items(id, query.action, query.after, query.limit.unwrap_or(100))
+            .await?,
+    ))
+}
+
+/// Copies a planned import into its managed folder, or continues a cancelled
+/// or interrupted copy. The source is only read.
+#[utoipa::path(post, path = "/api/v1/imports/{import_id}/start", tag = "imports",
+    params(("import_id" = ImportId, Path)),
+    responses(
+        (status = 202, body = Import),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Not planned, or the managed folder is busy"),
+        (status = 503, body = ErrorBody, description = "The managed folder is not reachable"),
+    ),
+    security(("session" = [])))]
+pub async fn start_import(
+    State(state): State<ApiState>,
+    ApiPath(id): ApiPath<ImportId>,
+) -> ApiResult<(StatusCode, Json<Import>)> {
+    Ok((StatusCode::ACCEPTED, Json(state.app.start_import(id).await?)))
+}
+
+/// Drops a plan that is not being copied. Already copied media stay.
+#[utoipa::path(post, path = "/api/v1/imports/{import_id}/discard", tag = "imports",
+    params(("import_id" = ImportId, Path)),
+    responses(
+        (status = 200, body = Import),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Planning or copying"),
+    ),
+    security(("session" = [])))]
+pub async fn discard_import(State(state): State<ApiState>, ApiPath(id): ApiPath<ImportId>) -> ApiResult<Json<Import>> {
+    Ok(Json(state.app.discard_import(id).await?))
 }
 
 // ----- jobs --------------------------------------------------------------------

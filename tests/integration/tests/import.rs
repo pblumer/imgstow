@@ -1,0 +1,493 @@
+//! Imports into a managed folder with the real catalog and file system
+//! provider (LIB-01.2, IMP-01, CAT-05): plan (dry run), copy with the per-file
+//! journal, duplicates, name collisions, and recovery after a crash in every
+//! journal state. Metadata comes from the file time (stand-in reader).
+
+use async_trait::async_trait;
+use imgstow_application::model::{
+    ExtractedMetadata, Import, ImportAction, ImportItemState, ImportLayout, ImportStatus, Job, PageStart,
+    TimelineFilter, ToolStatus,
+};
+use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
+use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
+use imgstow_catalog::SqliteCatalog;
+use imgstow_domain::{AccessMode, ImportId, JobStatus, LibraryId, MediaFormat, StorageRootId};
+use imgstow_storage::FilesystemStorage;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+struct NoMetadata;
+
+#[async_trait]
+impl MetadataReader for NoMetadata {
+    async fn read(&self, _file: &Path, _format: MediaFormat) -> AppResult<ExtractedMetadata> {
+        Ok(ExtractedMetadata::default())
+    }
+}
+
+struct StubRenderer;
+
+#[async_trait]
+impl ThumbnailRenderer for StubRenderer {
+    fn generator(&self) -> String {
+        "stub 1".into()
+    }
+    async fn render(&self, _file: &Path, _format: MediaFormat, _edge: u32, output: &Path) -> AppResult<()> {
+        tokio::fs::write(output, b"thumb").await.map_err(AppError::internal)
+    }
+    async fn tools(&self) -> Vec<ToolStatus> {
+        Vec::new()
+    }
+}
+
+struct Env {
+    data: tempfile::TempDir,
+    dirs: tempfile::TempDir,
+    catalog: Arc<SqliteCatalog>,
+    app: App,
+    library: LibraryId,
+    managed: StorageRootId,
+}
+
+impl Env {
+    fn source(&self) -> PathBuf {
+        self.dirs.path().join("card")
+    }
+    fn target(&self) -> PathBuf {
+        self.dirs.path().join("Library")
+    }
+    /// A second process on the same catalog (as after a restart).
+    fn restart(&self) -> App {
+        app_on(self.catalog.clone(), self.data.path())
+    }
+}
+
+fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
+    App::new(
+        catalog,
+        Arc::new(FilesystemStorage::new()),
+        Arc::new(NoMetadata),
+        Arc::new(StubRenderer),
+        AppConfig {
+            folder_policy: FolderPolicy::AnyLocalFolder,
+            cache_dir: data.join("cache"),
+            thumbnail_concurrency: 2,
+            scan_concurrency: 4,
+        },
+    )
+}
+
+/// Files with a modification time in mid-March or mid-July 2024 (local time
+/// zone safe), so the layout `YYYY/MM` is predictable.
+fn put(base: &Path, rel: &str, content: &[u8], month: u32) {
+    let path = base.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, content).unwrap();
+    let day = time::Date::from_calendar_date(2024, time::Month::try_from(month as u8).unwrap(), 15).unwrap();
+    let at = day.with_hms(12, 0, 0).unwrap().assume_utc();
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_modified(SystemTime::from(at)).unwrap();
+}
+
+async fn env() -> Env {
+    let data = tempfile::tempdir().unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let app = app_on(catalog.clone(), data.path());
+    let library = app.create_library("Family").await.unwrap().id;
+    let target = dirs.path().join("Library");
+    let managed = app.add_managed_folder(library, target.to_str().unwrap()).await.unwrap();
+    assert_eq!(managed.access_mode, AccessMode::ReadWrite);
+    assert!(target.join(".imgstow/staging").is_dir(), "work area prepared");
+    Env {
+        data,
+        dirs,
+        catalog,
+        app,
+        library,
+        managed: managed.id,
+    }
+}
+
+/// Every visible file below `dir` (the hidden work area left out): path -> (bytes, mtime).
+fn snapshot(dir: &Path) -> BTreeMap<String, (Vec<u8>, SystemTime)> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).unwrap() {
+            let e = e.unwrap();
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let meta = fs::symlink_metadata(e.path()).unwrap();
+            if meta.is_dir() {
+                stack.push(e.path());
+            } else {
+                let rel = e.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+                out.insert(rel, (fs::read(e.path()).unwrap(), meta.modified().unwrap()));
+            }
+        }
+    }
+    out
+}
+
+fn staging_files(env: &Env) -> usize {
+    fs::read_dir(env.target().join(".imgstow/staging")).unwrap().count()
+}
+
+async fn wait(app: &App, job: imgstow_domain::JobId) -> Job {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let job = app.get_job(job).await.unwrap();
+        if job.status.is_terminal() {
+            return job;
+        }
+        assert!(Instant::now() < deadline, "job did not finish");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn plan(env: &Env, layout: ImportLayout) -> Import {
+    let import = env
+        .app
+        .create_import(env.library, env.source().to_str().unwrap(), env.managed, layout)
+        .await
+        .unwrap();
+    assert_eq!(import.status, ImportStatus::Planning);
+    let job = wait(&env.app, import.plan_job_id.unwrap()).await;
+    assert!(
+        matches!(job.status, JobStatus::Succeeded | JobStatus::CompletedWithErrors),
+        "{job:?}"
+    );
+    env.app.get_import(import.id).await.unwrap()
+}
+
+async fn copy(app: &App, id: ImportId) -> (Import, Job) {
+    let started = app.start_import(id).await.unwrap();
+    assert_eq!(started.status, ImportStatus::Copying);
+    let job = wait(app, started.copy_job_id.unwrap()).await;
+    (app.get_import(id).await.unwrap(), job)
+}
+
+async fn library_total(env: &Env) -> u64 {
+    env.app
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 500)
+        .await
+        .unwrap()
+        .total
+        .unwrap()
+}
+
+#[tokio::test]
+async fn plan_then_copy_keeps_the_source_and_skips_duplicates() {
+    let env = env().await;
+    let src = env.source();
+    put(&src, "DCIM/IMG_1.jpg", b"one", 3);
+    put(&src, "DCIM/IMG_2.jpg", b"two", 3);
+    put(&src, "DCIM/copy/IMG_2.jpg", b"two", 3); // same content: duplicate within the import
+    put(&src, "DCIM/MOV_3.mp4", b"three", 7);
+    put(&src, "notes.txt", b"not media", 7);
+    let before = snapshot(&src);
+
+    let import = plan(&env, ImportLayout::YearMonth).await;
+    let s = &import.summary;
+    assert_eq!((s.files, s.photos, s.videos), (4, 3, 1), "{s:?}");
+    assert_eq!((s.to_copy, s.duplicates, s.renamed, s.unreadable), (3, 1, 0, 0));
+    assert_eq!(s.copy_bytes, 3 + 3 + 5);
+    assert_eq!(s.formats[0].count, 3, "jpeg first");
+    // The dry run wrote nothing.
+    assert!(snapshot(&env.target()).is_empty());
+    assert_eq!(library_total(&env).await, 0);
+    let planned = env
+        .app
+        .import_items(import.id, Some(ImportAction::Copy), None, 100)
+        .await
+        .unwrap();
+    let targets: Vec<_> = planned.iter().map(|i| i.target_path.clone().unwrap()).collect();
+    assert_eq!(targets, ["2024/03/IMG_1.jpg", "2024/03/IMG_2.jpg", "2024/07/MOV_3.mp4"]);
+
+    let (done, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+    assert_eq!(done.status, ImportStatus::Finished);
+    assert_eq!((done.summary.committed, done.summary.failed), (3, 0));
+    assert_eq!((job.added, job.unchanged), (3, 1));
+
+    // Source byte-identical with the same times; copies identical with the
+    // original modification time; nothing left in staging.
+    assert_eq!(snapshot(&src), before);
+    let copied = snapshot(&env.target());
+    assert_eq!(copied.keys().cloned().collect::<Vec<_>>(), targets);
+    assert_eq!(copied["2024/03/IMG_1.jpg"], before["DCIM/IMG_1.jpg"]);
+    assert_eq!(staging_files(&env), 0);
+    assert_eq!(library_total(&env).await, 3);
+    let items = env.app.import_items(import.id, None, None, 100).await.unwrap();
+    assert!(
+        items
+            .iter()
+            .all(|i| matches!(i.state, ImportItemState::Committed | ImportItemState::Skipped))
+    );
+
+    // Again: everything is already there, nothing is copied.
+    let again = plan(&env, ImportLayout::YearMonth).await;
+    assert_eq!((again.summary.to_copy, again.summary.duplicates), (0, 4));
+    let (again, _) = copy(&env.app, again.id).await;
+    assert_eq!(again.status, ImportStatus::Finished);
+    assert_eq!(library_total(&env).await, 3);
+    assert_eq!(snapshot(&env.target()), copied);
+
+    // A rescan of the managed folder finds every copy cataloged already.
+    let scan = env.app.start_scan(env.managed).await.unwrap();
+    let scan = wait(&env.app, scan.id).await;
+    assert_eq!((scan.added, scan.unchanged, scan.missing), (0, 3, 0), "{scan:?}");
+}
+
+#[tokio::test]
+async fn taken_names_are_renamed_never_replaced() {
+    let env = env().await;
+    let src = env.source();
+    put(&src, "a/IMG_1.jpg", b"first", 3);
+    put(&src, "b/IMG_1.jpg", b"second", 3);
+    put(&src, "c/img_1.JPG", b"third", 3); // differs only by case
+    // A file placed in the managed folder by someone else.
+    put(&env.target(), "2024/03/IMG_1 (2).jpg", b"foreign", 3);
+
+    let import = plan(&env, ImportLayout::YearMonth).await;
+    assert_eq!((import.summary.to_copy, import.summary.renamed), (3, 2));
+    let targets: Vec<_> = env
+        .app
+        .import_items(import.id, None, None, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.target_path.unwrap(), i.renamed))
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            ("2024/03/IMG_1.jpg".to_owned(), false),
+            ("2024/03/IMG_1 (3).jpg".to_owned(), true),
+            ("2024/03/img_1 (4).JPG".to_owned(), true),
+        ]
+    );
+    // Another file takes a planned name before the copy starts.
+    put(&env.target(), "2024/03/IMG_1.jpg", b"late", 3);
+    let (done, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+    assert_eq!(done.summary.committed, 3);
+    let files = snapshot(&env.target());
+    assert_eq!(files["2024/03/IMG_1.jpg"].0, b"late", "never replaced");
+    assert_eq!(files["2024/03/IMG_1 (2).jpg"].0, b"foreign", "never replaced");
+    assert_eq!(files.len(), 5);
+}
+
+#[tokio::test]
+async fn managed_folders_and_sources_are_checked() {
+    let env = env().await;
+    let app = &env.app;
+    // Not empty: no mixing with existing files.
+    let used = env.dirs.path().join("used");
+    put(&used, "x.jpg", b"x", 3);
+    let err = app
+        .add_managed_folder(env.library, used.to_str().unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Conflict(_)), "{err}");
+    // Inside the existing managed folder: overlap.
+    let inner = env.target().join("sub");
+    let err = app
+        .add_managed_folder(env.library, inner.to_str().unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Conflict(_)), "{err}");
+    assert!(!inner.exists(), "nothing created on refusal");
+    // Parent missing.
+    let err = app
+        .add_managed_folder(env.library, env.dirs.path().join("no/such").to_str().unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::NotFound(_)), "{err}");
+
+    // A referenced folder is never a target.
+    put(&env.source(), "IMG_1.jpg", b"one", 3);
+    let referenced = app
+        .add_referenced_folder(env.library, used.to_str().unwrap())
+        .await
+        .unwrap();
+    let err = app
+        .create_import(
+            env.library,
+            env.source().to_str().unwrap(),
+            referenced.id,
+            ImportLayout::Flat,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidInput(_)), "{err}");
+    // The source must not overlap the target.
+    let err = app
+        .create_import(
+            env.library,
+            env.target().to_str().unwrap(),
+            env.managed,
+            ImportLayout::Flat,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidInput(_)), "{err}");
+    // The storage adapter refuses writes below a referenced root.
+    let storage = FilesystemStorage::new();
+    let err = storage
+        .stage_copy(
+            &referenced,
+            &imgstow_domain::RelativeMediaPath::new("x.jpg").unwrap(),
+            &referenced,
+            "0190f8a4-0000-7000-8000-000000000000",
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Forbidden(_)), "{err}");
+
+    // A discarded plan cannot be started; a plan cannot be discarded twice.
+    let import = plan(&env, ImportLayout::Flat).await;
+    app.discard_import(import.id).await.unwrap();
+    assert!(matches!(app.start_import(import.id).await, Err(AppError::Conflict(_))));
+    assert!(matches!(
+        app.discard_import(import.id).await,
+        Err(AppError::Conflict(_))
+    ));
+    assert!(app.list_imports(env.library).await.unwrap().is_empty());
+}
+
+/// Crash injection: the journal of four files is left in every state a crash
+/// can leave behind, then a new process recovers and the copy is continued.
+#[tokio::test]
+async fn copy_recovers_from_a_crash_in_every_journal_state() {
+    let env = env().await;
+    let src = env.source();
+    for (n, name) in ["A.jpg", "B.jpg", "C.jpg", "D.jpg", "E.jpg"].iter().enumerate() {
+        put(&src, name, format!("content {n}").as_bytes(), 3);
+    }
+    let import = plan(&env, ImportLayout::Flat).await;
+    assert_eq!(import.summary.to_copy, 5);
+
+    // Simulate a copy job that died: drive the journal by hand.
+    let catalog: Arc<dyn CatalogRepository> = env.catalog.clone();
+    let storage = FilesystemStorage::new();
+    let target = catalog.get_storage_root(env.managed).await.unwrap().unwrap();
+    let source = imgstow_application::model::StorageRoot {
+        // The canonical path the import stored (temp dirs are links on macOS).
+        location: import.source.clone(),
+        access_mode: AccessMode::ReadOnly,
+        ..target.clone()
+    };
+    let job = Job {
+        id: imgstow_domain::JobId::new(),
+        kind: imgstow_application::model::JobKind::Import,
+        library_id: env.library,
+        storage_root_id: Some(env.managed),
+        status: JobStatus::Running,
+        discovered: 0,
+        processed: 0,
+        added: 0,
+        updated: 0,
+        unchanged: 0,
+        missing: 0,
+        error_count: 0,
+        warning_count: 0,
+        message: None,
+        created_at: time::OffsetDateTime::now_utc(),
+        finished_at: None,
+    };
+    catalog.create_job(&job).await.unwrap();
+    catalog
+        .set_import_status(import.id, ImportStatus::Copying, None, Some(job.id), None)
+        .await
+        .unwrap();
+    let items = catalog.pending_import_items(import.id, None, 10).await.unwrap();
+    let staging = |i: usize| items[i].id.to_string();
+    // A: crashed while copying -> a partial staging file, journal "planned".
+    fs::write(
+        env.target().join(format!(".imgstow/staging/{}.part", staging(0))),
+        b"cont",
+    )
+    .unwrap();
+    // B: copied and verified -> "staged".
+    storage
+        .stage_copy(&source, &items[1].source_path, &target, &staging(1))
+        .await
+        .unwrap();
+    catalog
+        .set_import_item_state(import.id, 1, ImportItemState::Staged, None)
+        .await
+        .unwrap();
+    // C: published at the target, catalog entry missing -> "published".
+    storage
+        .stage_copy(&source, &items[2].source_path, &target, &staging(2))
+        .await
+        .unwrap();
+    storage
+        .publish_staged(&target, &staging(2), &items[2].target_path)
+        .await
+        .unwrap();
+    catalog
+        .set_import_item_state(import.id, 2, ImportItemState::Published, None)
+        .await
+        .unwrap();
+    // D: "published", but the file is gone (removed by someone meanwhile).
+    catalog
+        .set_import_item_state(import.id, 3, ImportItemState::Published, None)
+        .await
+        .unwrap();
+    // E: untouched ("planned").
+    assert_eq!(library_total(&env).await, 0);
+
+    // Restart: recovery brings every file to a consistent state.
+    let app = env.restart();
+    app.recover().await.unwrap();
+    let recovered = app.get_import(import.id).await.unwrap();
+    assert_eq!(recovered.status, ImportStatus::Planned, "{recovered:?}");
+    assert!(recovered.message.unwrap().contains("interrupted"));
+    assert_eq!(staging_files(&env), 0, "partial and staged copies removed");
+    assert_eq!(recovered.summary.committed, 1, "C entered after verification");
+    assert_eq!(library_total(&env).await, 1);
+    let stale = app.get_job(job.id).await.unwrap();
+    assert_eq!(stale.status, JobStatus::Interrupted, "the dead job is marked");
+
+    // Continue: the rest is copied, nothing twice.
+    let (done, job) = copy(&app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+    assert_eq!((done.status, done.summary.committed), (ImportStatus::Finished, 5));
+    let files = snapshot(&env.target());
+    assert_eq!(
+        files.keys().cloned().collect::<Vec<_>>(),
+        ["A.jpg", "B.jpg", "C.jpg", "D.jpg", "E.jpg"]
+    );
+    for (name, (bytes, _)) in &files {
+        assert_eq!(bytes, &fs::read(src.join(name)).unwrap());
+    }
+    assert_eq!(library_total(&env).await, 5);
+    assert_eq!(staging_files(&env), 0);
+}
+
+#[tokio::test]
+async fn a_plan_interrupted_by_a_crash_is_dropped() {
+    let env = env().await;
+    put(&env.source(), "IMG_1.jpg", b"one", 3);
+    let import = plan(&env, ImportLayout::Flat).await;
+    let catalog: Arc<dyn CatalogRepository> = env.catalog.clone();
+    catalog
+        .set_import_status(import.id, ImportStatus::Planning, None, None, None)
+        .await
+        .unwrap();
+    let app = env.restart();
+    app.recover().await.unwrap();
+    let after = app.get_import(import.id).await.unwrap();
+    assert_eq!(after.status, ImportStatus::Failed);
+    assert_eq!(after.summary.files, 0, "plan items dropped");
+    assert!(matches!(app.start_import(import.id).await, Err(AppError::Conflict(_))));
+    app.discard_import(import.id).await.unwrap();
+    assert!(snapshot(&env.target()).is_empty());
+}

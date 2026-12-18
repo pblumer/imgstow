@@ -292,8 +292,12 @@ async fn cancellation_stops_the_walk() {
 }
 
 #[test]
-fn capabilities_are_read_only_in_m0() {
-    let caps = FilesystemStorage::new().capabilities(AccessMode::ReadWrite);
-    assert!(caps.read && caps.list && caps.local_path_access);
-    assert!(!caps.write && !caps.delete);
+fn only_managed_roots_take_new_files_and_nothing_is_deleted() {
+    let storage = FilesystemStorage::new();
+    let referenced = storage.capabilities(AccessMode::ReadOnly);
+    assert!(referenced.read && referenced.list && referenced.local_path_access);
+    assert!(!referenced.write && !referenced.delete);
+    let managed = storage.capabilities(AccessMode::ReadWrite);
+    assert!(managed.write && managed.atomic_rename);
+    assert!(!managed.delete, "imgstow never deletes originals");
 }

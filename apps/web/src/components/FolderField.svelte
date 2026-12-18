@@ -2,7 +2,12 @@
   import { app } from '../lib/state.svelte';
   import { canPickFolder, pickFolder } from '../lib/platform';
 
-  let { value = $bindable(''), id }: { value: string; id: string } = $props();
+  let {
+    value = $bindable(''),
+    id,
+    label,
+    hint,
+  }: { value: string; id: string; label?: string; hint?: string } = $props();
 
   const native = canPickFolder();
   const roots = $derived(app.system?.folder_policy === 'allow_list' ? app.system.media_roots : []);
@@ -18,7 +23,7 @@
 </script>
 
 <div class="field">
-  <label for={id}>{app.t('folder.label')}</label>
+  <label for={id}>{label ?? app.t('folder.label')}</label>
   <div class="row">
     <input
       {id}
@@ -34,7 +39,9 @@
     {/if}
   </div>
   <span class="hint" id="{id}-hint">
-    {roots.length > 0 ? app.t('folder.hintServer', { roots: roots.join(', ') }) : app.t('folder.hintLocal')}
+    {hint ? `${hint} ` : ''}{roots.length > 0
+      ? app.t('folder.hintServer', { roots: roots.join(', ') })
+      : app.t('folder.hintLocal')}
   </span>
 </div>
 

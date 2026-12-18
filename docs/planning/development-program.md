@@ -73,8 +73,12 @@ Order chosen by risk and dependency:
    a rescan leaves removed media out while unchanged; files are never touched
    (LIB-03.6; ADR 0015). The intent/journal protocol (CAT-05) moves to item 6, with
    the first operations that write files.
-6. Managed library with import copy and IMP-01 wizard, with the intent/journal
-   protocol for its file writes (LIB-01.2, IMP-01, CAT-05).
+6. DONE — managed folders and an import wizard: plan (dry run) with counts, sizes,
+   duplicates and renamed files, then a copy through a per-file journal (staging,
+   checksum verification, publish without replacing, catalog commit) with recovery
+   at start and resume; sources are only read (LIB-01.2, IMP-01, CAT-05; ADR 0016).
+   Open: drag and drop/browser upload, MTP/PTP, later re-verification of managed
+   files.
 7. Bit-identical duplicates by hash (LIB-03.5, first part).
 8. Catalog export (metadata-only) and XMP sidecars in a protected area (LIB-04.2,
    LIB-04.4).
@@ -110,7 +114,7 @@ Order chosen by risk and dependency:
 | CAT-02 | SHA-256 integrity, path traversal/symlink/collision/reserved-name/Unicode protection | M0 | domain and storage tests | Verified (Unix) |
 | CAT-03 | Reconciliation distinguishes unreachable, missing, changed; no purge after a failed scan; external changes keep provenance | M0 | scan tests | Verified (damaged/archived states planned) |
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
-| CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no file writes yet; the trash only changes the catalog; follows with the managed import) |
+| CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Implemented for imports (per-file journal, recovery at start; crash tests for every state); deletes in managed storage follow with their own journal steps |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks, tags and albums; ADR 0012, 0013) |
 | CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
 
@@ -119,7 +123,7 @@ Order chosen by risk and dependency:
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | LIB-01.1 | Reference existing folders recursively in place, read-only | M0 | originals byte-identical after scans | Verified |
-| LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Planned |
+| LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Implemented (four layouts, numbered names on collisions incl. case variants) |
 | LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; NAS not tested |
 | LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
 | LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | `timeline_groups_by_local_day_with_filters_and_random_access`, `web: timeline.test.ts` | Implemented (ADR 0011) |
@@ -165,7 +169,7 @@ Order chosen by risk and dependency:
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | Planned |
+| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | In Progress (local folders incl. mounted cards; drag and drop, upload and MTP/PTP open) |
 | IMP-02 | Apple Photos via PhotoKit (macOS) and exported folders | M4 | Planned |
 | IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | Planned |
 | IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | Planned |
