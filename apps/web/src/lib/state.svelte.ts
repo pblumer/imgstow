@@ -1,6 +1,6 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, upsertJob, type TimelineQuery } from './api';
 import type {
   AssetDetail,
@@ -8,8 +8,10 @@ import type {
   FolderNode,
   Job,
   JobItemIssue,
+  AssetVersion,
   KindFilter,
   Library,
+  TagCount,
   StorageRoot,
   SystemInfo,
   Timeline,
@@ -18,11 +20,23 @@ import type {
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
+import { markQuery, type Change, type MarkFilter } from './organize';
 import { dayStarts, locate, type GroupBy } from './timeline';
 import { ancestors } from './tree';
 
 /** What the grid shows: the whole library or one folder of a referenced folder. */
-export type View = { kind: 'all' } | { kind: 'folder'; folder: string; path: string };
+export type View = { kind: 'all' } | { kind: 'folder'; folder: string; path: string } | { kind: 'tag'; tag: string };
+
+/** Most media one change may address (the server's limit). */
+export const MAX_SELECTION = 5000;
+/** Changes to more media than this are confirmed first (count and effect). */
+export const CONFIRM_ABOVE = 20;
+
+/** A change waiting for confirmation, or one that met conflicts. */
+export interface PendingChange {
+  change: Change;
+  items: AssetVersion[];
+}
 
 export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready';
 
@@ -70,6 +84,21 @@ export class AppState {
   total = $derived(this.timeline?.total ?? 0);
   /** Kind filter of the grid (not persisted: a reload shows everything again). */
   kind = $state<KindFilter | null>(null);
+  /** Minimum stars (0 = any) and mark filter; per session like the kind filter. */
+  minRating = $state(0);
+  mark = $state<MarkFilter>('all');
+  tags = $state.raw<TagCount[]>([]);
+  /** Selected media by id, with the revision a change will be based on. */
+  readonly selection = new SvelteMap<string, number>();
+  /** Start of a range selection (Shift). */
+  private anchor = -1;
+  /** A large change awaiting confirmation. */
+  pendingChange = $state.raw<PendingChange | null>(null);
+  /** Media changed elsewhere meanwhile; the user decides whether to apply anyway. */
+  conflict = $state.raw<PendingChange | null>(null);
+  private assetsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Ids from `assets` events collected until the debounced reload. */
+  private changedIds: string[] = [];
   private starts: number[] = [];
   /** Loaded pages by page number; any page is reachable directly (day + offset). */
   // Plain collections on purpose: a page load bumps `pagesVersion` once instead
@@ -215,7 +244,7 @@ export class AppState {
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
     this.connectEvents(id);
-    await Promise.all([this.reloadAssets(), this.loadTrees()]);
+    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
@@ -294,7 +323,212 @@ export class AppState {
           : null,
       kind: this.kind,
       order: this.settings.order,
+      minRating: this.minRating,
+      ...markQuery(this.mark),
+      tag: view.kind === 'tag' ? view.tag : null,
     };
+  }
+
+  async setMinRating(value: number): Promise<void> {
+    if (value === this.minRating) return;
+    this.minRating = value;
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async setMark(value: MarkFilter): Promise<void> {
+    if (value === this.mark) return;
+    this.mark = value;
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  /** Sidebar "Favourites": the whole library with the favourite mark filter. */
+  async showFavorites(): Promise<void> {
+    this.view = { kind: 'all' };
+    this.mark = 'favorite';
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async clearFilters(): Promise<void> {
+    this.kind = null;
+    this.minRating = 0;
+    this.mark = 'all';
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async showTag(tag: string): Promise<void> {
+    this.view = { kind: 'tag', tag };
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async loadTags(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const tags = await this.api.tags(library);
+      if (library === this.libraryId) this.tags = tags;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  // ----- selection -----------------------------------------------------------
+
+  /** Click or arrow key: only this item is selected and focused. */
+  selectOnly(index: number): void {
+    const asset = this.assetAt(index);
+    if (!asset) return;
+    this.selection.clear();
+    this.selection.set(asset.id, asset.revision);
+    this.anchor = index;
+    void this.select(index);
+  }
+
+  /** Ctrl/Cmd+click: adds or removes one item. */
+  toggleSelected(index: number): void {
+    const asset = this.assetAt(index);
+    if (!asset) return;
+    if (this.selection.has(asset.id)) this.selection.delete(asset.id);
+    else this.selection.set(asset.id, asset.revision);
+    this.anchor = index;
+    void this.select(index);
+  }
+
+  /** Shift+click or Shift+arrow: the range from the anchor; loads unloaded pages of it. */
+  async selectRange(index: number, additive = false): Promise<void> {
+    const anchor = this.anchor >= 0 ? this.anchor : index;
+    const from = Math.min(anchor, index);
+    const to = Math.max(anchor, index);
+    if (to - from + 1 > MAX_SELECTION) {
+      this.error = this.t('select.tooMany', { max: MAX_SELECTION });
+      return;
+    }
+    const generation = this.generation;
+    await this.loadPages(from, to);
+    if (generation !== this.generation) return;
+    if (!additive) this.selection.clear();
+    for (let i = from; i <= to; i++) {
+      const asset = this.assetAt(i);
+      if (asset) this.selection.set(asset.id, asset.revision);
+    }
+    this.anchor = anchor;
+    void this.select(index);
+  }
+
+  /** Ctrl+A: everything in the view, up to the batch limit. */
+  async selectAll(): Promise<void> {
+    if (this.total === 0) return;
+    if (this.total > MAX_SELECTION) {
+      this.error = this.t('select.tooMany', { max: MAX_SELECTION });
+      return;
+    }
+    this.anchor = 0;
+    await this.selectRange(this.total - 1);
+  }
+
+  clearSelection(): void {
+    this.selection.clear();
+    const focused = this.assetAt(this.selected);
+    if (focused) this.selection.set(focused.id, focused.revision);
+  }
+
+  isSelected(id: string): boolean {
+    return this.selection.has(id);
+  }
+
+  /** Loads all pages of an index range (for range selection), without trimming. */
+  private async loadPages(from: number, to: number): Promise<void> {
+    const library = this.libraryId;
+    const timeline = this.timeline;
+    if (!library || !timeline) return;
+    const generation = this.generation;
+    const query = this.query;
+    const missing: number[] = [];
+    for (let p = Math.floor(from / PAGE); p <= Math.floor(to / PAGE); p++) if (!this.pages.has(p)) missing.push(p);
+    const loaded = await Promise.all(missing.map((p) => this.fetchPage(library, query, timeline, this.starts, p)));
+    if (generation !== this.generation) return;
+    missing.forEach((p, i) => this.pages.set(p, loaded[i]!));
+    if (missing.length > 0) this.pagesVersion++;
+  }
+
+  // ----- ratings, flags and tags --------------------------------------------
+
+  /** What a change applies to: the selection, or the focused item. */
+  private targets(): AssetVersion[] {
+    if (this.selection.size > 0) return [...this.selection].map(([id, revision]) => ({ id, revision }));
+    const focused = this.assetAt(this.selected);
+    return focused ? [{ id: focused.id, revision: focused.revision }] : [];
+  }
+
+  /** True when every target that is loaded is a favourite (for the toggle). */
+  targetsAllFavorite(): boolean {
+    const ids = this.targets().map((t) => t.id);
+    if (ids.length === 0) return false;
+    if (this.detail && ids.length === 1 && ids[0] === this.detail.id) return this.detail.favorite;
+    for (const items of this.pages.values()) {
+      for (const a of items) if (!a.favorite && this.selection.has(a.id)) return false;
+    }
+    return true;
+  }
+
+  /** Applies a change to the selection; large selections are confirmed first. */
+  async change(change: Change): Promise<void> {
+    const items = this.targets();
+    if (items.length === 0) return;
+    if (items.length > CONFIRM_ABOVE) {
+      this.pendingChange = { change, items };
+      return;
+    }
+    await this.apply({ change, items });
+  }
+
+  async confirmPending(): Promise<void> {
+    const pending = this.pendingChange;
+    this.pendingChange = null;
+    if (pending) await this.apply(pending);
+  }
+
+  /** After a conflict: applies the change on top of the current revisions. */
+  async applyDespiteConflict(): Promise<void> {
+    const conflict = this.conflict;
+    this.conflict = null;
+    if (conflict) await this.apply(conflict);
+  }
+
+  private async apply({ change, items }: PendingChange): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const result = await this.api.changeAssets(library, { ...change, items });
+      for (const v of result.updated) if (this.selection.has(v.id)) this.selection.set(v.id, v.revision);
+      for (const id of result.missing) this.selection.delete(id);
+      if (result.conflicts.length > 0) this.conflict = { change, items: result.conflicts };
+      if (result.missing.length > 0) this.error = this.tp('change.missing', result.missing.length);
+      await this.afterAssetsChanged([...result.updated.map((v) => v.id)]);
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** Reloads what shows changed media: visible pages, tags, the details panel. */
+  private async afterAssetsChanged(ids: string[]): Promise<void> {
+    const focusedId = this.detail?.id;
+    await Promise.all([this.reloadAssets(), this.loadTags()]);
+    if (focusedId && ids.includes(focusedId)) await this.refreshDetail(focusedId);
+  }
+
+  private async refreshDetail(id: string): Promise<void> {
+    const request = ++this.detailRequest;
+    try {
+      const detail = await this.api.asset(id);
+      if (request === this.detailRequest) this.detail = detail;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
   }
 
   async setKind(kind: KindFilter | null): Promise<void> {
@@ -328,6 +562,7 @@ export class AppState {
 
   async showAll(): Promise<void> {
     this.view = { kind: 'all' };
+    if (this.mark === 'favorite') this.mark = 'all';
     this.resetTimeline();
     await this.reloadAssets();
   }
@@ -368,6 +603,8 @@ export class AppState {
   private resetTimeline(): void {
     this.generation++;
     this.selected = -1;
+    this.selection.clear();
+    this.anchor = -1;
     this.detail = null;
     this.timeline = null;
     this.starts = [];
@@ -501,6 +738,11 @@ export class AppState {
     });
     // Events were missed (slow client or reconnect): read the state again.
     source.addEventListener('resync', () => void this.poll());
+    // Ratings, flags or tags changed (here or in another window).
+    source.addEventListener('assets', (event) => {
+      const { ids } = JSON.parse((event as MessageEvent<string>).data) as { ids: string[] };
+      this.onAssetsEvent(library, ids);
+    });
     source.addEventListener('open', () => {
       if (interrupted) void this.poll();
       interrupted = false;
@@ -517,9 +759,23 @@ export class AppState {
     this.events = source;
   }
 
+  private onAssetsEvent(library: string, ids: string[]): void {
+    if (library !== this.libraryId) return;
+    this.changedIds.push(...ids);
+    if (this.assetsTimer) clearTimeout(this.assetsTimer);
+    this.assetsTimer = setTimeout(() => {
+      this.assetsTimer = null;
+      const changed = this.changedIds;
+      this.changedIds = [];
+      void this.afterAssetsChanged(changed);
+    }, 300);
+  }
+
   private disconnectEvents(): void {
     this.events?.close();
     this.events = null;
+    if (this.assetsTimer) clearTimeout(this.assetsTimer);
+    this.assetsTimer = null;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
   }

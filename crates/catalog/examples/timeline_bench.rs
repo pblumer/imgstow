@@ -13,7 +13,7 @@
 use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_catalog::SqliteCatalog;
-use imgstow_domain::{AccessMode, Availability, LibraryId, StorageRootId};
+use imgstow_domain::{AccessMode, Availability, LibraryId, StorageRootId, TagPath};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -145,6 +145,73 @@ async fn main() {
         cat.list_assets(lib, &month, &PageStart::Beginning, 200).await.unwrap();
     })
     .await;
+
+    // Ratings, favourites and tags (ADR 0012).
+    let five = TimelineFilter {
+        min_rating: Some(5),
+        ..TimelineFilter::default()
+    };
+    let favorites = TimelineFilter {
+        favorite: true,
+        ..TimelineFilter::default()
+    };
+    measure("5 stars: days", || async {
+        cat.timeline_days(lib, &five).await.unwrap();
+    })
+    .await;
+    measure("5 stars: first page + total", || async {
+        cat.list_assets(lib, &five, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("favourites: days", || async {
+        cat.timeline_days(lib, &favorites).await.unwrap();
+    })
+    .await;
+    // One batch of 5000 media (the largest the API accepts) gets a tag.
+    let mut items: Vec<AssetVersion> = Vec::new();
+    let mut at = PageStart::Beginning;
+    while items.len() < 5000 {
+        let page = cat.list_assets(lib, &all, &at, 1000).await.unwrap();
+        items.extend(page.items.iter().map(|a| AssetVersion {
+            id: a.id,
+            revision: a.revision,
+        }));
+        match page.next_cursor {
+            Some(cursor) => at = PageStart::Cursor(cursor),
+            None => break,
+        }
+    }
+    let started = Instant::now();
+    let result = cat
+        .update_assets(
+            lib,
+            &items,
+            &AssetChanges {
+                rating: Some(3),
+                add_tags: vec![TagPath::new("Bench/Tag").unwrap()],
+                ..AssetChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    println!(
+        "{:<48} {:>8.1} ms ({} updated)",
+        "batch change of 5000 (rating + tag)",
+        started.elapsed().as_secs_f64() * 1000.0,
+        result.updated.len()
+    );
+    let tagged = TimelineFilter {
+        tag: Some(TagPath::new("Bench").unwrap()),
+        ..TimelineFilter::default()
+    };
+    measure("tag Bench (5000): days", || async {
+        cat.timeline_days(lib, &tagged).await.unwrap();
+    })
+    .await;
+    measure("tag Bench (5000): first page + total", || async {
+        cat.list_assets(lib, &tagged, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
     catalog.close().await;
 }
 
@@ -226,5 +293,10 @@ async fn generate(data_dir: &std::path::Path, library: LibraryId, root: StorageR
     .await
     .expect("locations");
     sqlx::query("ANALYZE").execute(&pool).await.expect("analyze");
+    // Organisation marks: ratings spread over 0..5, every 20th a favourite.
+    sqlx::query("UPDATE assets SET rating = (rowid * 7) % 6, favorite = (rowid % 20 = 0)")
+        .execute(&pool)
+        .await
+        .expect("marks");
     pool.close().await;
 }

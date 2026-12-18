@@ -1,7 +1,9 @@
 <script lang="ts">
   import { thumbnailUrl } from '../lib/api';
+  import type { AssetSummary } from '../lib/api-types';
   import { formatCapture, formatDuration } from '../lib/format';
   import { blockAt, layout, navigate, scrollToReveal, visible } from '../lib/grid';
+  import { shortcutChange } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import { sectionLabel, sections } from '../lib/timeline';
   import Icon from './Icon.svelte';
@@ -41,20 +43,55 @@
     if (top !== null) viewport.scrollTop = top + (top > 0 ? PADDING : 0);
   }
 
+  const modifier = (event: KeyboardEvent | MouseEvent) => event.ctrlKey || event.metaKey;
+
   function onKeydown(event: KeyboardEvent) {
+    if (modifier(event) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      void app.selectAll();
+      return;
+    }
+    if (event.key === 'Escape' && app.selection.size > 1) {
+      event.preventDefault();
+      app.clearSelection();
+      return;
+    }
+    if (!modifier(event) && !event.altKey) {
+      const change = shortcutChange(event.key, app.targetsAllFavorite());
+      if (change && (app.selection.size > 0 || app.selected >= 0)) {
+        event.preventDefault();
+        void app.change(change);
+        return;
+      }
+    }
     const next = navigate(event.key, Math.max(0, app.selected), grid, height);
     if (next === null) return;
     event.preventDefault();
     reveal(next);
-    void app.select(next);
+    if (event.shiftKey) void app.selectRange(next);
+    else app.selectOnly(next);
   }
 
   // One click handler on the listbox instead of one per tile.
   function onClick(event: MouseEvent) {
     const tile = (event.target as Element | null)?.closest<HTMLElement>('[data-index]');
     if (!tile) return;
-    void app.select(Number(tile.dataset.index));
+    const index = Number(tile.dataset.index);
+    if (event.shiftKey) void app.selectRange(index, modifier(event));
+    else if (modifier(event)) app.toggleSelected(index);
+    else app.selectOnly(index);
     viewport?.focus({ preventScroll: true });
+  }
+
+  /** Name, date and marks (the badges are hidden from screen readers). */
+  function label(asset: AssetSummary): string {
+    const parts = [
+      app.t('grid.item', { name: asset.file_name, date: formatCapture(app.locale, asset.capture_local, 'short') }),
+    ];
+    if (asset.rating > 0) parts.push(app.tp('rating.stars', asset.rating));
+    if (asset.favorite) parts.push(app.t('favorite.label'));
+    if (asset.flag !== 'none') parts.push(app.t(`flag.${asset.flag}`));
+    return parts.join(', ');
   }
 
   function markFailed(id: string) {
@@ -64,6 +101,12 @@
 
 {#if count === 0 && !app.timeline}
   <div class="empty" aria-busy="true"></div>
+{:else if count === 0 && (app.minRating > 0 || app.mark !== 'all')}
+  <div class="empty" role="status">
+    <Icon name="image" size={36} />
+    <p>{app.t('grid.emptyFiltered')}</p>
+    <button class="button" type="button" onclick={() => void app.clearFilters()}>{app.t('grid.clearFilters')}</button>
+  </div>
 {:else if count === 0 && app.kind}
   <div class="empty" role="status">
     <Icon name={app.kind === 'videos' ? 'video' : 'image'} size={36} />
@@ -100,6 +143,7 @@
     onkeydown={onKeydown}
     onclick={onClick}
     role="listbox"
+    aria-multiselectable="true"
     tabindex="0"
     aria-label={app.t('grid.label')}
     aria-activedescendant={app.selected >= 0 ? `asset-${app.selected}` : undefined}
@@ -126,15 +170,14 @@
           data-index={index}
           tabindex="-1"
           class="tile"
-          class:selected={index === app.selected}
+          class:focused={index === app.selected}
+          class:selected={asset ? app.isSelected(asset.id) : false}
           class:unavailable={asset && !asset.available}
           role="option"
-          aria-selected={index === app.selected}
+          aria-selected={asset ? app.isSelected(asset.id) : false}
           aria-setsize={count}
           aria-posinset={index + 1}
-          aria-label={asset
-            ? app.t('grid.item', { name: asset.file_name, date: formatCapture(app.locale, asset.capture_local, 'short') })
-            : app.t('common.loading')}
+          aria-label={asset ? label(asset) : app.t('common.loading')}
           style:top="{item.top}px"
           style:left="{item.left}px"
           style:width="{grid.cell - GAP}px"
@@ -152,6 +195,14 @@
             {/if}
             {#if asset.kind === 'video'}
               <span class="badge"><Icon name="video" size={13} />{asset.duration_ms != null ? formatDuration(asset.duration_ms) : ''}</span>
+            {/if}
+            {#if asset.rating > 0 || asset.favorite || asset.flag !== 'none'}
+              <span class="marks" aria-hidden="true">
+                {#if asset.flag === 'pick'}<span class="pick">✓</span>{/if}
+                {#if asset.flag === 'reject'}<span class="reject">✕</span>{/if}
+                {#if asset.favorite}<span class="fav">♥</span>{/if}
+                {#if asset.rating > 0}<span>★{asset.rating}</span>{/if}
+              </span>
             {/if}
             {#if !asset.available}
               <span class="badge left"><Icon name="offline" size={13} /><span class="visually-hidden">{app.t('grid.unavailable')}</span></span>
@@ -235,6 +286,38 @@
     box-shadow:
       inset 0 0 0 3px var(--accent),
       inset 0 0 0 5px var(--surface);
+  }
+  /* Focus inside a multi-selection: a dashed outline on top of the ring. */
+  .tile.focused:not(.selected)::after {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .tile.focused.selected::after {
+    box-shadow:
+      inset 0 0 0 3px var(--accent),
+      inset 0 0 0 5px var(--surface),
+      inset 0 0 0 7px var(--accent);
+  }
+  .marks {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    display: inline-flex;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.6);
+    color: #fff;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .marks .fav {
+    color: #ff8fa3;
+  }
+  .marks .pick {
+    color: #8fe3a0;
+  }
+  .marks .reject {
+    color: #ffb08f;
   }
   .tile.unavailable img {
     opacity: 0.45;

@@ -1,8 +1,8 @@
 //! Records exchanged between the application layer, its ports and hosts.
 
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId,
+    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
+    MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -127,6 +127,12 @@ pub struct AssetSummary {
     pub duration_ms: Option<u64>,
     /// Whether at least one location is present on a reachable root.
     pub available: bool,
+    /// Stars 0 (unrated) to 5.
+    pub rating: u8,
+    pub favorite: bool,
+    pub flag: Flag,
+    /// Optimistic concurrency token; send it back with changes.
+    pub revision: u64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -156,6 +162,8 @@ pub struct AssetDetail {
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
     pub locations: Vec<AssetLocationView>,
+    /// Tag paths, sorted.
+    pub tags: Vec<String>,
 }
 
 /// Restricts a timeline to one folder of a storage root.
@@ -216,6 +224,71 @@ pub struct TimelineFilter {
     pub folder: Option<FolderFilter>,
     pub kind: Option<KindFilter>,
     pub order: TimelineOrder,
+    /// At least this many stars (1 to 5).
+    pub min_rating: Option<u8>,
+    /// Only favourites.
+    pub favorite: bool,
+    pub flag: Option<Flag>,
+    /// This tag or any tag below it.
+    pub tag: Option<TagPath>,
+}
+
+impl TimelineFilter {
+    /// True when only folder, kind and order are set (the whole-library day
+    /// counts can then be read from the maintained table).
+    pub fn is_plain(&self) -> bool {
+        self.folder.is_none()
+            && self.min_rating.is_none()
+            && !self.favorite
+            && self.flag.is_none()
+            && self.tag.is_none()
+    }
+}
+
+/// Changes applied to several assets at once. Absent fields stay unchanged.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssetChanges {
+    pub rating: Option<u8>,
+    pub favorite: Option<bool>,
+    pub flag: Option<Flag>,
+    pub add_tags: Vec<TagPath>,
+    pub remove_tags: Vec<TagPath>,
+}
+
+impl AssetChanges {
+    pub fn is_empty(&self) -> bool {
+        self.rating.is_none()
+            && self.favorite.is_none()
+            && self.flag.is_none()
+            && self.add_tags.is_empty()
+            && self.remove_tags.is_empty()
+    }
+}
+
+/// An asset and the revision a change is based on (or its new revision).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AssetVersion {
+    pub id: AssetId,
+    pub revision: u64,
+}
+
+/// Outcome of a batch change: every requested asset is in exactly one list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct BatchUpdateResult {
+    /// Changed assets with their new revision.
+    pub updated: Vec<AssetVersion>,
+    /// Assets changed elsewhere since the given revision (current revision);
+    /// nothing was applied to them.
+    pub conflicts: Vec<AssetVersion>,
+    /// Assets not found in this library.
+    pub missing: Vec<AssetId>,
+}
+
+/// A tag with the number of assets carrying it directly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct TagCount {
+    pub path: String,
+    pub count: u64,
 }
 
 /// Where a page of a timeline starts.

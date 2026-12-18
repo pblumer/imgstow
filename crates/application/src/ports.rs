@@ -67,6 +67,16 @@ pub trait CatalogRepository: Send + Sync {
         start: &PageStart,
         limit: u32,
     ) -> AppResult<AssetPage>;
+    /// Applies `changes` to every asset whose revision still matches, in one
+    /// transaction; reports conflicts and unknown assets per item.
+    async fn update_assets(
+        &self,
+        library: LibraryId,
+        items: &[AssetVersion],
+        changes: &AssetChanges,
+    ) -> AppResult<BatchUpdateResult>;
+    /// Tags of a library with their asset counts, sorted by path.
+    async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>>;
     /// Media per local capture day, in the filter's order.
     async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>>;
     /// Present files per folder of a storage root.

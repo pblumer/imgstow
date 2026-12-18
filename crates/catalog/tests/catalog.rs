@@ -5,8 +5,8 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, Presence, RelativeMediaPath, StorageRootId,
+    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
+    MediaFormat, Presence, RelativeMediaPath, StorageRootId, TagPath,
 };
 use std::collections::HashSet;
 use time::OffsetDateTime;
@@ -801,4 +801,167 @@ async fn library_day_counts_follow_inserts_and_changed_capture_days() {
         .unwrap()
         .total;
     assert_eq!(total, Some(3));
+}
+
+fn tag(path: &str) -> TagPath {
+    TagPath::new(path).unwrap()
+}
+
+#[tokio::test]
+async fn batch_changes_use_revisions_and_maintain_tags() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let (a, _) = add(&f, job, "a.jpg", "2024:01:01 10:00:00", 1).await;
+    let (b, _) = add(&f, job, "b.jpg", "2024:01:02 10:00:00", 2).await;
+    let (c, _) = add(&f, job, "c.jpg", "2024:01:03 10:00:00", 3).await;
+    let summary = |id: AssetId| {
+        let catalog = &f.catalog;
+        async move { catalog.get_asset(id).await.unwrap().unwrap() }
+    };
+    let rev = |d: &AssetDetail| AssetVersion {
+        id: d.summary.id,
+        revision: d.summary.revision,
+    };
+    let (da, db) = (summary(a).await, summary(b).await);
+    assert_eq!(
+        (da.summary.rating, da.summary.favorite, da.summary.flag),
+        (0, false, Flag::None)
+    );
+
+    let changes = AssetChanges {
+        rating: Some(4),
+        favorite: Some(true),
+        add_tags: vec![tag("Reisen/Italien/Rom"), tag("Familie")],
+        ..AssetChanges::default()
+    };
+    let unknown = AssetVersion {
+        id: AssetId::new(),
+        revision: 1,
+    };
+    let result = f
+        .catalog
+        .update_assets(f.library, &[rev(&da), rev(&db), unknown], &changes)
+        .await
+        .unwrap();
+    assert_eq!(result.updated.len(), 2);
+    assert_eq!(result.missing, vec![unknown.id]);
+    let da2 = summary(a).await;
+    assert_eq!(da2.summary.revision, da.summary.revision + 1);
+    assert_eq!((da2.summary.rating, da2.summary.favorite), (4, true));
+    assert_eq!(da2.tags, vec!["Familie".to_owned(), "Reisen/Italien/Rom".to_owned()]);
+
+    // A stale revision is a conflict: nothing applied, current revision reported.
+    let stale = f
+        .catalog
+        .update_assets(
+            f.library,
+            &[rev(&da)],
+            &AssetChanges {
+                rating: Some(1),
+                ..AssetChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale.conflicts, vec![rev(&da2)]);
+    assert_eq!(summary(a).await.summary.rating, 4);
+
+    // Same tag in another spelling is the same tag; the first spelling stays.
+    let dc = summary(c).await;
+    f.catalog
+        .update_assets(
+            f.library,
+            &[rev(&dc)],
+            &AssetChanges {
+                flag: Some(Flag::Pick),
+                add_tags: vec![tag("reisen/italien")],
+                ..AssetChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    let tags = f.catalog.list_tags(f.library).await.unwrap();
+    let tags: Vec<(&str, u64)> = tags.iter().map(|t| (t.path.as_str(), t.count)).collect();
+    assert_eq!(
+        tags,
+        vec![("Familie", 2), ("reisen/italien", 1), ("Reisen/Italien/Rom", 2)]
+    );
+
+    // Filters: rating, favourite, flag, tag including descendants.
+    let ids = |filter: TimelineFilter| {
+        let catalog = &f.catalog;
+        let library = f.library;
+        async move {
+            let mut ids: Vec<AssetId> = catalog
+                .list_assets(library, &filter, &PageStart::Beginning, 50)
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|s| s.id)
+                .collect();
+            ids.sort();
+            ids
+        }
+    };
+    let sorted = |mut v: Vec<AssetId>| {
+        v.sort();
+        v
+    };
+    let with = |edit: fn(&mut TimelineFilter)| {
+        let mut filter = all();
+        edit(&mut filter);
+        filter
+    };
+    assert_eq!(ids(with(|f| f.min_rating = Some(4))).await, sorted(vec![a, b]));
+    assert_eq!(ids(with(|f| f.favorite = true)).await, sorted(vec![a, b]));
+    assert_eq!(ids(with(|f| f.flag = Some(Flag::Pick))).await, vec![c]);
+    assert_eq!(
+        ids(with(|f| f.tag = Some(TagPath::new("REISEN/Italien").unwrap()))).await,
+        sorted(vec![a, b, c]),
+        "tag filter includes tags below it, case-insensitive"
+    );
+    assert_eq!(
+        ids(with(|f| f.tag = Some(TagPath::new("Reisen/Italien/Rom").unwrap()))).await,
+        sorted(vec![a, b])
+    );
+    assert_eq!(
+        ids(with(|f| f.tag = Some(TagPath::new("Reise").unwrap()))).await,
+        vec![],
+        "no prefix match"
+    );
+    let days = f
+        .catalog
+        .timeline_days(f.library, &with(|f| f.favorite = true))
+        .await
+        .unwrap();
+    assert_eq!(
+        days.iter().map(|d| d.count).sum::<u64>(),
+        2,
+        "filtered summary is counted live"
+    );
+
+    // Removing the last use of a tag deletes it.
+    let dc = summary(c).await;
+    f.catalog
+        .update_assets(
+            f.library,
+            &[rev(&dc)],
+            &AssetChanges {
+                remove_tags: vec![tag("Reisen/Italien")],
+                ..AssetChanges::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(summary(c).await.tags.is_empty());
+    let paths: Vec<String> = f
+        .catalog
+        .list_tags(f.library)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.path)
+        .collect();
+    assert_eq!(paths, vec!["Familie".to_owned(), "Reisen/Italien/Rom".to_owned()]);
 }

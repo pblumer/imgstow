@@ -191,8 +191,11 @@ headers, bounded parallel scan, non-blocking thumbnail pre-generation; 200 JPEGs
 error dialog; job progress via SSE (`/libraries/{id}/events`, polling only as fallback);
 scan history dialog (status bar → history icon) (PR #3); timeline by local day with
 year/month/day sections, newest/oldest, photo/video filter, random access by day +
-offset, day-count table, 100k/1M benchmark (ADR 0011, branch `claude/m1-timeline`).
-Next: ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
+offset, day-count table, 100k/1M benchmark (ADR 0011, PR #4); stars, favourites,
+picks/rejects and hierarchical tags with multi-select, keyboard marks (0-5, F, P, X, U),
+batch changes with revisions and a conflict dialog, rating/mark/tag filters, tag tree,
+`assets` SSE event (ADR 0012, branch `claude/m1-ratings-tags`).
+Next: albums (LIB-03.1) and smart albums, trash + intent journal, managed import, duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 

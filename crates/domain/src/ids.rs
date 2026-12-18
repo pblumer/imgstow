@@ -67,6 +67,7 @@ id_type!(
     "Identifier of one physical copy (file or object) of an asset."
 );
 id_type!(JobId, "Identifier of a durable background job.");
+id_type!(TagId, "Identifier of a tag within a library.");
 
 #[cfg(test)]
 mod tests {

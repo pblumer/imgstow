@@ -13,6 +13,27 @@ export type AddFolder = {
   path: string;
 };
 
+/**
+ * Changes for several media at once. Absent fields stay unchanged.
+ */
+export type AssetChangeRequest = {
+  /**
+   * Tag paths to add, e.g. `Travel/Italy`; created on first use.
+   */
+  add_tags?: string[] | null;
+  favorite?: boolean | null;
+  flag?: Flag | null;
+  /**
+   * Media with the revision the change is based on (1 to 5000).
+   */
+  items: AssetVersion[];
+  /**
+   * Stars 0 (clear) to 5.
+   */
+  rating?: number | null;
+  remove_tags?: string[] | null;
+};
+
 export type AssetDetail = AssetSummary & ({
   audio_codec?: string | null;
   camera_make?: string | null;
@@ -23,6 +44,10 @@ export type AssetDetail = AssetSummary & ({
   library_id: LibraryId;
   locations: AssetLocationView[];
   orientation?: number | null;
+  /**
+   * Tag paths, sorted.
+   */
+  tags: string[];
   video_codec?: string | null;
 });
 
@@ -71,11 +96,21 @@ export type AssetSummary = {
   capture_offset?: string | null;
   capture_source: CaptureTimeSource;
   duration_ms?: number | null;
+  favorite: boolean;
   file_name: string;
+  flag: Flag;
   format: MediaFormat;
   height?: number | null;
   id: AssetId;
   kind: MediaKind;
+  /**
+   * Stars 0 (unrated) to 5.
+   */
+  rating: number;
+  /**
+   * Optimistic concurrency token; send it back with changes.
+   */
+  revision: number;
   /**
    * Display dimensions after applying the EXIF orientation.
    */
@@ -83,9 +118,36 @@ export type AssetSummary = {
 };
 
 /**
+ * An asset and the revision a change is based on (or its new revision).
+ */
+export type AssetVersion = {
+  id: AssetId;
+  revision: number;
+};
+
+/**
  * Reachability of a storage root as last observed.
  */
 export type Availability = "unknown" | "online" | "offline";
+
+/**
+ * Outcome of a batch change: every requested asset is in exactly one list.
+ */
+export type BatchUpdateResult = {
+  /**
+   * Assets changed elsewhere since the given revision (current revision);
+   * nothing was applied to them.
+   */
+  conflicts: AssetVersion[];
+  /**
+   * Assets not found in this library.
+   */
+  missing: AssetId[];
+  /**
+   * Changed assets with their new revision.
+   */
+  updated: AssetVersion[];
+};
 
 export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged";
 
@@ -122,6 +184,11 @@ export type ErrorDetail = {
    */
   message: string;
 };
+
+/**
+ * Pick/reject decision while culling.
+ */
+export type Flag = "none" | "pick" | "reject";
 
 /**
  * One folder of a storage root's real directory structure (only folders that
@@ -296,6 +363,14 @@ export type SystemInfo = {
    */
   tools: ToolStatus[];
   version: string;
+};
+
+/**
+ * A tag with the number of assets carrying it directly.
+ */
+export type TagCount = {
+  count: number;
+  path: string;
 };
 
 /**

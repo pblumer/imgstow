@@ -18,6 +18,7 @@ corrections are fine.
 | [0009](0009-dependency-and-license-policy.md) | Dependency and license policy | Accepted |
 | [0010](0010-physical-folder-tree.md) | Physical folder tree from stored parent paths | Accepted |
 | [0011](0011-timeline-by-local-day-with-random-access.md) | Timeline by local capture day, day counts and random access | Accepted |
+| [0012](0012-ratings-flags-tags-and-optimistic-concurrency.md) | Ratings, flags, tags and optimistic batch changes | Accepted |
 
 Template:
 

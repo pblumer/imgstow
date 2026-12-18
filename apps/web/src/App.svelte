@@ -5,6 +5,7 @@
   import AssetGrid from './components/AssetGrid.svelte';
   import DetailsPanel from './components/DetailsPanel.svelte';
   import Icon from './components/Icon.svelte';
+  import ChangeDialogs from './components/ChangeDialogs.svelte';
   import IssuesDialog from './components/IssuesDialog.svelte';
   import JobHistoryDialog from './components/JobHistoryDialog.svelte';
   import Onboarding from './components/Onboarding.svelte';
@@ -70,6 +71,7 @@
   <AddFolderDialog bind:this={addFolder} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
+  <ChangeDialogs />
   <JobHistoryDialog bind:this={history} onIssues={(job) => void issues?.open(job)} />
 {/if}
 

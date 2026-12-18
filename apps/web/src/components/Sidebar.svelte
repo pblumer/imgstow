@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tagTree } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import FolderTree from './FolderTree.svelte';
   import Icon from './Icon.svelte';
@@ -7,6 +8,8 @@
 
   const busyFolders = $derived(new Set(app.activeJobs.map((j) => j.storage_root_id)));
   const missingTools = $derived((app.system?.tools ?? []).filter((t) => !t.available));
+  const tags = $derived(tagTree(app.tags));
+  const favoritesView = $derived(app.view.kind === 'all' && app.mark === 'favorite');
 </script>
 
 <nav class="sidebar" aria-label={app.t('sidebar.label')}>
@@ -14,14 +17,49 @@
     <h2>{app.t('sidebar.library')}</h2>
     <button
       class="item"
-      class:current={app.view.kind === 'all'}
+      class:current={app.view.kind === 'all' && !favoritesView}
       type="button"
-      aria-current={app.view.kind === 'all' ? 'page' : undefined}
+      aria-current={app.view.kind === 'all' && !favoritesView ? 'page' : undefined}
       onclick={() => void app.showAll()}
     >
       <Icon name="image" size={16} />
       {app.t('sidebar.allMedia')}
     </button>
+    <button
+      class="item"
+      class:current={favoritesView}
+      type="button"
+      aria-current={favoritesView ? 'page' : undefined}
+      onclick={() => void app.showFavorites()}
+    >
+      <Icon name="heart" size={16} />
+      {app.t('sidebar.favorites')}
+    </button>
+  </section>
+  <section>
+    <h2>{app.t('sidebar.tags')}</h2>
+    {#if tags.length === 0}
+      <p class="hint">{app.t('sidebar.noTags')}</p>
+    {:else}
+      <ul class="tags">
+        {#each tags as node (node.path)}
+          {@const current = app.view.kind === 'tag' && app.view.tag.toLowerCase() === node.path.toLowerCase()}
+          <li style:padding-left="{node.depth * 14}px">
+            <button
+              class="item"
+              class:current
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              onclick={() => void app.showTag(node.path)}
+            >
+              <Icon name="tag" size={14} />
+              <span class="name">{node.name}</span>
+              {#if node.count !== null}<span class="count">{node.count}</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </section>
   <section>
     <h2>{app.t('sidebar.folders')}</h2>
@@ -88,6 +126,29 @@
   }
   .current :global(svg) {
     color: var(--accent);
+  }
+  .tags {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .tags .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .count {
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .hint {
+    margin: 0;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    font-size: 12.5px;
   }
   .add {
     margin-top: var(--space-2);

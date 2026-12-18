@@ -13,10 +13,10 @@ use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
-    AssetDetail, AssetPage, FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, StorageRoot,
-    Timeline, TimelineFilter, TimelineOrder, ToolStatus,
+    AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, FolderFilter, FolderNode, Job, JobItemIssue,
+    KindFilter, Library, PageStart, StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus,
 };
-use imgstow_domain::{AssetId, JobId, LibraryId, StorageRootId};
+use imgstow_domain::{AssetId, Flag, JobId, LibraryId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
@@ -262,7 +262,8 @@ pub async fn list_jobs(
     responses(
         (status = 200, content_type = "text/event-stream", body = Job,
          description = "Server-sent events. `job`: a job of this library was created, made progress or \
-finished (data: the job). `resync`: events were missed; reload jobs and assets. A comment line is \
+finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). \
+`resync`: events were missed; reload jobs and assets. A comment line is \
 sent every 15 s to keep the connection open."),
         (status = 404, body = ErrorBody)),
     security(("session" = [])))]
@@ -288,6 +289,9 @@ pub async fn library_events(
             Delivery::Event(AppEvent::Job { job }) => Event::default()
                 .event("job")
                 .data(serde_json::to_string(&job).unwrap_or_default()),
+            Delivery::Event(AppEvent::Assets { ids, .. }) => Event::default()
+                .event("assets")
+                .data(serde_json::json!({ "ids": ids }).to_string()),
             Delivery::Missed => Event::default().event("resync").data("{}"),
         };
         Some((Ok(event), (events, sessions, token)))
@@ -350,6 +354,14 @@ pub struct TimelineQuery {
     pub kind: Option<KindFilter>,
     /// By local capture time, `newest` (default) or `oldest` first.
     pub order: Option<TimelineOrder>,
+    /// At least this many stars (1 to 5).
+    pub min_rating: Option<u8>,
+    /// Only favourites (`true`).
+    pub favorite: Option<bool>,
+    /// Only picks, rejects or unflagged media.
+    pub flag: Option<Flag>,
+    /// This tag and every tag below it, e.g. `Travel/Italy`.
+    pub tag: Option<String>,
 }
 
 impl TimelineQuery {
@@ -369,10 +381,20 @@ impl TimelineQuery {
             }
             (None, None) => None,
         };
+        let tag = self
+            .tag
+            .as_deref()
+            .map(TagPath::new)
+            .transpose()
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()))?;
         Ok(TimelineFilter {
             folder,
             kind: self.kind,
             order: self.order.unwrap_or_default(),
+            min_rating: self.min_rating,
+            favorite: self.favorite.unwrap_or(false),
+            flag: self.flag,
+            tag,
         })
     }
 }
@@ -426,6 +448,70 @@ pub async fn list_assets(
         .list_assets(library, timeline.into_filter()?, start, page.limit.unwrap_or(200))
         .await?;
     Ok(Json(page))
+}
+
+/// Changes for several media at once. Absent fields stay unchanged.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssetChangeRequest {
+    /// Media with the revision the change is based on (1 to 5000).
+    pub items: Vec<AssetVersion>,
+    /// Stars 0 (clear) to 5.
+    pub rating: Option<u8>,
+    pub favorite: Option<bool>,
+    pub flag: Option<Flag>,
+    /// Tag paths to add, e.g. `Travel/Italy`; created on first use.
+    #[serde(default)]
+    pub add_tags: Vec<String>,
+    #[serde(default)]
+    pub remove_tags: Vec<String>,
+}
+
+/// Sets ratings, favourites, flags and tags of several media in one transaction.
+/// Media changed since the given revision are listed as conflicts and left
+/// unchanged; nothing is overwritten silently.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/assets/changes", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = AssetChangeRequest,
+    responses(
+        (status = 200, body = BatchUpdateResult),
+        (status = 400, body = ErrorBody, description = "Empty or too large batch, invalid rating or tag, duplicate media"),
+        (status = 404, body = ErrorBody, description = "Unknown library"),
+    ),
+    security(("session" = [])))]
+pub async fn change_assets(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<AssetChangeRequest>,
+) -> ApiResult<Json<BatchUpdateResult>> {
+    let tags = |paths: Vec<String>| -> ApiResult<Vec<TagPath>> {
+        paths
+            .iter()
+            .map(|p| {
+                TagPath::new(p).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()))
+            })
+            .collect()
+    };
+    let changes = AssetChanges {
+        rating: request.rating,
+        favorite: request.favorite,
+        flag: request.flag,
+        add_tags: tags(request.add_tags)?,
+        remove_tags: tags(request.remove_tags)?,
+    };
+    Ok(Json(state.app.update_assets(library, request.items, changes).await?))
+}
+
+/// Tags of a library with the number of media carrying each one directly.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/tags", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<TagCount>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_tags(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<TagCount>>> {
+    Ok(Json(state.app.list_tags(library).await?))
 }
 
 /// Days with media and their counts, in the timeline order: group headers,

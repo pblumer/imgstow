@@ -4,9 +4,11 @@
 use crate::error::{ErrorBody, ErrorDetail};
 use crate::routes::{self, *};
 use imgstow_application::model::{
-    AssetDetail, AssetLocationView, AssetPage, AssetSummary, DayCount, FolderNode, IssueSeverity, Job, JobItemIssue,
-    JobKind, KindFilter, Library, ProviderKind, StorageRoot, Timeline, TimelineOrder, ToolStatus,
+    AssetDetail, AssetLocationView, AssetPage, AssetSummary, AssetVersion, BatchUpdateResult, DayCount, FolderNode,
+    IssueSeverity, Job, JobItemIssue, JobKind, KindFilter, Library, ProviderKind, StorageRoot, TagCount, Timeline,
+    TimelineOrder, ToolStatus,
 };
+use imgstow_domain::Flag;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
@@ -36,6 +38,8 @@ use utoipa::{Modify, OpenApi};
         routes::job_issues,
         routes::list_assets,
         routes::timeline,
+        routes::change_assets,
+        routes::list_tags,
         routes::get_asset,
         routes::thumbnail,
     ),
@@ -43,6 +47,7 @@ use utoipa::{Modify, OpenApi};
         ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
         Library, CreateLibrary, AddFolder, StorageRoot, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
         AssetPage, AssetSummary, AssetDetail, AssetLocationView, Timeline, DayCount, TimelineOrder, KindFilter,
+        AssetChangeRequest, AssetVersion, BatchUpdateResult, TagCount, Flag,
     )),
     modifiers(&SessionCookie),
     tags(
