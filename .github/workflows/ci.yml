@@ -77,6 +77,34 @@ jobs:
           IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
       - run: cargo build -p imgstow-desktop --locked
 
+  e2e:
+    # Browser end-to-end tests (QA-04): the real server with the embedded web UI,
+    # driven by Playwright's Chromium against the reproducible test media.
+    name: e2e (Playwright, Chromium, real server)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install media tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools ffmpeg
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the web UI and the server
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          cargo build -p imgstow-server --locked
+      - name: Install Playwright and Chromium
+        working-directory: tests/e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: End-to-end tests
+        working-directory: tests/e2e
+        run: npx playwright test
+
   portable:
     # Builds and tests the core on the other desktop platforms. Media tools are not
     # installed there yet, so tool-dependent tests skip with a notice.

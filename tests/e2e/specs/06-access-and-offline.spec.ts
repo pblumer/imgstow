@@ -1,0 +1,57 @@
+// Rights and an offline folder (QA-04: Rechte, offline). Without the access
+// key nothing is shown; folders outside the allowed media root are refused;
+// a folder that disappears is shown as offline and nothing is lost.
+import { renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { count, setUpLibrary, startServer, type Server } from '../support/server';
+
+test.describe.configure({ mode: 'serial' });
+
+let server: Server;
+let page: Page;
+
+test.beforeAll(async ({ browser }) => {
+  server = await startServer();
+  page = await browser.newPage();
+});
+
+test.afterAll(async () => {
+  await page.close();
+  await server.stop();
+});
+
+test('without the key the app asks to sign in and rejects a wrong key', async () => {
+  await page.goto(server.url);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByLabel('Access key').fill('not-the-key-not-the-key-not-the-key');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toContainText('This access key is not valid.');
+  const api = await page.request.get(`${server.url}/api/v1/libraries`);
+  expect(api.status()).toBe(401);
+});
+
+test('a folder outside the allowed media root is refused', async () => {
+  await setUpLibrary(page, server);
+  await page.getByRole('button', { name: 'Add folder' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add folder' });
+  await dialog.locator('#add-folder-path').fill(dirname(server.root));
+  await dialog.getByRole('button', { name: 'Add and scan' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('a folder that disappears is offline and comes back intact', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  const away = join(server.root, 'media-unplugged');
+  renameSync(server.media, away);
+  await nav.getByRole('button', { name: 'Scan media again' }).click();
+  await expect(nav).toContainText('offline', { timeout: 30_000 });
+  // Nothing is removed from the catalog while the drive is away.
+  await expect(count(page)).toHaveText('8 items');
+
+  renameSync(away, server.media);
+  await nav.getByRole('button', { name: 'Scan media again' }).click();
+  await expect(nav).not.toContainText('offline', { timeout: 30_000 });
+  await expect(count(page)).toHaveText('8 items');
+});

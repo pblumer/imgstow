@@ -306,6 +306,7 @@ export class AppState {
     try {
       this.currentImport = await this.api.createImport(library, source.trim(), target.id, layout);
       this.schedulePollWithoutEvents();
+      void this.catchUpImport();
       return null;
     } catch (err) {
       return this.describeError(err);
@@ -323,6 +324,7 @@ export class AppState {
     try {
       this.currentImport = await this.api.startImport(current.id);
       this.schedulePollWithoutEvents();
+      void this.catchUpImport();
     } catch (err) {
       this.error = this.describeError(err);
       await this.refreshImport();
@@ -338,6 +340,18 @@ export class AppState {
     } catch (err) {
       this.error = this.describeError(err);
     }
+  }
+
+  /**
+   * A fast job can finish before the response that names it arrives; its
+   * final event was then not recognised as this import's. Read the import
+   * again when its job is already known to be finished.
+   */
+  private async catchUpImport(): Promise<void> {
+    const current = this.currentImport;
+    const id = current?.status === 'copying' ? current.copy_job_id : current?.status === 'planning' ? current.plan_job_id : null;
+    const job = id ? this.jobs.find((j) => j.id === id) : undefined;
+    if (job && !isActive(job)) await this.refreshImport();
   }
 
   async refreshImport(): Promise<void> {

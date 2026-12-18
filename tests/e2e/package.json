@@ -1,0 +1,17 @@
+{
+  "name": "imgstow-e2e",
+  "version": "0.1.0-m0",
+  "private": true,
+  "description": "End-to-end tests of the imgstow web interface against a real server (QA-04).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

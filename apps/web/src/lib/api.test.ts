@@ -123,4 +123,12 @@ describe('job events', () => {
     ]);
     expect(list[0]!.status).toBe('running');
   });
+
+  it('keeps the final state when an older running snapshot arrives late', () => {
+    // The start response (running) can arrive after the event of a job that
+    // failed at once, e.g. a scan of an offline folder.
+    const list = [job('a', 'failed')];
+    expect(upsertJob(list, job('a', 'running'))[0]!.status).toBe('failed');
+    expect(upsertJob(list, job('a', 'queued'))[0]!.status).toBe('failed');
+  });
 });

@@ -84,13 +84,17 @@ IMGSTOW_REQUIRE_MEDIA_TOOLS=1 cargo test --workspace   # fails instead of skippi
 
 cd apps/web
 npm run check && npm run lint && npm test && npm run check:api && npm run build
+
+# Browser end-to-end tests (needs the web build above and the server binary)
+cargo build -p imgstow-server
+cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test
 ```
 
 After an API change, regenerate the OpenAPI document and the TypeScript types:
 `IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi`, then
 `npm run gen:api` in `apps/web`. CI (`.github/workflows/ci.yml`) runs all of the above
-on Arch Linux with real media tools, the core tests on macOS and Windows, and
-`cargo-deny`.
+on Arch Linux with real media tools, the core tests on macOS and Windows, the browser
+end-to-end tests on Ubuntu, and `cargo-deny`. See `tests/e2e/README.md`.
 
 ## Repository layout
 
@@ -106,6 +110,7 @@ apps/server          headless binary and the shared host wiring
 apps/desktop         Tauri 2 host
 apps/web             Svelte 5 + TypeScript SPA
 tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
+tests/e2e            browser end-to-end tests (Playwright) against the real server
 docs/                specification, planning, architecture, ADRs, security, design, legal
 ```
 

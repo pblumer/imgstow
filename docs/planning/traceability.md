@@ -16,6 +16,9 @@ Recorded evidence runs:
 - **E1** browser E2E, headless Chromium 159 over CDP against `imgstow-server` with 46 and
   68 synthetic files (sign-in, grid, details, dark mode, de-CH, folder tree, breadcrumb,
   include-subfolders, empty states; no CSP violations or exceptions), 2026-12-17.
+- **E2** browser E2E suite `tests/e2e` (Playwright 1.66.1, Chromium headless shell 161)
+  against `imgstow-server`: 24 steps in 6 spec files, five consecutive green runs of
+  about 9 s each, 2026-12-18.
 - **D1** desktop, Arch Linux, WebKitGTK 2.54.5: window starts, signs in by itself, native
   folder dialog works (confirmed by the user), real folders scanned, 2026-12-17.
 
@@ -61,7 +64,7 @@ Recorded evidence runs:
 | IAM-01.5 | `security.rs` (guards, rate limit) | `state_changing_requests_need_the_custom_header_and_an_allowed_origin`, `repeated_wrong_keys_are_rate_limited` | L1, CI | In Progress |
 | SEC-01.1 | `security.rs`, `apps/server/src/lib.rs` (`start`), `crates/api/src/web.rs` | `health_is_public_and_protected_routes_need_a_session`, `foreign_host_headers_are_refused`, `state_changing_requests_need_the_custom_header_and_an_allowed_origin`, `server_folder_policy_is_enforced_over_http`, `non_loopback_bind_is_refused` | L1, CI, E1 | Verified |
 | SEC-01.2 | `apps/desktop/capabilities/main.json`, `build.rs`, `src/main.rs` (`on_navigation`) | — (manual) | D1 | Implemented |
-| SEC-01.3 | `crates/metadata/src/process.rs`, `crates/media` | `broken_content_is_unsupported`, `file_names_with_vips_option_syntax_are_read_literally` | L1, CI | In Progress |
+| SEC-01.3 | `crates/metadata/src/process.rs`, `crates/metadata/src/limits.rs`, `crates/media` | `broken_content_is_unsupported`, `file_names_with_vips_option_syntax_are_read_literally`, `decompression_bombs_and_huge_files_are_refused_before_decoding`, `untrusted_loaders_are_not_used_for_disguised_files`, `decoders_run_with_untrusted_loaders_blocked_except_for_raw`, `refuses_oversized_files_and_rasters` | L1, CI | In Progress |
 | SEC-01.4 | `crates/api/src/error.rs` (internal details only logged), `routes.rs` (login logging without key) | `errors_use_one_json_format` | L1, CI | Implemented |
 | SEC-01.5 | `docs/security/threat-model.md`, `deny.toml`, `.github/workflows/ci.yml` | cargo-deny, `npm audit` | CI | In Progress |
 | OPS-01.1 | `crates/catalog/src/lib.rs` (`backup_to`) | `backup_is_a_consistent_openable_copy` | L1, CI | In Progress |
@@ -81,5 +84,6 @@ Recorded evidence runs:
 | UX-07 | `AssetGrid.svelte` (empty states), `StatusBar.svelte`, `IssuesDialog.svelte` | — | E1 | Implemented |
 | QA-01 | `tests/integration` | `scan_is_idempotent_and_never_touches_originals` (bytes + mtime snapshot), `folder_to_timeline_with_real_metadata_and_thumbnails`, `headless_server_runs_the_media_slice` | L1, CI | Verified |
 | QA-02 | `.github/workflows/ci.yml` | — | CI | Verified |
+| QA-04 | `tests/e2e` (Playwright) | `e2e:` all specs: first start, organize, trash and duplicates, import, export, access and offline; `web:` `api.test.ts` (final job state kept) | E2, CI | In Progress (web; desktop open) |
 | QA-05 | CI matrix | — | CI | In Progress |
 | LEG-01 | `docs/legal/license-inventory.md`, `deny.toml` | cargo-deny licenses | CI | Implemented |

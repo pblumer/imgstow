@@ -29,6 +29,17 @@ pub struct ToolOutput {
 /// Runs `program` with `args`; fails on spawn errors, a non-zero exit status
 /// or when `timeout` elapses (the child is killed).
 pub async fn run(program: &Path, args: &[OsString], timeout: Duration) -> AppResult<ToolOutput> {
+    run_with_env(program, args, &[], timeout).await
+}
+
+/// [`run`] with additional environment variables, e.g.
+/// [`crate::limits::vips_env`].
+pub async fn run_with_env(
+    program: &Path,
+    args: &[OsString],
+    env: &[(&str, &str)],
+    timeout: Duration,
+) -> AppResult<ToolOutput> {
     let name = program
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -40,6 +51,7 @@ pub async fn run(program: &Path, args: &[OsString], timeout: Duration) -> AppRes
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .env("VIPS_WARNING", "0")
+        .envs(env.iter().copied())
         .spawn()
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => AppError::Unavailable(format!("{name} is not installed")),
@@ -194,6 +206,23 @@ mod tests {
             matches!(err, AppError::Unavailable(_)),
             "a missing tool is not a content failure: {err:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn decoders_run_with_untrusted_loaders_blocked_except_for_raw() {
+        async fn probe(format: imgstow_domain::MediaFormat) -> String {
+            let script = "printf %s:%s \"$VIPS_BLOCK_UNTRUSTED\" \"$VIPS_CONCURRENCY\"";
+            let args = ["-c".into(), script.into()];
+            let env = crate::limits::vips_env(format);
+            let out = run_with_env(Path::new("sh"), &args, env, Duration::from_secs(5))
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
+        assert_eq!(probe(imgstow_domain::MediaFormat::Jpeg).await, "1:2");
+        // RAW needs libvips' LibRaw loader, which libvips itself marks untrusted.
+        assert_eq!(probe(imgstow_domain::MediaFormat::Dng).await, ":2");
     }
 
     #[cfg(unix)]
