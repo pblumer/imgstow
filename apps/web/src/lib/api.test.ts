@@ -64,6 +64,11 @@ describe('Api', () => {
     expect(calls[3]!.input).toBe('/api/v1/libraries/l/timeline');
     await api.timeline('l', { ...all, kind: 'photos' });
     expect(calls[4]!.input).toBe('/api/v1/libraries/l/timeline?kind=photos');
+    await api.timeline('l', { ...all, minRating: 3, favorite: true, flag: 'pick', tag: 'Reisen/Rom' });
+    expect(calls[5]!.input).toBe('/api/v1/libraries/l/timeline?min_rating=3&favorite=true&flag=pick&tag=Reisen%2FRom');
+    await api.changeAssets('l', { items: [{ id: 'a', revision: 2 }], rating: 4 });
+    expect(calls[6]!.input).toBe('/api/v1/libraries/l/assets/changes');
+    expect(calls[6]!.init?.method).toBe('POST');
   });
 });
 

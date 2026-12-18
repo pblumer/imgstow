@@ -1,8 +1,11 @@
 // Thin client for /api/v1. All requests are same-origin; the session lives in an
 // HttpOnly cookie the script never sees.
 import type {
+  AssetChangeRequest,
   AssetDetail,
   AssetPage,
+  BatchUpdateResult,
+  Flag,
   ErrorBody,
   FolderNode,
   Health,
@@ -13,6 +16,7 @@ import type {
   SessionState,
   StorageRoot,
   SystemInfo,
+  TagCount,
   Timeline,
   TimelineOrder,
 } from './api-types';
@@ -40,11 +44,16 @@ export interface AssetFilter {
   recursive: boolean;
 }
 
-/** What a timeline shows: folder (or the whole library), kind and order. */
+/** What a timeline shows: folder (or the whole library), kind, order and marks. */
 export interface TimelineQuery {
   folder: AssetFilter | null;
   kind: KindFilter | null;
   order: TimelineOrder;
+  /** 0 = any rating. */
+  minRating?: number;
+  favorite?: boolean;
+  flag?: Flag | null;
+  tag?: string | null;
 }
 
 /** Where a page starts: from the beginning, after a cursor, or at day + offset. */
@@ -59,6 +68,10 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   }
   if (query.kind) params.set('kind', query.kind);
   if (query.order !== 'newest') params.set('order', query.order);
+  if (query.minRating) params.set('min_rating', String(query.minRating));
+  if (query.favorite) params.set('favorite', 'true');
+  if (query.flag) params.set('flag', query.flag);
+  if (query.tag) params.set('tag', query.tag);
   return params;
 }
 
@@ -130,6 +143,12 @@ export class Api {
   }
   libraries(): Promise<Library[]> {
     return this.request('GET', '/libraries');
+  }
+  changeAssets(library: string, change: AssetChangeRequest): Promise<BatchUpdateResult> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/assets/changes`, change);
+  }
+  tags(library: string): Promise<TagCount[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/tags`);
   }
   createLibrary(name: string): Promise<Library> {
     return this.request('POST', '/libraries', { name });

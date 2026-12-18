@@ -14,6 +14,9 @@
     warning: 'M12 4l9 16H3zM12 10v4M12 17h.01',
     offline: 'M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 4.5-2.7M19 13a10 10 0 0 0-3-2.1M12 20h.01',
     lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
+    heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+    tag: 'M3 12V4h8l9 9-8 8zM7.5 7.5h.01',
+    star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
     history: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2',
   } as const;
   export type IconName = keyof typeof PATHS;

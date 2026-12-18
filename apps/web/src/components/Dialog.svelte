@@ -3,7 +3,12 @@
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
 
-  let { title, wide = false, children }: { title: string; wide?: boolean; children: Snippet } = $props();
+  let {
+    title,
+    wide = false,
+    onclose,
+    children,
+  }: { title: string; wide?: boolean; onclose?: () => void; children: Snippet } = $props();
   let dialog: HTMLDialogElement;
   const titleId = `dialog-${Math.random().toString(36).slice(2)}`;
 
@@ -15,7 +20,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby={titleId} class:wide>
+<dialog bind:this={dialog} aria-labelledby={titleId} class:wide {onclose}>
   <header>
     <h2 id={titleId}>{title}</h2>
     <button class="icon-button" type="button" onclick={close} aria-label={app.t('common.close')}>

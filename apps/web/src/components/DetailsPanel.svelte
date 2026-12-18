@@ -2,16 +2,25 @@
   import { formatBytes, formatCapture, formatCoordinate, formatDuration } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
+  import OrganizePanel from './OrganizePanel.svelte';
 
-  const detail = $derived(app.selected >= 0 ? app.detail : null);
+  const many = $derived(app.selection.size > 1);
+  const detail = $derived(app.selected >= 0 && !many ? app.detail : null);
   const size = $derived(detail?.locations[0]?.size_bytes);
 </script>
 
 <aside class="details" aria-label={app.t('details.label')}>
   <h2>{app.t('details.label')}</h2>
-  {#if !detail}
+  {#if many}
+    <p class="selection">
+      <strong>{app.tp('select.count', app.selection.size)}</strong>
+      <button class="link" type="button" onclick={() => app.clearSelection()}>{app.t('select.clear')}</button>
+    </p>
+    <OrganizePanel single={null} />
+  {:else if !detail}
     <p class="none">{app.t('details.none')}</p>
   {:else}
+    <OrganizePanel single={detail} />
     <dl>
       <dt>{app.t('details.file')}</dt>
       <dd class="file">{detail.file_name}</dd>
@@ -101,6 +110,20 @@
     letter-spacing: 0.06em;
     color: var(--muted);
     margin-bottom: var(--space-3);
+  }
+  .selection {
+    margin: 0 0 var(--space-3);
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+  }
+  .link {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .none {
     color: var(--muted);

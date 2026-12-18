@@ -3,6 +3,7 @@
   // subfolder switch for folder views.
   import { app } from '../lib/state.svelte';
   import type { KindFilter, TimelineOrder } from '../lib/api-types';
+  import { MARK_FILTERS, type MarkFilter } from '../lib/organize';
   import { GROUP_BY, type GroupBy } from '../lib/timeline';
   import { crumbs } from '../lib/tree';
 
@@ -14,7 +15,9 @@
 </script>
 
 <div class="header">
-  {#if app.view.kind === 'all' || !folder}
+  {#if app.view.kind === 'tag'}
+    <h1><span class="muted">{app.t('sidebar.tags')}:</span> {app.view.tag}</h1>
+  {:else if app.view.kind === 'all' || !folder}
     <h1>{app.t('sidebar.allMedia')}</h1>
   {:else}
     <nav aria-label={app.t('view.path')}>
@@ -67,6 +70,23 @@
       </select>
     </label>
     <label>
+      <span class="visually-hidden">{app.t('view.rating')}</span>
+      <select value={String(app.minRating)} onchange={(e) => void app.setMinRating(Number(e.currentTarget.value))}>
+        <option value="0">{app.t('view.ratingAll')}</option>
+        {#each [1, 2, 3, 4, 5] as n (n)}
+          <option value={String(n)}>{app.tp('view.ratingMin', n)}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
+      <span class="visually-hidden">{app.t('view.mark')}</span>
+      <select value={app.mark} onchange={(e) => void app.setMark(e.currentTarget.value as MarkFilter)}>
+        {#each MARK_FILTERS as m (m)}
+          <option value={m}>{app.t(`mark.${m}`)}</option>
+        {/each}
+      </select>
+    </label>
+    <label>
       <span class="visually-hidden">{app.t('view.order')}</span>
       <select value={app.settings.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
         <option value="newest">{app.t('view.orderNewest')}</option>
@@ -87,7 +107,13 @@
 <style>
   .controls {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .muted {
+    color: var(--muted);
+    font-weight: 500;
   }
   select {
     min-height: 28px;
@@ -110,6 +136,7 @@
   h1 {
     font-size: 15px;
     display: inline;
+    white-space: nowrap;
   }
   ol {
     list-style: none;
@@ -146,6 +173,7 @@
     color: var(--muted);
     font-size: 12.5px;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .spacer {
     flex: 1;
