@@ -63,3 +63,12 @@ BEGIN
      WHERE NEW.trashed_at IS NULL
     ON CONFLICT (library_id, day, kind) DO UPDATE SET count = count + 1;
 END;
+
+-- Facets and smart rules only look at media outside the trash: partial
+-- indexes keep covering those queries (and skip trashed media).
+DROP INDEX assets_camera;
+DROP INDEX assets_lens;
+DROP INDEX assets_format;
+CREATE INDEX assets_camera ON assets (library_id, camera_model, camera_make) WHERE trashed_at IS NULL;
+CREATE INDEX assets_lens ON assets (library_id, lens_model) WHERE trashed_at IS NULL;
+CREATE INDEX assets_format ON assets (library_id, format) WHERE trashed_at IS NULL;

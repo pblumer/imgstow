@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatBytes, formatCapture, formatCoordinate, formatDuration } from '../lib/format';
+  import { formatBytes, formatCapture, formatCoordinate, formatDuration, formatTimestamp } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
   import OrganizePanel from './OrganizePanel.svelte';
@@ -21,6 +21,9 @@
     <p class="none">{app.t('details.none')}</p>
   {:else}
     <OrganizePanel single={detail} />
+    {#if detail.trashed_at}
+      <p class="trashed">{app.t('trash.since', { time: formatTimestamp(app.locale, detail.trashed_at) })}</p>
+    {/if}
     <dl>
       <dt>{app.t('details.file')}</dt>
       <dd class="file">{detail.file_name}</dd>
@@ -96,6 +99,13 @@
 </aside>
 
 <style>
+  .trashed {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-small);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    font-size: 12.5px;
+  }
   .details {
     width: var(--details-width);
     flex: none;

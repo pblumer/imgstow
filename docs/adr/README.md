@@ -21,6 +21,7 @@ corrections are fine.
 | [0012](0012-ratings-flags-tags-and-optimistic-concurrency.md) | Ratings, flags, tags and optimistic batch changes | Accepted |
 | [0013](0013-albums-and-album-folders.md) | Albums and album folders | Accepted |
 | [0014](0014-smart-albums-as-parameterized-rules.md) | Smart albums as parameterized rules | Accepted |
+| [0015](0015-trash-at-catalog-level.md) | Trash at catalog level for referenced folders | Accepted |
 
 Template:
 

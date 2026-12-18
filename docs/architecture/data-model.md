@@ -17,10 +17,12 @@ erDiagram
     storage_roots ||--o{ asset_locations : "holds"
     storage_roots ||--o{ jobs : "scanned by"
     jobs ||--o{ job_issues : "reports"
+    storage_roots ||--o{ excluded_files : "skips"
 
     libraries {
         text id PK "UUIDv7"
         text name
+        int trash_retention_days "1..3650, default 30"
         text created_at
     }
     storage_roots {
@@ -54,6 +56,14 @@ erDiagram
         text video_codec
         text audio_codec
         int revision "optimistic concurrency"
+        text trashed_at "nullable; in the trash since"
+    }
+    excluded_files {
+        text storage_root_id PK
+        text relative_path PK
+        int size_bytes
+        int modified_at_ns
+        text excluded_at
     }
     asset_locations {
         text id PK
@@ -113,12 +123,14 @@ erDiagram
 | Table | Constraint / index | Purpose |
 | --- | --- | --- |
 | `storage_roots` | `UNIQUE (library_id, provider, location)` | one root per folder and library (overlaps are refused by the use case) |
-| `assets` | `assets_timeline (library_id, capture_local DESC, id DESC, kind)` | timeline pages by local capture time, keyset and day + offset (ADR 0011) |
-| `asset_day_counts` | `PRIMARY KEY (library_id, day, kind)`, maintained by triggers on `assets` | timeline summary and totals without counting every asset |
+| `assets` | `assets_timeline (library_id, capture_local DESC, id DESC, kind, trashed_at)` | timeline pages by local capture time, keyset and day + offset (ADR 0011), trash filter from the index (ADR 0015) |
+| `assets` | `assets_trashed (library_id, trashed_at) WHERE trashed_at IS NOT NULL` | trash view and retention purge |
+| `asset_day_counts` | `PRIMARY KEY (library_id, day, kind)`, maintained by triggers on `assets` (media outside the trash) | timeline summary and totals without counting every asset |
 | `asset_locations` | `UNIQUE (storage_root_id, relative_path)` | one location per file |
 | `asset_locations` | `asset_locations_collision (storage_root_id, collision_key)` | detect case/Unicode collisions |
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
 | `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
+| `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
 | all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |
 

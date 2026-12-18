@@ -61,6 +61,17 @@
       <Icon name="heart" size={16} />
       {app.t('sidebar.favorites')}
     </button>
+    <button
+      class="item"
+      class:current={app.view.kind === 'trash'}
+      type="button"
+      aria-current={app.view.kind === 'trash' ? 'page' : undefined}
+      onclick={() => void app.showTrash()}
+    >
+      <Icon name="trash" size={16} />
+      <span class="name">{app.t('sidebar.trash')}</span>
+      {#if app.trashCount > 0}<span class="count">{app.trashCount}</span>{/if}
+    </button>
   </section>
   <section>
     <div class="heading">

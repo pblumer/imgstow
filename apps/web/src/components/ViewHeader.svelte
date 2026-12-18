@@ -16,6 +16,10 @@
     onEditAlbum,
     onEditSmartAlbum,
   }: { onEditAlbum: (album: Album) => void; onEditSmartAlbum: (smart: SmartAlbum) => void } = $props();
+  /** Retention choices; a value set elsewhere (e.g. through the API) is kept. */
+  const retentionChoices = $derived(
+    [...new Set([7, 14, 30, 60, 90, 365, app.library?.trash_retention_days ?? 30])].sort((a, b) => a - b),
+  );
   const smart = $derived(app.view.kind === 'smart' ? app.smartAlbum(app.view.smart) : undefined);
   const ruleText = $derived(
     smart
@@ -64,6 +68,8 @@
       <Icon name="more" size={16} />
     </button>
     <span class="rule" title={ruleText}>{ruleText}</span>
+  {:else if app.view.kind === 'trash'}
+    <h1>{app.t('trash.title')}</h1>
   {:else if app.view.kind === 'tag'}
     <h1><span class="muted">{app.t('sidebar.tags')}:</span> {app.view.tag}</h1>
   {:else if app.view.kind === 'all' || !folder}
@@ -152,6 +158,25 @@
     </label>
   </div>
 </div>
+{#if app.view.kind === 'trash'}
+  <div class="trash-bar">
+    <p>{app.t('trash.info', { days: app.library?.trash_retention_days ?? 30 })}</p>
+    <label>
+      <span>{app.t('trash.retention')}</span>
+      <select
+        value={app.library?.trash_retention_days ?? 30}
+        onchange={(e) => void app.setTrashRetention(Number(e.currentTarget.value))}
+      >
+        {#each retentionChoices as days (days)}
+          <option value={days}>{app.tp('trash.days', days)}</option>
+        {/each}
+      </select>
+    </label>
+    <button class="button small" type="button" disabled={app.trashCount === 0} onclick={() => app.askEmptyTrash()}>
+      {app.t('trash.empty')}
+    </button>
+  </div>
+{/if}
 
 <style>
   .controls {
@@ -247,6 +272,27 @@
     font-size: 13px;
     cursor: pointer;
     white-space: nowrap;
+  }
+  .trash-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12.5px;
+  }
+  .trash-bar p {
+    flex: 1;
+    min-width: 24ch;
+    margin: 0;
+    color: var(--muted);
+  }
+  .trash-bar label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .switch input {
     accent-color: var(--accent);
