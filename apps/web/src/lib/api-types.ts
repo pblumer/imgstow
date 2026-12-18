@@ -49,7 +49,11 @@ export type AssetPage = {
    * Opaque cursor for the next page; absent on the last page.
    */
   next_cursor?: string | null;
-  total: number;
+  /**
+   * Number of matching media; only on a page from the beginning (otherwise
+   * use the timeline summary, which counting on every page would repeat).
+   */
+  total?: number | null;
 };
 
 export type AssetSummary = {
@@ -87,6 +91,17 @@ export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_
 
 export type CreateLibrary = {
   name: string;
+};
+
+/**
+ * Media per local capture day, in the timeline order.
+ */
+export type DayCount = {
+  count: number;
+  /**
+   * `YYYY-MM-DD` (local wall-clock date of the capture).
+   */
+  day: string;
 };
 
 /**
@@ -202,6 +217,11 @@ export type JobKind = "scan";
  */
 export type JobStatus = "queued" | "running" | "succeeded" | "completed_with_errors" | "failed" | "cancelled" | "interrupted";
 
+/**
+ * Restricts a timeline to a kind of media.
+ */
+export type KindFilter = "photos" | "videos";
+
 export type Library = {
   created_at: string;
   id: LibraryId;
@@ -277,6 +297,21 @@ export type SystemInfo = {
   tools: ToolStatus[];
   version: string;
 };
+
+/**
+ * Shape of a timeline: the days with media and their counts. Clients use it
+ * for group headers, the scroll height and random access ([`PageStart::Day`]).
+ */
+export type Timeline = {
+  days: DayCount[];
+  total: number;
+};
+
+/**
+ * Order of a timeline. Both sort by the local (wall-clock) capture time, so
+ * that every capture day forms one contiguous group (ADR 0011).
+ */
+export type TimelineOrder = "newest" | "oldest";
 
 /**
  * Availability of an external media tool.

@@ -13,7 +13,8 @@ use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
-    AssetDetail, AssetPage, FolderFilter, FolderNode, Job, JobItemIssue, Library, StorageRoot, ToolStatus,
+    AssetDetail, AssetPage, FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, StorageRoot,
+    Timeline, TimelineFilter, TimelineOrder, ToolStatus,
 };
 use imgstow_domain::{AssetId, JobId, LibraryId, StorageRootId};
 use serde::{Deserialize, Serialize};
@@ -334,55 +335,115 @@ pub async fn job_issues(
 
 // ----- assets ------------------------------------------------------------------
 
+/// Which media a timeline shows and in which order (shared by the asset list
+/// and the timeline summary).
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct AssetQuery {
-    /// `next_cursor` of the previous page.
-    pub cursor: Option<String>,
-    /// Page size, 1 to 500.
-    pub limit: Option<u32>,
+pub struct TimelineQuery {
     /// Only media in this referenced folder (storage root).
     pub folder: Option<StorageRootId>,
     /// Subfolder relative to `folder`; empty or absent for its top level.
     pub path: Option<String>,
     /// With `folder`: include media in subfolders (default false).
     pub recursive: Option<bool>,
+    /// Only photos (including raw) or only videos.
+    pub kind: Option<KindFilter>,
+    /// By local capture time, `newest` (default) or `oldest` first.
+    pub order: Option<TimelineOrder>,
 }
 
-/// Timeline of a library, newest capture time first; optionally only one folder.
+impl TimelineQuery {
+    fn into_filter(self) -> ApiResult<TimelineFilter> {
+        let folder = match (self.folder, self.path) {
+            (Some(root), path) => Some(FolderFilter {
+                root,
+                path: path.unwrap_or_default(),
+                recursive: self.recursive.unwrap_or(false),
+            }),
+            (None, Some(_)) => {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_input",
+                    "path needs folder",
+                ));
+            }
+            (None, None) => None,
+        };
+        Ok(TimelineFilter {
+            folder,
+            kind: self.kind,
+            order: self.order.unwrap_or_default(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PageQuery {
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// Random access: start at capture day `YYYY-MM-DD` (in the timeline order)
+    /// and skip `offset` of its media. Positions come from the timeline summary.
+    pub day: Option<String>,
+    /// With `day`: media of that day to skip.
+    pub offset: Option<u32>,
+    /// Page size, 1 to 500.
+    pub limit: Option<u32>,
+}
+
+/// Timeline of a library by local capture time; optionally one folder or kind.
 #[utoipa::path(get, path = "/api/v1/libraries/{library_id}/assets", tag = "assets",
-    params(("library_id" = LibraryId, Path), AssetQuery),
+    params(("library_id" = LibraryId, Path), TimelineQuery, PageQuery),
     responses(
         (status = 200, body = AssetPage),
-        (status = 400, body = ErrorBody, description = "Invalid cursor or folder path, or path without folder"),
+        (status = 400, body = ErrorBody, description = "Invalid cursor, day or folder path, path without folder, or cursor together with day"),
         (status = 404, body = ErrorBody, description = "Unknown library, or folder not in this library"),
     ),
     security(("session" = [])))]
 pub async fn list_assets(
     State(state): State<ApiState>,
     ApiPath(library): ApiPath<LibraryId>,
-    ApiQuery(query): ApiQuery<AssetQuery>,
+    ApiQuery(timeline): ApiQuery<TimelineQuery>,
+    ApiQuery(page): ApiQuery<PageQuery>,
 ) -> ApiResult<Json<AssetPage>> {
-    let folder = match (query.folder, query.path) {
-        (Some(root), path) => Some(FolderFilter {
-            root,
-            path: path.unwrap_or_default(),
-            recursive: query.recursive.unwrap_or(false),
-        }),
-        (None, Some(_)) => {
+    let start = match (page.cursor, page.day) {
+        (Some(_), Some(_)) => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_input",
-                "path needs folder",
+                "use either cursor or day",
             ));
         }
-        (None, None) => None,
+        (Some(cursor), None) => PageStart::Cursor(cursor),
+        (None, Some(day)) => PageStart::Day {
+            day,
+            offset: page.offset.unwrap_or(0),
+        },
+        (None, None) => PageStart::Beginning,
     };
     let page = state
         .app
-        .list_assets(library, folder, query.cursor.as_deref(), query.limit.unwrap_or(200))
+        .list_assets(library, timeline.into_filter()?, start, page.limit.unwrap_or(200))
         .await?;
     Ok(Json(page))
+}
+
+/// Days with media and their counts, in the timeline order: group headers,
+/// scroll height and positions for random access (`day` + `offset`).
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/timeline", tag = "assets",
+    params(("library_id" = LibraryId, Path), TimelineQuery),
+    responses(
+        (status = 200, body = Timeline),
+        (status = 400, body = ErrorBody, description = "Invalid folder path, or path without folder"),
+        (status = 404, body = ErrorBody, description = "Unknown library, or folder not in this library"),
+    ),
+    security(("session" = [])))]
+pub async fn timeline(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<TimelineQuery>,
+) -> ApiResult<Json<Timeline>> {
+    Ok(Json(state.app.timeline(library, query.into_filter()?).await?))
 }
 
 /// The real subfolder structure of a referenced folder, as far as it contains

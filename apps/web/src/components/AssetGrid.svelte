@@ -1,14 +1,17 @@
 <script lang="ts">
   import { thumbnailUrl } from '../lib/api';
   import { formatCapture, formatDuration } from '../lib/format';
-  import { layout, navigate, scrollToReveal, visibleWindow } from '../lib/grid';
+  import { blockAt, layout, navigate, scrollToReveal, visible } from '../lib/grid';
   import { app } from '../lib/state.svelte';
+  import { sectionLabel, sections } from '../lib/timeline';
   import Icon from './Icon.svelte';
 
   let { onAddFolder }: { onAddFolder: () => void } = $props();
 
   const GAP = 6;
   const PADDING = 12;
+  /** Height of a section heading, including its space to the first row. */
+  const HEADER = 40;
 
   let viewport = $state<HTMLDivElement>();
   let width = $state(0);
@@ -17,12 +20,19 @@
   let failed = $state(new Set<string>());
 
   const count = $derived(app.total);
-  const grid = $derived(layout(width - PADDING * 2, app.settings.thumbSize, count, GAP));
-  const win = $derived(visibleWindow(grid, scrollTop, height, count, 3));
-  const indices = $derived(Array.from({ length: Math.max(0, win.end - win.start) }, (_, k) => win.start + k));
+  const groupBy = $derived(app.settings.groupBy);
+  const parts = $derived(sections(app.timeline?.days ?? [], groupBy));
+  const grid = $derived(layout(width - PADDING * 2, app.settings.thumbSize, parts, GAP, groupBy === 'none' ? 0 : HEADER));
+  const win = $derived(visible(grid, scrollTop, height, 3));
+  /** Section at the top edge while its own heading is scrolled away. */
+  const current = $derived.by(() => {
+    if (groupBy === 'none' || grid.blocks.length === 0) return null;
+    const b = blockAt(grid, scrollTop);
+    return grid.blocks[b]!.itemsTop <= scrollTop ? parts[b] : null;
+  });
 
   $effect(() => {
-    if (win.end > 0) void app.ensureLoaded(win.end - 1);
+    if (win.last >= 0) app.ensureRange(win.first, win.last);
   });
 
   function reveal(index: number) {
@@ -32,12 +42,11 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    const pageRows = Math.max(1, Math.floor(height / grid.cell));
-    const next = navigate(event.key, Math.max(0, app.selected), Math.min(count, app.assets.length), grid.columns, pageRows);
+    const next = navigate(event.key, Math.max(0, app.selected), grid, height);
     if (next === null) return;
     event.preventDefault();
-    void app.select(next);
     reveal(next);
+    void app.select(next);
   }
 
   // One click handler on the listbox instead of one per tile.
@@ -53,7 +62,15 @@
   }
 </script>
 
-{#if count === 0}
+{#if count === 0 && !app.timeline}
+  <div class="empty" aria-busy="true"></div>
+{:else if count === 0 && app.kind}
+  <div class="empty" role="status">
+    <Icon name={app.kind === 'videos' ? 'video' : 'image'} size={36} />
+    <p>{app.t(app.kind === 'videos' ? 'grid.emptyVideos' : 'grid.emptyPhotos')}</p>
+    <button class="button" type="button" onclick={() => void app.setKind(null)}>{app.t('view.kindAll')}</button>
+  </div>
+{:else if count === 0}
   <div class="empty" role="status">
     <Icon name="image" size={36} />
     {#if app.view.kind === 'all'}<h2>{app.t('grid.emptyTitle')}</h2>{/if}
@@ -87,11 +104,23 @@
     aria-label={app.t('grid.label')}
     aria-activedescendant={app.selected >= 0 ? `asset-${app.selected}` : undefined}
   >
+    {#if current}
+      <div class="current" aria-hidden="true">
+        <span>{sectionLabel(app.locale, current.key, groupBy)}</span>
+      </div>
+    {/if}
     <div class="canvas" style:height="{grid.totalHeight}px">
-      {#each indices as index (index)}
-        {@const asset = app.assets[index]}
-        {@const row = Math.floor(index / grid.columns)}
-        {@const col = index % grid.columns}
+      {#each win.headers as b (grid.blocks[b]!.start)}
+        {@const block = grid.blocks[b]!}
+        {@const part = parts[b]!}
+        <div class="section" role="presentation" style:top="{block.top}px">
+          <h2>{sectionLabel(app.locale, part.key, groupBy)}</h2>
+          <span>{app.tp('status.count', part.count)}</span>
+        </div>
+      {/each}
+      {#each win.items as item (item.index)}
+        {@const index = item.index}
+        {@const asset = app.assetAt(index)}
         <div
           id="asset-{index}"
           data-index={index}
@@ -106,8 +135,8 @@
           aria-label={asset
             ? app.t('grid.item', { name: asset.file_name, date: formatCapture(app.locale, asset.capture_local, 'short') })
             : app.t('common.loading')}
-          style:top="{row * grid.cell}px"
-          style:left="{col * grid.cell}px"
+          style:top="{item.top}px"
+          style:left="{item.left}px"
           style:width="{grid.cell - GAP}px"
           style:height="{grid.cell - GAP}px"
         >
@@ -144,6 +173,42 @@
   }
   .canvas {
     position: relative;
+  }
+  /* Sticky, zero-height holder: the label floats over the first row. */
+  .current {
+    position: sticky;
+    top: -12px;
+    height: 0;
+    z-index: 2;
+  }
+  .current span {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    box-shadow: var(--shadow);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .section {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 34px;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding-top: 6px;
+  }
+  .section h2 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .section span {
+    color: var(--muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
   }
   .tile {
     position: absolute;

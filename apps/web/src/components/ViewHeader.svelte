@@ -2,6 +2,8 @@
   // Title of the current view: "All media" or the folder breadcrumb, plus the
   // subfolder switch for folder views.
   import { app } from '../lib/state.svelte';
+  import type { KindFilter, TimelineOrder } from '../lib/api-types';
+  import { GROUP_BY, type GroupBy } from '../lib/timeline';
   import { crumbs } from '../lib/tree';
 
   const folderId = $derived(app.view.kind === 'folder' ? app.view.folder : null);
@@ -49,9 +51,54 @@
       {app.t('view.includeSubfolders')}
     </label>
   {/if}
+  <div class="controls">
+    <label>
+      <span class="visually-hidden">{app.t('view.kind')}</span>
+      <select
+        value={app.kind ?? 'all'}
+        onchange={(e) => {
+          const v = e.currentTarget.value;
+          void app.setKind(v === 'all' ? null : (v as KindFilter));
+        }}
+      >
+        <option value="all">{app.t('view.kindAll')}</option>
+        <option value="photos">{app.t('view.kindPhotos')}</option>
+        <option value="videos">{app.t('view.kindVideos')}</option>
+      </select>
+    </label>
+    <label>
+      <span class="visually-hidden">{app.t('view.order')}</span>
+      <select value={app.settings.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
+        <option value="newest">{app.t('view.orderNewest')}</option>
+        <option value="oldest">{app.t('view.orderOldest')}</option>
+      </select>
+    </label>
+    <label>
+      <span class="visually-hidden">{app.t('view.groupBy')}</span>
+      <select value={app.settings.groupBy} onchange={(e) => app.setGroupBy(e.currentTarget.value as GroupBy)}>
+        {#each GROUP_BY as g (g)}
+          <option value={g}>{app.t(`view.group.${g}`)}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
 </div>
 
 <style>
+  .controls {
+    display: flex;
+    gap: var(--space-2);
+  }
+  select {
+    min-height: 28px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
   .header {
     display: flex;
     align-items: center;

@@ -1,20 +1,24 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
 import { SvelteSet } from 'svelte/reactivity';
-import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, upsertJob, type AssetFilter } from './api';
+import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, upsertJob, type TimelineQuery } from './api';
 import type {
   AssetDetail,
   AssetSummary,
   FolderNode,
   Job,
   JobItemIssue,
+  KindFilter,
   Library,
   StorageRoot,
   SystemInfo,
+  Timeline,
+  TimelineOrder,
 } from './api-types';
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
+import { dayStarts, locate, type GroupBy } from './timeline';
 import { ancestors } from './tree';
 
 /** What the grid shows: the whole library or one folder of a referenced folder. */
@@ -22,7 +26,10 @@ export type View = { kind: 'all' } | { kind: 'folder'; folder: string; path: str
 
 export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready';
 
-const PAGE = 300;
+/** Items per page; pages are aligned to multiples of PAGE. */
+const PAGE = 200;
+/** Loaded pages kept around the visible range (about 12 000 items). */
+const KEEP_PAGES = 60;
 const POLL_MS = 1000;
 /** Jobs kept in memory: enough for the status bar, more once the history is open. */
 const RECENT_JOBS = 20;
@@ -58,11 +65,23 @@ export class AppState {
   /** Jobs for which cancellation was requested and that still run. */
   readonly cancelling = new SvelteSet<string>();
 
-  /** Loaded part of the timeline (keyset pages, newest first). */
-  assets = $state.raw<AssetSummary[]>([]);
-  total = $state(0);
-  private nextCursor: string | null = null;
-  private loadingMore = false;
+  /** Shape of the current timeline: days with media and their counts. */
+  timeline = $state.raw<Timeline | null>(null);
+  total = $derived(this.timeline?.total ?? 0);
+  /** Kind filter of the grid (not persisted: a reload shows everything again). */
+  kind = $state<KindFilter | null>(null);
+  private starts: number[] = [];
+  /** Loaded pages by page number; any page is reachable directly (day + offset). */
+  // Plain collections on purpose: a page load bumps `pagesVersion` once instead
+  // of tracking thousands of entries.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private pages = new Map<number, AssetSummary[]>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private readonly pending = new Set<number>();
+  /** Bumped when pages change, so readers of assetAt() update. */
+  private pagesVersion = $state(0);
+  /** Item range the grid currently shows (for reloads during a scan). */
+  private wanted = { first: 0, last: -1 };
   /** Increases with every change of library or view; stale responses are dropped. */
   private generation = 0;
 
@@ -266,11 +285,34 @@ export class AppState {
 
   // ----- views and folders ---------------------------------------------------
 
-  get filter(): AssetFilter | null {
+  get query(): TimelineQuery {
     const view = this.view;
-    return view.kind === 'folder'
-      ? { folder: view.folder, path: view.path, recursive: this.settings.includeSubfolders }
-      : null;
+    return {
+      folder:
+        view.kind === 'folder'
+          ? { folder: view.folder, path: view.path, recursive: this.settings.includeSubfolders }
+          : null,
+      kind: this.kind,
+      order: this.settings.order,
+    };
+  }
+
+  async setKind(kind: KindFilter | null): Promise<void> {
+    if (kind === this.kind) return;
+    this.kind = kind;
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  async setOrder(order: TimelineOrder): Promise<void> {
+    if (order === this.settings.order) return;
+    this.updateSettings({ order });
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  setGroupBy(groupBy: GroupBy): void {
+    this.updateSettings({ groupBy });
   }
 
   isCurrent(folder: string, path: string): boolean {
@@ -327,59 +369,113 @@ export class AppState {
     this.generation++;
     this.selected = -1;
     this.detail = null;
-    this.assets = [];
-    this.total = 0;
-    this.nextCursor = null;
-    this.loadingMore = false;
+    this.timeline = null;
+    this.starts = [];
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- see `pages`
+    this.pages = new Map();
+    this.pending.clear();
+    this.pagesVersion++;
+    this.wanted = { first: 0, last: -1 };
   }
 
-  // ----- timeline ------------------------------------------------------------
+  /** The item at a timeline position, if its page is loaded. */
+  assetAt(index: number): AssetSummary | undefined {
+    void this.pagesVersion;
+    if (index < 0) return undefined;
+    return this.pages.get(Math.floor(index / PAGE))?.[index % PAGE];
+  }
 
-  /** Reloads the timeline from the start, keeping as many items as were loaded. */
+  private async fetchPage(
+    library: string,
+    query: TimelineQuery,
+    timeline: Timeline,
+    starts: number[],
+    page: number,
+  ): Promise<AssetSummary[]> {
+    const at = locate(timeline.days, starts, page * PAGE);
+    if (!at) return [];
+    return (await this.api.assets(library, query, at, PAGE)).items;
+  }
+
+  /**
+   * Reads the timeline shape again (view change, scan progress) and the pages
+   * the grid shows, then swaps both at once: no flicker, no mixed states.
+   */
   async reloadAssets(): Promise<void> {
     const library = this.libraryId;
     if (!library) return;
     const generation = this.generation;
-    const filter = this.filter;
-    const keep = Math.max(PAGE, this.assets.length);
-    const selectedId = this.assets[this.selected]?.id;
-    let items: AssetSummary[] = [];
-    let cursor: string | null = null;
-    let total: number;
-    do {
-      const page = await this.api.assets(library, cursor, PAGE, filter);
-      if (generation !== this.generation) return;
-      items = items.concat(page.items);
-      cursor = page.next_cursor ?? null;
-      total = page.total;
-    } while (cursor && items.length < keep);
-    this.assets = items;
-    this.total = total;
-    this.nextCursor = cursor;
-    if (selectedId) this.selected = items.findIndex((a) => a.id === selectedId);
-  }
-
-  /** Loads the next page when the grid scrolls near the end of the loaded items. */
-  async ensureLoaded(index: number): Promise<void> {
-    const library = this.libraryId;
-    if (!library || this.loadingMore || !this.nextCursor || index < this.assets.length - PAGE / 2) return;
-    this.loadingMore = true;
-    const generation = this.generation;
-    try {
-      const page = await this.api.assets(library, this.nextCursor, PAGE, this.filter);
-      if (generation !== this.generation) return;
-      this.assets = this.assets.concat(page.items);
-      this.total = page.total;
-      this.nextCursor = page.next_cursor ?? null;
-    } catch (err) {
-      this.error = this.describeError(err);
-    } finally {
-      this.loadingMore = false;
+    const query = this.query;
+    const selectedId = this.assetAt(this.selected)?.id;
+    const timeline = await this.api.timeline(library, query);
+    if (generation !== this.generation) return;
+    const starts = dayStarts(timeline.days);
+    const firstPage = Math.floor(Math.max(0, this.wanted.first) / PAGE);
+    const lastPage = Math.floor(Math.max(this.wanted.last, 0) / PAGE);
+    const numbers: number[] = [];
+    for (let p = firstPage; p <= lastPage && p * PAGE < timeline.total; p++) numbers.push(p);
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- see `pages`
+    const pages = new Map<number, AssetSummary[]>();
+    await Promise.all(
+      numbers.map(async (p) => pages.set(p, await this.fetchPage(library, query, timeline, starts, p))),
+    );
+    if (generation !== this.generation) return;
+    // Page loads started for the previous shape are dropped.
+    this.generation++;
+    this.timeline = timeline;
+    this.starts = starts;
+    this.pages = pages;
+    this.pending.clear();
+    this.pagesVersion++;
+    if (selectedId) {
+      this.selected = -1;
+      for (const [p, items] of pages) {
+        const k = items.findIndex((a) => a.id === selectedId);
+        if (k >= 0) this.selected = p * PAGE + k;
+      }
     }
   }
 
+  /** Loads the pages of the visible item range (random access, one request per page). */
+  ensureRange(first: number, last: number): void {
+    this.wanted = { first, last };
+    const library = this.libraryId;
+    const timeline = this.timeline;
+    if (!library || !timeline || last < first) return;
+    const generation = this.generation;
+    const query = this.query;
+    const starts = this.starts;
+    const from = Math.floor(first / PAGE);
+    const to = Math.floor(last / PAGE);
+    for (let p = from; p <= to; p++) {
+      if (this.pages.has(p) || this.pending.has(p)) continue;
+      this.pending.add(p);
+      this.fetchPage(library, query, timeline, starts, p)
+        .then((items) => {
+          if (generation !== this.generation) return;
+          this.pages.set(p, items);
+          this.trimPages(from, to);
+          this.pagesVersion++;
+        })
+        .catch((err: unknown) => {
+          if (generation === this.generation) this.error = this.describeError(err);
+        })
+        .finally(() => {
+          if (generation === this.generation) this.pending.delete(p);
+        });
+    }
+  }
+
+  /** Drops the pages farthest from the visible range when too many are loaded. */
+  private trimPages(from: number, to: number): void {
+    if (this.pages.size <= KEEP_PAGES) return;
+    const distance = (p: number) => (p < from ? from - p : p > to ? p - to : 0);
+    const far = [...this.pages.keys()].sort((a, b) => distance(b) - distance(a));
+    for (const p of far.slice(0, this.pages.size - KEEP_PAGES)) this.pages.delete(p);
+  }
+
   async select(index: number): Promise<void> {
-    const asset = this.assets[index];
+    const asset = this.assetAt(index);
     if (!asset) return;
     this.selected = index;
     const request = ++this.detailRequest;

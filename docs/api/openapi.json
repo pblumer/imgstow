@@ -485,7 +485,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "Timeline of a library, newest capture time first; optionally only one folder.",
+        "summary": "Timeline of a library by local capture time; optionally one folder or kind.",
         "operationId": "list_assets",
         "parameters": [
           {
@@ -494,26 +494,6 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/LibraryId"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "`next_cursor` of the previous page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Page size, 1 to 500.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
             }
           },
           {
@@ -542,6 +522,64 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only photos (including raw) or only videos.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KindFilter"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "By local capture time, `newest` (default) or `oldest` first.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineOrder"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "description": "Random access: start at capture day `YYYY-MM-DD` (in the timeline order)\nand skip `offset` of its media. Positions come from the timeline summary.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "With `day`: media of that day to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 500.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -555,7 +593,7 @@
             }
           },
           "400": {
-            "description": "Invalid cursor or folder path, or path without folder",
+            "description": "Invalid cursor, day or folder path, path without folder, or cursor together with day",
             "content": {
               "application/json": {
                 "schema": {
@@ -795,6 +833,106 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/timeline": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Days with media and their counts, in the timeline order: group headers,\nscroll height and positions for random access (`day` + `offset`).",
+        "operationId": "timeline",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Only media in this referenced folder (storage root).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Subfolder relative to `folder`; empty or absent for its top level.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "query",
+            "description": "With `folder`: include media in subfolders (default false).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only photos (including raw) or only videos.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/KindFilter"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "By local capture time, `newest` (default) or `oldest` first.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineOrder"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid folder path, or path without folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library, or folder not in this library",
             "content": {
               "application/json": {
                 "schema": {
@@ -1072,8 +1210,7 @@
       "AssetPage": {
         "type": "object",
         "required": [
-          "items",
-          "total"
+          "items"
         ],
         "properties": {
           "items": {
@@ -1090,8 +1227,12 @@
             "description": "Opaque cursor for the next page; absent on the last page."
           },
           "total": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
+            "description": "Number of matching media; only on a page from the beginning (otherwise\nuse the timeline summary, which counting on every page would repeat).",
             "minimum": 0
           }
         }
@@ -1192,6 +1333,25 @@
         "properties": {
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "DayCount": {
+        "type": "object",
+        "description": "Media per local capture day, in the timeline order.",
+        "required": [
+          "day",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD` (local wall-clock date of the capture)."
           }
         }
       },
@@ -1448,6 +1608,14 @@
           "interrupted"
         ]
       },
+      "KindFilter": {
+        "type": "string",
+        "description": "Restricts a timeline to a kind of media.",
+        "enum": [
+          "photos",
+          "videos"
+        ]
+      },
       "Library": {
         "type": "object",
         "required": [
@@ -1636,6 +1804,35 @@
             "type": "string"
           }
         }
+      },
+      "Timeline": {
+        "type": "object",
+        "description": "Shape of a timeline: the days with media and their counts. Clients use it\nfor group headers, the scroll height and random access ([`PageStart::Day`]).",
+        "required": [
+          "total",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayCount"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "TimelineOrder": {
+        "type": "string",
+        "description": "Order of a timeline. Both sort by the local (wall-clock) capture time, so\nthat every capture day forms one contiguous group (ADR 0011).",
+        "enum": [
+          "newest",
+          "oldest"
+        ]
       },
       "ToolStatus": {
         "type": "object",

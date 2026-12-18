@@ -301,29 +301,46 @@ impl App {
 
     // ----- assets ----------------------------------------------------------
 
+    /// A page of a library's timeline.
     pub async fn list_assets(
         &self,
         library: LibraryId,
-        folder: Option<FolderFilter>,
-        cursor: Option<&str>,
+        filter: TimelineFilter,
+        start: PageStart,
         limit: u32,
     ) -> AppResult<AssetPage> {
-        self.require_library(library).await?;
-        let folder = match folder {
-            Some(mut filter) => {
-                let root = self.require_root(filter.root).await?;
-                if root.library_id != library {
-                    return Err(AppError::NotFound(format!("folder {} in this library", filter.root)));
-                }
-                filter.path = normalize_folder_path(&filter.path)?;
-                Some(filter)
-            }
-            None => None,
-        };
+        let filter = self.check_timeline_filter(library, filter).await?;
+        if let PageStart::Day { day, .. } = &start
+            && !is_capture_day(day)
+        {
+            return Err(AppError::InvalidInput("day must be YYYY-MM-DD".into()));
+        }
         self.inner
             .catalog
-            .list_assets(library, folder.as_ref(), cursor, limit.clamp(1, 500))
+            .list_assets(library, &filter, &start, limit.clamp(1, 500))
             .await
+    }
+
+    /// Days with media and their counts, for group headers and random access.
+    pub async fn timeline(&self, library: LibraryId, filter: TimelineFilter) -> AppResult<Timeline> {
+        let filter = self.check_timeline_filter(library, filter).await?;
+        let days = self.inner.catalog.timeline_days(library, &filter).await?;
+        Ok(Timeline {
+            total: days.iter().map(|d| d.count).sum(),
+            days,
+        })
+    }
+
+    async fn check_timeline_filter(&self, library: LibraryId, mut filter: TimelineFilter) -> AppResult<TimelineFilter> {
+        self.require_library(library).await?;
+        if let Some(folder) = &mut filter.folder {
+            let root = self.require_root(folder.root).await?;
+            if root.library_id != library {
+                return Err(AppError::NotFound(format!("folder {} in this library", folder.root)));
+            }
+            folder.path = normalize_folder_path(&folder.path)?;
+        }
+        Ok(filter)
     }
 
     /// The real folder structure of a storage root, as far as it contains media.
@@ -402,8 +419,29 @@ pub(crate) fn build_folder_tree(root_name: &str, counts: &[FolderCount]) -> Vec<
         .collect()
 }
 
+/// `YYYY-MM-DD` with digits only (the value is used as a key bound, not parsed
+/// as a calendar date: a day without media simply starts at the next one).
+fn is_capture_day(day: &str) -> bool {
+    let b = day.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn capture_days_are_validated() {
+        assert!(super::is_capture_day("2024-05-03"));
+        for bad in ["2024-5-03", "2024-05-03T", "2024/05/03", "abcd-ef-gh", "", "2024-05-0x"] {
+            assert!(!super::is_capture_day(bad), "{bad}");
+        }
+    }
+
     use super::*;
 
     #[test]

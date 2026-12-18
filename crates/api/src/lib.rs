@@ -47,6 +47,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/libraries/{library_id}/jobs", get(routes::list_jobs))
         .route("/libraries/{library_id}/events", get(routes::library_events))
         .route("/libraries/{library_id}/assets", get(routes::list_assets))
+        .route("/libraries/{library_id}/timeline", get(routes::timeline))
         .route("/folders/{folder_id}/scans", post(routes::start_scan))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))

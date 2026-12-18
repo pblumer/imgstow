@@ -1,7 +1,9 @@
 // Per-browser view settings. Stored values are validated field by field; an
 // invalid or outdated value falls back to its default instead of breaking the UI.
+import type { TimelineOrder } from './api-types';
 import { isLocale } from './i18n';
 import type { Locale } from './messages';
+import { GROUP_BY, type GroupBy } from './timeline';
 
 export type Theme = 'system' | 'light' | 'dark';
 
@@ -13,6 +15,9 @@ export interface Settings {
   detailsOpen: boolean;
   /** Folder view shows media of subfolders too. */
   includeSubfolders: boolean;
+  /** Timeline sections. */
+  groupBy: GroupBy;
+  order: TimelineOrder;
 }
 
 export const THUMB_MIN = 96;
@@ -25,6 +30,8 @@ export const DEFAULTS: Settings = {
   thumbSize: 168,
   detailsOpen: true,
   includeSubfolders: false,
+  groupBy: 'month',
+  order: 'newest',
 };
 
 export function parseSettings(raw: string | null): Settings {
@@ -44,5 +51,7 @@ export function parseSettings(raw: string | null): Settings {
   const detailsOpen = typeof v.detailsOpen === 'boolean' ? v.detailsOpen : DEFAULTS.detailsOpen;
   const includeSubfolders =
     typeof v.includeSubfolders === 'boolean' ? v.includeSubfolders : DEFAULTS.includeSubfolders;
-  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders };
+  const groupBy = GROUP_BY.includes(v.groupBy as GroupBy) ? (v.groupBy as GroupBy) : DEFAULTS.groupBy;
+  const order = v.order === 'newest' || v.order === 'oldest' ? v.order : DEFAULTS.order;
+  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders, groupBy, order };
 }

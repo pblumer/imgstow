@@ -63,10 +63,12 @@ pub trait CatalogRepository: Send + Sync {
     async fn list_assets(
         &self,
         library: LibraryId,
-        folder: Option<&FolderFilter>,
-        cursor: Option<&str>,
+        filter: &TimelineFilter,
+        start: &PageStart,
         limit: u32,
     ) -> AppResult<AssetPage>;
+    /// Media per local capture day, in the filter's order.
+    async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>>;
     /// Present files per folder of a storage root.
     async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>>;
     async fn get_asset(&self, id: AssetId) -> AppResult<Option<AssetDetail>>;

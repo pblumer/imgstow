@@ -113,7 +113,8 @@ erDiagram
 | Table | Constraint / index | Purpose |
 | --- | --- | --- |
 | `storage_roots` | `UNIQUE (library_id, provider, location)` | one root per folder and library (overlaps are refused by the use case) |
-| `assets` | `assets_timeline (library_id, capture_sort DESC, id DESC)` | keyset paging of the timeline |
+| `assets` | `assets_timeline (library_id, capture_local DESC, id DESC, kind)` | timeline pages by local capture time, keyset and day + offset (ADR 0011) |
+| `asset_day_counts` | `PRIMARY KEY (library_id, day, kind)`, maintained by triggers on `assets` | timeline summary and totals without counting every asset |
 | `asset_locations` | `UNIQUE (storage_root_id, relative_path)` | one location per file |
 | `asset_locations` | `asset_locations_collision (storage_root_id, collision_key)` | detect case/Unicode collisions |
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |

@@ -17,7 +17,8 @@ timeline. LIB-02 requires a physical folder tree; it was pulled forward from M1.
   by `parent_path` and adds intermediate folders without direct media, with direct and
   total counts, sorted case-insensitively.
 - The timeline accepts `folder`, `path` and `recursive`; recursion uses
-  `parent_path = ? OR parent_path LIKE ? ESCAPE '\'` with escaped wildcards. Keyset
+  `parent_path = ? OR parent_path LIKE ? ESCAPE '\'` with escaped wildcards. (Superseded
+  by a range condition in ADR 0011.) Keyset
   paging stays; two static queries (with/without cursor) keep the index range scan.
 - Folders without any media are not shown (the catalog does not record directories).
 
