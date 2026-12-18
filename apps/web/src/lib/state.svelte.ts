@@ -1334,7 +1334,8 @@ export class AppState {
       await Promise.all([this.reloadAssets(), this.loadTrees()]);
       if (finished && library === this.libraryId) {
         this.folders = await this.api.folders(library);
-        await this.loadDuplicateSummary();
+        // Applying an export adds tags, albums and smart albums.
+        await Promise.all([this.loadDuplicateSummary(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums()]);
       }
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
@@ -1376,7 +1377,10 @@ export class AppState {
       }
       // Show new items and folders while the scan runs (onboarding promise) and once at the end.
       await Promise.all([this.reloadAssets(), this.loadTrees(), this.refreshImport()]);
-      if (finished) this.folders = await this.api.folders(library);
+      if (finished) {
+        this.folders = await this.api.folders(library);
+        await Promise.all([this.loadTags(), this.loadAlbums(), this.loadSmartAlbums()]);
+      }
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) this.error = this.describeError(err);
     }

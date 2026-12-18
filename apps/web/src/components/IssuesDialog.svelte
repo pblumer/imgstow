@@ -27,7 +27,9 @@
   }
 </script>
 
-<Dialog bind:this={dialog} title={app.t('issues.title', { folder: app.folderName(job?.storage_root_id) })}>
+<Dialog bind:this={dialog} title={!job || job.kind === 'scan'
+    ? app.t('issues.title', { folder: app.folderName(job?.storage_root_id) })
+    : app.t('issues.titleJob', { kind: app.t(`history.kind.${job.kind}`) })}>
   {#if job}
     <p class="meta">{app.t('issues.started', { time: formatTimestamp(app.locale, job.created_at) })}</p>
   {/if}

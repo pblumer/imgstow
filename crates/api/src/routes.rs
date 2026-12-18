@@ -11,6 +11,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::Stream;
 use imgstow_application::FolderPolicy;
+use imgstow_application::apply_export::{ApplyExportSummary, ApplyMode};
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::Export;
 use imgstow_application::model::{
@@ -323,6 +324,73 @@ pub async fn create_export(
         .start_export(library, &body.parent, body.include_trashed)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(export)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewApplyExport {
+    /// Absolute path of the export folder (the one holding `manifest.json`).
+    pub folder: String,
+    #[serde(default)]
+    pub mode: ApplyMode,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyExport {
+    pub folder: String,
+    #[serde(default)]
+    pub mode: ApplyMode,
+    /// `manifest_sha256` of the preview: applies exactly the previewed export.
+    pub manifest_sha256: String,
+}
+
+/// What applying an imgstow export to the library would change: media found by
+/// content checksum, marks, tags, albums and smart albums. Changes nothing.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/export-applications/preview", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = PreviewApplyExport,
+    responses(
+        (status = 200, body = ApplyExportSummary),
+        (status = 400, body = ErrorBody, description = "Not an export, or changed since it was written"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "A newer format version"),
+    ),
+    security(("session" = [])))]
+pub async fn preview_apply_export(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<PreviewApplyExport>,
+) -> ApiResult<Json<ApplyExportSummary>> {
+    Ok(Json(
+        state.app.preview_apply_export(library, &body.folder, body.mode).await?,
+    ))
+}
+
+/// Applies a previewed imgstow export to the library as a job. Only adds:
+/// nothing is removed and originals are not changed.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/export-applications", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = ApplyExport,
+    responses(
+        (status = 202, body = Job),
+        (status = 400, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed since the preview, or already being applied"),
+    ),
+    security(("session" = [])))]
+pub async fn apply_export(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<ApplyExport>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    let job = state
+        .app
+        .start_apply_export(library, &body.folder, body.mode, &body.manifest_sha256)
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
 /// Recent exports of a library, newest first.

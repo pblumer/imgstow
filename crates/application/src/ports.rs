@@ -76,6 +76,9 @@ pub trait CatalogRepository: Send + Sync {
         items: &[AssetVersion],
         changes: &AssetChanges,
     ) -> AppResult<BatchUpdateResult>;
+    /// Revisions, marks, tags, content checksums and album items of every
+    /// asset of a library.
+    async fn organisation_snapshot(&self, library: LibraryId) -> AppResult<OrganisationSnapshot>;
     /// Tags of a library with their asset counts, sorted by path.
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>>;
 
@@ -357,6 +360,12 @@ pub trait StorageProvider: Send + Sync {
     /// Returns a local file path for reading the original by external tools.
     /// Enforces that the result stays inside the root (no symlink escape).
     async fn local_file(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<PathBuf>;
+
+    /// Reads `name` (a single file name, no folders) from an export folder that
+    /// was already resolved and checked against the folder policy. Returns the
+    /// bytes and their SHA-256; refuses links, non-files and files over
+    /// `max_bytes`.
+    async fn read_export_file(&self, folder: &Path, name: &str, max_bytes: u64) -> AppResult<(Vec<u8>, String)>;
 
     /// Reads a sidecar file below the root, at most `max_bytes` (larger files are
     /// refused with `InvalidInput`). Only reads; sidecars are never written here.

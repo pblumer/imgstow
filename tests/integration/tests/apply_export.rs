@@ -1,0 +1,291 @@
+//! Applying an imgstow export to another library (LIB-04.4 roundtrip, ADR
+//! 0022): media found by content checksum under other names, the preview,
+//! fill and export-wins modes, albums and smart albums, a second application
+//! that changes nothing, and refusal of a changed or tampered export.
+
+use async_trait::async_trait;
+use imgstow_application::apply_export::ApplyMode;
+use imgstow_application::model::{
+    AlbumKind, AssetChanges, AssetSummary, AssetVersion, ExtractedMetadata, Job, PageStart, TimelineFilter, ToolStatus,
+};
+use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
+use imgstow_application::smart::SmartRule;
+use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
+use imgstow_catalog::SqliteCatalog;
+use imgstow_domain::{Flag, JobId, JobStatus, LibraryId, MediaFormat, TagPath};
+use imgstow_storage::FilesystemStorage;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+struct NoMetadata;
+
+#[async_trait]
+impl MetadataReader for NoMetadata {
+    async fn read(&self, _file: &Path, _format: MediaFormat) -> AppResult<ExtractedMetadata> {
+        Ok(ExtractedMetadata::default())
+    }
+}
+
+struct StubRenderer;
+
+#[async_trait]
+impl ThumbnailRenderer for StubRenderer {
+    fn generator(&self) -> String {
+        "stub 1".into()
+    }
+    async fn render(&self, _file: &Path, _format: MediaFormat, _edge: u32, output: &Path) -> AppResult<()> {
+        tokio::fs::write(output, b"thumb").await.map_err(AppError::internal)
+    }
+    async fn tools(&self) -> Vec<ToolStatus> {
+        Vec::new()
+    }
+}
+
+fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
+    App::new(
+        catalog,
+        Arc::new(FilesystemStorage::new()),
+        Arc::new(NoMetadata),
+        Arc::new(StubRenderer),
+        AppConfig {
+            folder_policy: FolderPolicy::AnyLocalFolder,
+            cache_dir: data.join("cache"),
+            thumbnail_concurrency: 2,
+            scan_concurrency: 4,
+        },
+    )
+}
+
+async fn wait(app: &App, job: JobId) -> Job {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let current = app.get_job(job).await.unwrap();
+        if current.status.is_terminal() {
+            return current;
+        }
+        assert!(Instant::now() < deadline, "job did not finish: {current:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn write(base: &Path, rel: &str, content: &[u8]) {
+    let path = base.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+async fn library_with(app: &App, name: &str, folder: &Path) -> LibraryId {
+    let library = app.create_library(name).await.unwrap().id;
+    let root = app
+        .add_referenced_folder(library, folder.to_str().unwrap())
+        .await
+        .unwrap();
+    let job = app.start_scan(root.id).await.unwrap();
+    wait(app, job.id).await;
+    library
+}
+
+async fn assets(app: &App, library: LibraryId) -> Vec<AssetSummary> {
+    app.list_assets(library, TimelineFilter::default(), PageStart::Beginning, 100)
+        .await
+        .unwrap()
+        .items
+}
+
+async fn mark(app: &App, library: LibraryId, asset: &AssetSummary, changes: AssetChanges) {
+    let result = app
+        .update_assets(
+            library,
+            vec![AssetVersion {
+                id: asset.id,
+                revision: asset.revision,
+            }],
+            changes,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.updated.len(), 1);
+}
+
+#[tokio::test]
+async fn an_export_is_applied_to_another_library_by_content() {
+    let data = tempfile::tempdir().unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let (old, new, out) = (
+        dirs.path().join("Alt"),
+        dirs.path().join("Neu"),
+        dirs.path().join("Exports"),
+    );
+    write(&old, "a.jpg", b"photo a");
+    write(&old, "b.jpg", b"photo b");
+    write(&old, "c.jpg", b"photo c");
+    // The new library has two of the photos under other names, and one more.
+    write(&new, "2024/renamed-a.jpg", b"photo a");
+    write(&new, "c.jpg", b"photo c");
+    write(&new, "d.jpg", b"photo d");
+    fs::create_dir_all(&out).unwrap();
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let app = app_on(catalog, data.path());
+
+    // The exported library: marks, tags, albums and a smart album.
+    let from = library_with(&app, "Alt", &old).await;
+    let items = assets(&app, from).await;
+    let by_name = |items: &[AssetSummary], name: &str| items.iter().find(|a| a.file_name == name).unwrap().clone();
+    mark(
+        &app,
+        from,
+        &by_name(&items, "a.jpg"),
+        AssetChanges {
+            rating: Some(4),
+            favorite: Some(true),
+            flag: Some(Flag::Pick),
+            add_tags: vec![TagPath::new("Reisen/Rom").unwrap()],
+            ..AssetChanges::default()
+        },
+    )
+    .await;
+    mark(
+        &app,
+        from,
+        &by_name(&items, "c.jpg"),
+        AssetChanges {
+            rating: Some(5),
+            ..AssetChanges::default()
+        },
+    )
+    .await;
+    let trips = app.create_album(from, None, AlbumKind::Folder, "Ferien").await.unwrap();
+    let rome = app
+        .create_album(from, Some(trips.id), AlbumKind::Album, "Rom")
+        .await
+        .unwrap();
+    app.change_album_items(
+        rome.id,
+        vec![by_name(&items, "a.jpg").id, by_name(&items, "c.jpg").id],
+        vec![],
+    )
+    .await
+    .unwrap();
+    app.create_smart_album(
+        from,
+        "Gute",
+        SmartRule {
+            min_rating: Some(3),
+            ..SmartRule::default()
+        },
+    )
+    .await
+    .unwrap();
+    let export = app.start_export(from, out.to_str().unwrap(), false).await.unwrap();
+    wait(&app, export.job_id).await;
+    let export = app.get_export(export.id).await.unwrap();
+    let folder = out.join(&export.folder);
+    let folder = folder.to_str().unwrap();
+
+    // The receiving library already has the album folder and a rating for c.
+    let to = library_with(&app, "Neu", &new).await;
+    let items = assets(&app, to).await;
+    mark(
+        &app,
+        to,
+        &by_name(&items, "c.jpg"),
+        AssetChanges {
+            rating: Some(2),
+            ..AssetChanges::default()
+        },
+    )
+    .await;
+    app.create_album(to, None, AlbumKind::Folder, "ferien").await.unwrap();
+    let before_new = fs::read(new.join("c.jpg")).unwrap();
+
+    let preview = app.preview_apply_export(to, folder, ApplyMode::Fill).await.unwrap();
+    assert_eq!((preview.records, preview.matched, preview.unmatched), (3, 2, 1));
+    assert_eq!(
+        (preview.marks_changed, preview.marks_kept, preview.tags_added),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        (
+            preview.albums_created,
+            preview.albums_existing,
+            preview.album_items_added
+        ),
+        (1, 1, 2)
+    );
+    assert_eq!(preview.smart_albums_created, 1);
+    assert_eq!(preview.library_name, "Alt");
+    // The preview changed nothing.
+    assert_eq!(app.list_albums(to).await.unwrap().len(), 1);
+
+    let stale = app.start_apply_export(to, folder, ApplyMode::Fill, "0000").await;
+    assert!(matches!(stale, Err(AppError::Conflict(_))), "{stale:?}");
+
+    let job = app
+        .start_apply_export(to, folder, ApplyMode::Fill, &preview.manifest_sha256)
+        .await
+        .unwrap();
+    let job = wait(&app, job.id).await;
+    assert_eq!(job.status, JobStatus::CompletedWithErrors, "{job:?}");
+    let issues = app.job_issues(job.id, 100).await.unwrap();
+    assert!(issues.iter().any(|i| i.item == "b.jpg"), "{issues:?}");
+    assert!(issues.iter().any(|i| i.item == "c.jpg"), "{issues:?}");
+
+    let items = assets(&app, to).await;
+    let a = by_name(&items, "renamed-a.jpg");
+    assert_eq!((a.rating, a.favorite, a.flag), (4, true, Flag::Pick));
+    assert_eq!(app.get_asset(a.id).await.unwrap().tags, vec!["Reisen/Rom".to_owned()]);
+    assert_eq!(by_name(&items, "c.jpg").rating, 2, "fill keeps the library's rating");
+    let d = by_name(&items, "d.jpg");
+    assert_eq!((d.rating, d.favorite), (0, false));
+    let albums = app.list_albums(to).await.unwrap();
+    assert_eq!(albums.len(), 2, "the existing folder is reused: {albums:?}");
+    let rome = albums.iter().find(|a| a.name == "Rom").unwrap();
+    assert_eq!(rome.count, 2);
+    assert_eq!(rome.parent_id, albums.iter().find(|a| a.name == "ferien").map(|a| a.id));
+    let smart = app.list_smart_albums(to).await.unwrap();
+    assert_eq!(smart.len(), 1);
+    assert_eq!(smart[0].rule.min_rating, Some(3));
+    assert_eq!(
+        fs::read(new.join("c.jpg")).unwrap(),
+        before_new,
+        "originals are not changed"
+    );
+
+    // Applying again changes nothing; export-wins replaces c's rating.
+    let again = app.preview_apply_export(to, folder, ApplyMode::Fill).await.unwrap();
+    assert_eq!(
+        (
+            again.marks_changed,
+            again.tags_added,
+            again.albums_created,
+            again.album_items_added
+        ),
+        (0, 0, 0, 0)
+    );
+    assert_eq!((again.albums_existing, again.smart_albums_existing), (2, 1));
+    let wins = app
+        .preview_apply_export(to, folder, ApplyMode::ExportWins)
+        .await
+        .unwrap();
+    assert_eq!((wins.marks_changed, wins.marks_kept), (1, 0));
+    let job = app
+        .start_apply_export(to, folder, ApplyMode::ExportWins, &wins.manifest_sha256)
+        .await
+        .unwrap();
+    wait(&app, job.id).await;
+    assert_eq!(by_name(&assets(&app, to).await, "c.jpg").rating, 5);
+
+    // A changed export is refused before anything is applied.
+    let albums_json = Path::new(folder).join("albums.json");
+    let mut bytes = fs::read(&albums_json).unwrap();
+    bytes.push(b' ');
+    fs::write(&albums_json, bytes).unwrap();
+    let tampered = app.preview_apply_export(to, folder, ApplyMode::Fill).await;
+    assert!(matches!(tampered, Err(AppError::InvalidInput(_))), "{tampered:?}");
+    let not_export = app
+        .preview_apply_export(to, new.to_str().unwrap(), ApplyMode::Fill)
+        .await;
+    assert!(matches!(not_export, Err(AppError::InvalidInput(_))), "{not_export:?}");
+}

@@ -9,6 +9,8 @@
   import Dialog from './Dialog.svelte';
   import FolderField from './FolderField.svelte';
 
+  let { onApply }: { onApply?: () => void } = $props();
+
   let dialog: Dialog;
   let parent = $state('');
   let includeTrashed = $state(false);
@@ -114,6 +116,16 @@
       </label>
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <div class="actions">
+        {#if onApply}
+          <button
+            class="button quiet"
+            type="button"
+            onclick={() => {
+              dialog.close();
+              onApply?.();
+            }}>{app.t('applyExport.open')}</button
+          >
+        {/if}
         <button class="button primary" type="submit" disabled={busy || !parent.trim()}>{app.t('export.start')}</button>
       </div>
     </form>
@@ -160,6 +172,7 @@
   .actions {
     display: flex;
     justify-content: flex-end;
+    gap: var(--space-2);
   }
   .progress {
     display: grid;

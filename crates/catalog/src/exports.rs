@@ -213,3 +213,66 @@ fn asset_from_row(row: &SqliteRow) -> AppResult<ExportAssetRow> {
         locations: json(row, "locations_json")?,
     })
 }
+
+/// Organisation of every asset of a library, read in four queries (applying
+/// an export; ADR 0022).
+pub async fn organisation_snapshot(pool: &SqlitePool, library: LibraryId) -> AppResult<OrganisationSnapshot> {
+    let lib = library.to_string();
+    let mut snapshot = OrganisationSnapshot::default();
+    let rows = sqlx::query("SELECT id, revision, rating, favorite, flag FROM assets WHERE library_id = ?1")
+        .bind(&lib)
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)?;
+    for row in &rows {
+        snapshot.assets.insert(
+            get_id(row, "id")?,
+            AssetMarks {
+                revision: get_u64(row, "revision")?.unwrap_or(0),
+                rating: get_u32(row, "rating")?.unwrap_or(0).min(5) as u8,
+                favorite: get::<bool>(row, "favorite")?,
+                flag: get_enum(row, "flag", Flag::parse)?,
+            },
+        );
+    }
+    let rows = sqlx::query(
+        "SELECT at.asset_id, t.path FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE t.library_id = ?1",
+    )
+    .bind(&lib)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for row in &rows {
+        let id: AssetId = get_id(row, "asset_id")?;
+        snapshot.tags.entry(id).or_default().push(get(row, "path")?);
+    }
+    let rows = sqlx::query(
+        "SELECT DISTINCT l.content_sha256, l.asset_id FROM asset_locations l JOIN assets a ON a.id = l.asset_id
+          WHERE a.library_id = ?1",
+    )
+    .bind(&lib)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for row in &rows {
+        let id: AssetId = get_id(row, "asset_id")?;
+        snapshot
+            .content
+            .entry(get(row, "content_sha256")?)
+            .or_default()
+            .push(id);
+    }
+    let rows = sqlx::query(
+        "SELECT i.album_id, i.asset_id FROM album_items i JOIN albums b ON b.id = i.album_id WHERE b.library_id = ?1",
+    )
+    .bind(&lib)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    for row in &rows {
+        let album: AlbumId = get_id(row, "album_id")?;
+        let asset: AssetId = get_id(row, "asset_id")?;
+        snapshot.album_items.insert((album, asset));
+    }
+    Ok(snapshot)
+}

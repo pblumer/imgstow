@@ -23,7 +23,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Search by any part of a file or folder name, tag, album, camera or lens, ignoring
   case and accents, combined with every filter.
 - Export of the organisation (ratings, tags, albums, capture time, locations with
-  checksums) as JSON, CSV and one XMP sidecar per file, in a documented format.
+  checksums) as JSON, CSV and one XMP sidecar per file, in a documented format. An
+  export can be applied to another library: photos are found by their content, also
+  after renames, and the organisation is added after a preview.
 - Identical media (same checksum) side by side: keep one, the others go to the trash
   with their rating, tags and albums carried over; or mark copies as intended.
   Removing media changes the catalog only; files stay on disk.
