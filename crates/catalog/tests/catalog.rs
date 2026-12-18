@@ -39,6 +39,7 @@ async fn fixture() -> Fixture {
     let library = Library {
         id: LibraryId::new(),
         name: "Family".into(),
+        trash_retention_days: 30,
         created_at: OffsetDateTime::now_utc(),
     };
     catalog.create_library(&library).await.unwrap();
@@ -1495,4 +1496,129 @@ async fn smart_albums_change_only_with_the_current_revision() {
     assert!(cat.get_smart_album(id).await.unwrap().is_none());
     let gone = cat.delete_smart_album(id, 2).await;
     assert!(matches!(gone, Err(AppError::NotFound(_))), "{gone:?}");
+}
+
+#[tokio::test]
+async fn trash_hides_media_everywhere_and_purge_only_removes_trashed_ones() {
+    let f = fixture().await;
+    let cat = &f.catalog;
+    let job = scan_job(&f).await;
+    let (a, _) = add(&f, job, "a.jpg", "2024:01:01 10:00:00", 1).await;
+    let (b, _) = add(&f, job, "x/b.jpg", "2024:01:01 11:00:00", 2).await;
+    let (c, _) = add(&f, job, "c.jpg", "2024:01:02 10:00:00", 3).await;
+    let album = cat
+        .insert_album(f.library, None, AlbumKind::Album, &AlbumName::new("Rom").unwrap())
+        .await
+        .unwrap();
+    cat.change_album_items(f.library, album, &[a, b], &[]).await.unwrap();
+    let rev = cat.get_asset(b).await.unwrap().unwrap().summary.revision;
+    cat.update_assets(
+        f.library,
+        &[AssetVersion { id: b, revision: rev }],
+        &AssetChanges {
+            add_tags: vec![tag("Reisen")],
+            ..AssetChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    let total = |filter: TimelineFilter| async move {
+        let days = cat.timeline_days(f.library, &filter).await.unwrap();
+        let page = cat
+            .list_assets(f.library, &filter, &PageStart::Beginning, 50)
+            .await
+            .unwrap();
+        let sum: u64 = days.iter().map(|d| d.count).sum();
+        assert_eq!(page.total, Some(sum));
+        assert_eq!(page.items.len() as u64, sum);
+        sum
+    };
+    let trash = || TimelineFilter {
+        trash: true,
+        ..TimelineFilter::default()
+    };
+
+    // Trash b: hidden from the library (maintained day counts), albums, tags, folders.
+    let unknown = AssetId::new();
+    assert_eq!(
+        cat.set_trashed(f.library, &[b, unknown], Some(OffsetDateTime::now_utc()))
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        cat.set_trashed(f.library, &[b], Some(OffsetDateTime::now_utc()))
+            .await
+            .unwrap(),
+        0,
+        "already trashed"
+    );
+    assert_eq!(total(all()).await, 2);
+    assert_eq!(
+        total(TimelineFilter {
+            kind: Some(KindFilter::Photos),
+            ..all()
+        })
+        .await,
+        2
+    );
+    assert_eq!(
+        total(TimelineFilter {
+            album: Some(album),
+            ..all()
+        })
+        .await,
+        1
+    );
+    assert_eq!(total(trash()).await, 1);
+    assert_eq!(cat.get_album(album).await.unwrap().unwrap().count, 1);
+    assert_eq!(cat.list_tags(f.library).await.unwrap()[0].count, 0);
+    let folders = cat.folder_counts(f.root.id).await.unwrap();
+    assert!(folders.iter().all(|c| c.path != "x"), "{folders:?}");
+    let detail = cat.get_asset(b).await.unwrap().unwrap();
+    assert!(detail.summary.trashed_at.is_some());
+    assert!(detail.summary.revision > rev, "trashing is a change of the asset");
+
+    // Restore brings everything back.
+    assert_eq!(cat.set_trashed(f.library, &[b], None).await.unwrap(), 1);
+    assert_eq!(total(all()).await, 3);
+    assert_eq!(cat.get_album(album).await.unwrap().unwrap().count, 2);
+    assert_eq!(total(trash()).await, 0);
+
+    // Purge removes only trashed media and remembers their files.
+    cat.set_trashed(f.library, &[a, b], Some(OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    assert_eq!(
+        cat.purge_trashed(f.library, &[a, c]).await.unwrap(),
+        1,
+        "c is not in the trash"
+    );
+    assert!(cat.get_asset(a).await.unwrap().is_none());
+    assert!(cat.get_asset(c).await.unwrap().is_some());
+    let path = RelativeMediaPath::new("a.jpg").unwrap();
+    let excluded = cat.find_exclusion(f.root.id, &path).await.unwrap().unwrap();
+    assert_eq!(
+        (excluded.size_bytes, excluded.modified_at),
+        (1001, mtime(1_700_000_001))
+    );
+    assert!(cat.find_location(f.root.id, &path).await.unwrap().is_none());
+    assert_eq!(cat.get_album(album).await.unwrap().unwrap().count, 0);
+    assert_eq!(cat.trashed_assets(f.library, None, 10).await.unwrap(), vec![b]);
+    let past = OffsetDateTime::now_utc() - time::Duration::days(1);
+    assert!(cat.trashed_assets(f.library, Some(past), 10).await.unwrap().is_empty());
+    let long_ago = OffsetDateTime::now_utc() - time::Duration::days(40);
+    cat.set_trashed(f.library, &[c], Some(long_ago)).await.unwrap();
+    let cutoff = OffsetDateTime::now_utc() - time::Duration::days(30);
+    assert_eq!(cat.trashed_assets(f.library, Some(cutoff), 10).await.unwrap(), vec![c]);
+    cat.set_trashed(f.library, &[c], None).await.unwrap();
+    assert_eq!(total(all()).await, 1);
+    cat.remove_exclusion(f.root.id, &path).await.unwrap();
+    assert!(cat.find_exclusion(f.root.id, &path).await.unwrap().is_none());
+
+    cat.set_trash_retention(f.library, 7).await.unwrap();
+    assert_eq!(
+        cat.get_library(f.library).await.unwrap().unwrap().trash_retention_days,
+        7
+    );
 }

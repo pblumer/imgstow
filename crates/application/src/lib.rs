@@ -13,6 +13,7 @@ pub mod scan;
 pub mod service;
 pub mod smart;
 pub mod thumbnails;
+pub mod trash;
 
 pub use error::{AppError, AppResult};
 pub use service::{App, AppConfig, FolderPolicy};

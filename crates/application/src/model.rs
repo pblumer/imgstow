@@ -17,6 +17,8 @@ use utoipa::ToSchema;
 pub struct Library {
     pub id: LibraryId,
     pub name: String,
+    /// Days media stay in the trash before they are removed from the catalog.
+    pub trash_retention_days: u32,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -136,6 +138,10 @@ pub struct AssetSummary {
     pub rating: u8,
     pub favorite: bool,
     pub flag: Flag,
+    /// When the medium was moved to the trash; absent outside the trash.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub trashed_at: Option<OffsetDateTime>,
     /// Optimistic concurrency token; send it back with changes.
     pub revision: u64,
 }
@@ -244,6 +250,9 @@ pub struct TimelineFilter {
     pub smart_album: Option<SmartAlbumId>,
     /// Only media matching this rule (checked by the service).
     pub rule: Option<SmartRule>,
+    /// The trash instead of the library: only trashed media (all other views
+    /// never show them).
+    pub trash: bool,
 }
 
 impl TimelineFilter {
@@ -258,6 +267,7 @@ impl TimelineFilter {
             && self.album.is_none()
             && self.smart_album.is_none()
             && self.rule.is_none()
+            && !self.trash
     }
 }
 
@@ -363,6 +373,21 @@ pub struct AlbumItemsResult {
     pub removed: u64,
     /// Media that do not exist in this library; nothing was done for them.
     pub missing: Vec<AssetId>,
+}
+
+/// Outcome of moving media to the trash, restoring or removing them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct TrashResult {
+    /// Media whose state changed (others were already in the requested state,
+    /// unknown, or, for removal, not in the trash).
+    pub changed: u64,
+}
+
+/// A file removed from the catalog that scans leave out while it is unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExcludedFile {
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
 }
 
 /// A tag with the number of assets carrying it directly.

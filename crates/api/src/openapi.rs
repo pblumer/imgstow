@@ -9,7 +9,8 @@ use imgstow_application::model::{
     ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
 use imgstow_application::model::{
-    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, ValueCount,
+    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult,
+    ValueCount,
 };
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -48,6 +49,11 @@ use utoipa::{Modify, OpenApi};
         routes::update_album,
         routes::delete_album,
         routes::change_album_items,
+        routes::update_library,
+        routes::trash_assets,
+        routes::restore_assets,
+        routes::purge_assets,
+        routes::empty_trash,
         routes::list_smart_albums,
         routes::create_smart_album,
         routes::update_smart_album,
@@ -65,6 +71,7 @@ use utoipa::{Modify, OpenApi};
         Album, AlbumKind, AlbumItemsResult, CreateAlbumRequest, UpdateAlbumRequest, AlbumItemsRequest,
         SmartAlbum, SmartRule, LocationRule, OnlineRule, RuleMatch, CreateSmartAlbumRequest, UpdateSmartAlbumRequest,
         Facets, CameraCount, ValueCount, FormatCount, MediaFormat,
+        TrashRequest, TrashResult, UpdateLibraryRequest,
     )),
     modifiers(&SessionCookie),
     tags(

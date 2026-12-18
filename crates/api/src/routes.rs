@@ -15,7 +15,7 @@ use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
     FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, RuleMatch, SmartAlbum, SmartRule,
-    StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus,
+    StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_domain::{AlbumId, AssetId, Flag, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
@@ -369,6 +369,8 @@ pub struct TimelineQuery {
     pub album: Option<AlbumId>,
     /// Only media matching this smart album's rule.
     pub smart_album: Option<SmartAlbumId>,
+    /// `true`: the trash (only trashed media) instead of the library.
+    pub trash: Option<bool>,
 }
 
 impl TimelineQuery {
@@ -405,6 +407,7 @@ impl TimelineQuery {
             album: self.album,
             smart_album: self.smart_album,
             rule: None,
+            trash: self.trash.unwrap_or(false),
         })
     }
 }
@@ -656,6 +659,114 @@ pub async fn change_album_items(
 ) -> ApiResult<Json<AlbumItemsResult>> {
     Ok(Json(
         state.app.change_album_items(album, request.add, request.remove).await?,
+    ))
+}
+
+// ----- trash -------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrashRequest {
+    /// 1 to 5000 media of the library.
+    pub ids: Vec<AssetId>,
+}
+
+/// Moves media to the trash: they disappear from every view and album but stay
+/// in the catalog until the retention period ends. Files are not touched.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = TrashRequest,
+    responses(
+        (status = 200, body = TrashResult),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn trash_assets(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<TrashRequest>,
+) -> ApiResult<Json<TrashResult>> {
+    Ok(Json(state.app.trash_assets(library, request.ids).await?))
+}
+
+/// Brings media back from the trash.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/restore", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = TrashRequest,
+    responses(
+        (status = 200, body = TrashResult),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn restore_assets(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<TrashRequest>,
+) -> ApiResult<Json<TrashResult>> {
+    Ok(Json(state.app.restore_assets(library, request.ids).await?))
+}
+
+/// Removes media in the trash from the catalog for good (media outside the
+/// trash are ignored). Their files stay in the folder; scans leave them out
+/// while they are unchanged.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/purge", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = TrashRequest,
+    responses(
+        (status = 200, body = TrashResult),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn purge_assets(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<TrashRequest>,
+) -> ApiResult<Json<TrashResult>> {
+    Ok(Json(state.app.purge_assets(library, request.ids).await?))
+}
+
+/// Removes every medium in the trash from the catalog.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/empty", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = TrashResult), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn empty_trash(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<TrashResult>> {
+    Ok(Json(state.app.empty_trash(library).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateLibraryRequest {
+    /// Days media stay in the trash, 1 to 3650.
+    pub trash_retention_days: u32,
+}
+
+/// Changes library settings (the trash retention).
+#[utoipa::path(patch, path = "/api/v1/libraries/{library_id}", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    request_body = UpdateLibraryRequest,
+    responses(
+        (status = 200, body = Library),
+        (status = 400, body = ErrorBody, description = "Retention out of range"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn update_library(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<UpdateLibraryRequest>,
+) -> ApiResult<Json<Library>> {
+    Ok(Json(
+        state
+            .app
+            .set_trash_retention(library, request.trash_retention_days)
+            .await?,
     ))
 }
 

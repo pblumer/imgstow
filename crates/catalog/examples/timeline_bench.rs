@@ -29,6 +29,7 @@ async fn main() {
     let library = Library {
         id: LibraryId::new(),
         name: "bench".into(),
+        trash_retention_days: 30,
         created_at: OffsetDateTime::now_utc(),
     };
     catalog.create_library(&library).await.unwrap();

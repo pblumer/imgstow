@@ -56,6 +56,11 @@ macro_rules! asset_select {
 /// file is no longer in that folder (it stays visible in the library timeline
 /// as unavailable). Only fixed SQL text is pushed; values are bound.
 fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
+    query.push(if filter.trash {
+        " AND a.trashed_at IS NOT NULL"
+    } else {
+        " AND a.trashed_at IS NULL"
+    });
     push_kind(query, filter.kind);
     push_marks(query, filter.min_rating, filter.favorite, filter.flag);
     if let Some(tag) = &filter.tag {
@@ -276,6 +281,11 @@ fn display_dimensions(width: Option<u32>, height: Option<u32>, orientation: Opti
     }
 }
 
+fn retention(row: &SqliteRow) -> AppResult<u32> {
+    let days: i64 = get(row, "trash_retention_days")?;
+    u32::try_from(days).map_err(|_| corrupt("trash_retention_days", days))
+}
+
 fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
     let orientation = get_u32(row, "orientation")?.map(|o| o as u16);
     let (width, height) = display_dimensions(get_u32(row, "width")?, get_u32(row, "height")?, orientation);
@@ -300,6 +310,9 @@ fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
         favorite: get::<bool>(row, "favorite")?,
         flag: get_enum(row, "flag", Flag::parse)?,
         revision: get_u64(row, "revision")?.unwrap_or(0),
+        trashed_at: get::<Option<String>>(row, "trashed_at")?
+            .map(|t| parse_ts("trashed_at", &t))
+            .transpose()?,
     })
 }
 
@@ -356,9 +369,10 @@ fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
 #[async_trait]
 impl CatalogRepository for SqliteCatalog {
     async fn create_library(&self, library: &Library) -> AppResult<()> {
-        sqlx::query("INSERT INTO libraries (id, name, created_at) VALUES (?1, ?2, ?3)")
+        sqlx::query("INSERT INTO libraries (id, name, trash_retention_days, created_at) VALUES (?1, ?2, ?3, ?4)")
             .bind(library.id.to_string())
             .bind(&library.name)
+            .bind(i64::from(library.trash_retention_days))
             .bind(ts(library.created_at))
             .execute(&self.pool)
             .await
@@ -367,15 +381,17 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn list_libraries(&self) -> AppResult<Vec<Library>> {
-        let rows = sqlx::query("SELECT id, name, created_at FROM libraries ORDER BY created_at, id")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(db_err)?;
+        let rows =
+            sqlx::query("SELECT id, name, trash_retention_days, created_at FROM libraries ORDER BY created_at, id")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
         rows.iter()
             .map(|row| {
                 Ok(Library {
                     id: get_id(row, "id")?,
                     name: get(row, "name")?,
+                    trash_retention_days: retention(row)?,
                     created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
                 })
             })
@@ -383,7 +399,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn get_library(&self, id: LibraryId) -> AppResult<Option<Library>> {
-        let row = sqlx::query("SELECT id, name, created_at FROM libraries WHERE id = ?1")
+        let row = sqlx::query("SELECT id, name, trash_retention_days, created_at FROM libraries WHERE id = ?1")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -392,6 +408,7 @@ impl CatalogRepository for SqliteCatalog {
             Ok(Library {
                 id: get_id(&row, "id")?,
                 name: get(&row, "name")?,
+                trash_retention_days: retention(&row)?,
                 created_at: parse_ts("created_at", &get::<String>(&row, "created_at")?)?,
             })
         })
@@ -866,6 +883,7 @@ impl CatalogRepository for SqliteCatalog {
         let rows = sqlx::query(
             "SELECT t.path, COUNT(at.asset_id) AS n FROM tags t
                LEFT JOIN asset_tags at ON at.tag_id = t.id
+                AND at.asset_id NOT IN (SELECT x.id FROM assets x WHERE x.library_id = ?1 AND x.trashed_at IS NOT NULL)
               WHERE t.library_id = ?1 GROUP BY t.id ORDER BY t.key",
         )
         .bind(library.to_string())
@@ -906,6 +924,35 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()> {
         crate::albums::delete(&self.pool, id, revision).await
+    }
+
+    async fn set_trashed(&self, library: LibraryId, ids: &[AssetId], at: Option<OffsetDateTime>) -> AppResult<u64> {
+        crate::trash::set_trashed(&self.pool, library, ids, at).await
+    }
+
+    async fn purge_trashed(&self, library: LibraryId, ids: &[AssetId]) -> AppResult<u64> {
+        crate::trash::purge(&self.pool, library, ids).await
+    }
+
+    async fn trashed_assets(
+        &self,
+        library: LibraryId,
+        before: Option<OffsetDateTime>,
+        limit: u32,
+    ) -> AppResult<Vec<AssetId>> {
+        crate::trash::trashed(&self.pool, library, before, limit).await
+    }
+
+    async fn set_trash_retention(&self, library: LibraryId, days: u32) -> AppResult<()> {
+        crate::trash::set_retention(&self.pool, library, days).await
+    }
+
+    async fn find_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<ExcludedFile>> {
+        crate::trash::find_exclusion(&self.pool, root, path).await
+    }
+
+    async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()> {
+        crate::trash::remove_exclusion(&self.pool, root, path).await
     }
 
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
@@ -974,7 +1021,11 @@ impl CatalogRepository for SqliteCatalog {
     async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>> {
         let rows = sqlx::query(
             "SELECT parent_path, COUNT(*) AS n FROM asset_locations
-              WHERE storage_root_id = ?1 AND presence = 'present' GROUP BY parent_path",
+              WHERE storage_root_id = ?1 AND presence = 'present'
+                AND asset_id NOT IN (SELECT x.id FROM assets x
+                  WHERE x.library_id = (SELECT library_id FROM storage_roots WHERE id = ?1)
+                    AND x.trashed_at IS NOT NULL)
+              GROUP BY parent_path",
         )
         .bind(root.to_string())
         .fetch_all(&self.pool)

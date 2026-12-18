@@ -78,6 +78,24 @@ pub trait CatalogRepository: Send + Sync {
     /// Tags of a library with their asset counts, sorted by path.
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>>;
 
+    /// Moves media of `library` to the trash at `at`, or restores them when
+    /// `at` is `None`. Returns how many changed state.
+    async fn set_trashed(&self, library: LibraryId, ids: &[AssetId], at: Option<OffsetDateTime>) -> AppResult<u64>;
+    /// Removes trashed media of `library` from the catalog (with their album,
+    /// tag and location records) and records their files as excluded from
+    /// scans. Media not in the trash are left alone. Files are never touched.
+    async fn purge_trashed(&self, library: LibraryId, ids: &[AssetId]) -> AppResult<u64>;
+    /// Up to `limit` trashed media of `library`, trashed before `before` if given.
+    async fn trashed_assets(
+        &self,
+        library: LibraryId,
+        before: Option<OffsetDateTime>,
+        limit: u32,
+    ) -> AppResult<Vec<AssetId>>;
+    async fn set_trash_retention(&self, library: LibraryId, days: u32) -> AppResult<()>;
+    async fn find_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<ExcludedFile>>;
+    async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()>;
+
     /// Smart albums of a library, sorted by name.
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>>;
     async fn get_smart_album(&self, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>>;
