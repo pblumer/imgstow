@@ -378,7 +378,8 @@ async fn copy_recovers_from_a_crash_in_every_journal_state() {
     let storage = FilesystemStorage::new();
     let target = catalog.get_storage_root(env.managed).await.unwrap().unwrap();
     let source = imgstow_application::model::StorageRoot {
-        location: src.to_str().unwrap().to_owned(),
+        // The canonical path the import stored (temp dirs are links on macOS).
+        location: import.source.clone(),
         access_mode: AccessMode::ReadOnly,
         ..target.clone()
     };
