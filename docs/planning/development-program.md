@@ -61,8 +61,10 @@ Order chosen by risk and dependency:
 4. DONE (partly) — stars, favourites, picks/rejects, hierarchical tags; multi-select
    (Ctrl/Shift, Ctrl+A), keyboard marks, batch changes of up to 5000 media in one
    transaction with revisions and visible conflicts, confirmation above 20 media,
-   filters and a tag tree (LIB-03.2, LIB-03.4, CAT-06; ADR 0012). Open: albums
-   (LIB-03.1), smart albums, indexes for rating/favourite filters at 1M.
+   filters and a tag tree (LIB-03.2, LIB-03.4, CAT-06; ADR 0012). Albums in nested
+   album folders, media in several albums, revisions for rename/move/delete, safe
+   deletion (LIB-03.1; ADR 0013). Open: smart albums, manual album order and covers,
+   indexes for rating/favourite filters at 1M.
 5. Trash with retention; intent/journal protocol for the first write operations
    (LIB-03.6, CAT-05).
 6. Managed library with import copy and IMP-01 wizard (LIB-01.2, IMP-01).
@@ -102,7 +104,7 @@ Order chosen by risk and dependency:
 | CAT-03 | Reconciliation distinguishes unreachable, missing, changed; no purge after a failed scan; external changes keep provenance | M0 | scan tests | Verified (damaged/archived states planned) |
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no write operations yet) |
-| CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks and tags; ADR 0012) |
+| CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks, tags and albums; ADR 0012, 0013) |
 | CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
 
 ### Library (§6)
@@ -120,7 +122,7 @@ Order chosen by risk and dependency:
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
-| LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Planned |
+| LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | In Progress (albums and folders; manual order and covers open) |
 | LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all but smart albums) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |

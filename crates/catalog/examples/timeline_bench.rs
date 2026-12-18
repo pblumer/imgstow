@@ -13,7 +13,7 @@
 use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_catalog::SqliteCatalog;
-use imgstow_domain::{AccessMode, Availability, LibraryId, StorageRootId, TagPath};
+use imgstow_domain::{AccessMode, AlbumName, Availability, LibraryId, StorageRootId, TagPath};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -210,6 +210,38 @@ async fn main() {
     .await;
     measure("tag Bench (5000): first page + total", || async {
         cat.list_assets(lib, &tagged, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+
+    // An album with the same 5000 media (ADR 0013).
+    let album = cat
+        .insert_album(lib, None, AlbumKind::Album, &AlbumName::new("Bench").unwrap())
+        .await
+        .unwrap();
+    let ids: Vec<_> = items.iter().map(|i| i.id).collect();
+    let started = Instant::now();
+    cat.change_album_items(lib, album, &ids, &[]).await.unwrap();
+    println!(
+        "{:<48} {:>8.1} ms",
+        "add 5000 media to an album",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    let in_album = TimelineFilter {
+        album: Some(album),
+        ..TimelineFilter::default()
+    };
+    measure("album (5000): days", || async {
+        cat.timeline_days(lib, &in_album).await.unwrap();
+    })
+    .await;
+    measure("album (5000): first page + total", || async {
+        cat.list_assets(lib, &in_album, &PageStart::Beginning, 200)
+            .await
+            .unwrap();
+    })
+    .await;
+    measure("albums list", || async {
+        cat.list_albums(lib).await.unwrap();
     })
     .await;
     catalog.close().await;

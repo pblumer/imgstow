@@ -4,9 +4,9 @@
 use crate::error::{ErrorBody, ErrorDetail};
 use crate::routes::{self, *};
 use imgstow_application::model::{
-    AssetDetail, AssetLocationView, AssetPage, AssetSummary, AssetVersion, BatchUpdateResult, DayCount, FolderNode,
-    IssueSeverity, Job, JobItemIssue, JobKind, KindFilter, Library, ProviderKind, StorageRoot, TagCount, Timeline,
-    TimelineOrder, ToolStatus,
+    Album, AlbumItemsResult, AlbumKind, AssetDetail, AssetLocationView, AssetPage, AssetSummary, AssetVersion,
+    BatchUpdateResult, DayCount, FolderNode, IssueSeverity, Job, JobItemIssue, JobKind, KindFilter, Library,
+    ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
 use imgstow_domain::Flag;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -40,6 +40,11 @@ use utoipa::{Modify, OpenApi};
         routes::timeline,
         routes::change_assets,
         routes::list_tags,
+        routes::list_albums,
+        routes::create_album,
+        routes::update_album,
+        routes::delete_album,
+        routes::change_album_items,
         routes::get_asset,
         routes::thumbnail,
     ),
@@ -48,6 +53,7 @@ use utoipa::{Modify, OpenApi};
         Library, CreateLibrary, AddFolder, StorageRoot, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
         AssetPage, AssetSummary, AssetDetail, AssetLocationView, Timeline, DayCount, TimelineOrder, KindFilter,
         AssetChangeRequest, AssetVersion, BatchUpdateResult, TagCount, Flag,
+        Album, AlbumKind, AlbumItemsResult, CreateAlbumRequest, UpdateAlbumRequest, AlbumItemsRequest,
     )),
     modifiers(&SessionCookie),
     tags(
@@ -56,6 +62,7 @@ use utoipa::{Modify, OpenApi};
         (name = "libraries", description = "Libraries and referenced folders"),
         (name = "jobs", description = "Scans and other background jobs"),
         (name = "assets", description = "Timeline, details and thumbnails"),
+        (name = "albums", description = "Albums and album folders"),
     )
 )]
 pub struct ApiDoc;

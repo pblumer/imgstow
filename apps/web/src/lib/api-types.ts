@@ -14,6 +14,57 @@ export type AddFolder = {
 };
 
 /**
+ * An album or album folder.
+ */
+export type Album = {
+  /**
+   * Media in an album (0 for folders).
+   */
+  count: number;
+  created_at: string;
+  id: AlbumId;
+  kind: AlbumKind;
+  library_id: LibraryId;
+  name: string;
+  parent_id?: AlbumId | null;
+  /**
+   * Incremented by every rename or move; sent back with changes (CAT-06).
+   */
+  revision: number;
+  updated_at: string;
+};
+
+/**
+ * Identifier of an album or album folder.
+ */
+export type AlbumId = string;
+
+export type AlbumItemsRequest = {
+  add?: AssetId[] | null;
+  remove?: AssetId[] | null;
+};
+
+/**
+ * Outcome of adding media to or removing them from an album.
+ */
+export type AlbumItemsResult = {
+  /**
+   * Media newly added (already contained ones are not counted).
+   */
+  added: number;
+  /**
+   * Media that do not exist in this library; nothing was done for them.
+   */
+  missing: AssetId[];
+  removed: number;
+};
+
+/**
+ * Album folders group albums and folders; albums hold media.
+ */
+export type AlbumKind = "album" | "folder";
+
+/**
  * Changes for several media at once. Absent fields stay unchanged.
  */
 export type AssetChangeRequest = {
@@ -35,6 +86,10 @@ export type AssetChangeRequest = {
 };
 
 export type AssetDetail = AssetSummary & ({
+  /**
+   * Albums containing this medium.
+   */
+  albums: AlbumId[];
   audio_codec?: string | null;
   camera_make?: string | null;
   camera_model?: string | null;
@@ -150,6 +205,12 @@ export type BatchUpdateResult = {
 };
 
 export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged";
+
+export type CreateAlbumRequest = {
+  kind: AlbumKind;
+  name: string;
+  parent_id?: AlbumId | null;
+};
 
 export type CreateLibrary = {
   name: string;
@@ -396,4 +457,13 @@ export type ToolStatus = {
   detail?: string | null;
   name: string;
   version?: string | null;
+};
+
+export type UpdateAlbumRequest = {
+  name?: string | null;
+  parent_id?: AlbumId | null;
+  /**
+   * The revision the change is based on.
+   */
+  revision: number;
 };

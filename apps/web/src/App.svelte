@@ -15,8 +15,10 @@
   import StatusBar from './components/StatusBar.svelte';
   import TopBar from './components/TopBar.svelte';
   import ViewHeader from './components/ViewHeader.svelte';
+  import AlbumDialog from './components/AlbumDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
+  let albumDialog: AlbumDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
   let issues: IssuesDialog | undefined = $state();
   let history: JobHistoryDialog | undefined = $state();
@@ -54,10 +56,17 @@
         </button>
       </div>
     {/if}
+    <div class="notice" role="status" aria-live="polite">
+      {#if app.notice}<span>{app.notice}</span>{/if}
+    </div>
     <div class="main">
-      <Sidebar onAddFolder={() => addFolder?.open()} />
+      <Sidebar
+        onAddFolder={() => addFolder?.open()}
+        onNewAlbum={(kind, parent) => albumDialog?.create(kind, parent)}
+        onEditAlbum={(album) => albumDialog?.edit(album)}
+      />
       <main class="content">
-        <ViewHeader />
+        <ViewHeader onEditAlbum={(album) => albumDialog?.edit(album)} />
         <div class="grid-area">
           <AssetGrid onAddFolder={() => addFolder?.open()} />
         </div>
@@ -69,6 +78,7 @@
     <StatusBar onIssues={(job) => void issues?.open(job)} onHistory={() => void history?.open()} />
   </div>
   <AddFolderDialog bind:this={addFolder} />
+  <AlbumDialog bind:this={albumDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />
@@ -105,6 +115,23 @@
     background: var(--surface-2);
     color: var(--danger);
     border-bottom: 1px solid var(--border);
+  }
+  .notice {
+    position: fixed;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    z-index: 20;
+    pointer-events: none;
+  }
+  .notice span {
+    display: inline-block;
+    padding: var(--space-2) var(--space-4);
+    border-radius: 999px;
+    background: var(--text);
+    color: var(--surface);
+    font-size: 13px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
   }
   .banner span {
     flex: 1;

@@ -4,8 +4,8 @@ use crate::error::AppResult;
 use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, JobId, JobStatus, LibraryId, LocationId, MediaFormat, RelativeMediaPath,
-    StorageRootId,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, JobId, JobStatus, LibraryId, LocationId, MediaFormat,
+    RelativeMediaPath, StorageRootId,
 };
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -77,6 +77,30 @@ pub trait CatalogRepository: Send + Sync {
     ) -> AppResult<BatchUpdateResult>;
     /// Tags of a library with their asset counts, sorted by path.
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>>;
+
+    /// Albums and album folders of a library, sorted by name.
+    async fn list_albums(&self, library: LibraryId) -> AppResult<Vec<Album>>;
+    async fn get_album(&self, id: AlbumId) -> AppResult<Option<Album>>;
+    /// Creates an album or folder. `Conflict` if a sibling has the same name;
+    /// the parent must be a folder of the same library.
+    async fn insert_album(
+        &self,
+        library: LibraryId,
+        parent: Option<AlbumId>,
+        kind: AlbumKind,
+        name: &AlbumName,
+    ) -> AppResult<AlbumId>;
+    /// Renames and/or moves; `Conflict` if the revision is not current.
+    async fn update_album(&self, id: AlbumId, update: &AlbumUpdate) -> AppResult<()>;
+    /// Deletes an album (only its assignments, never media) or an empty folder.
+    async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()>;
+    async fn change_album_items(
+        &self,
+        library: LibraryId,
+        album: AlbumId,
+        add: &[AssetId],
+        remove: &[AssetId],
+    ) -> AppResult<AlbumItemsResult>;
     /// Media per local capture day, in the filter's order.
     async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>>;
     /// Present files per folder of a storage root.

@@ -5,8 +5,8 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, Presence, RelativeMediaPath, StorageRootId, TagPath,
+    AccessMode, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId,
+    LocationId, MediaFormat, Presence, RelativeMediaPath, StorageRootId, TagPath,
 };
 use std::collections::HashSet;
 use time::OffsetDateTime;
@@ -964,4 +964,180 @@ async fn batch_changes_use_revisions_and_maintain_tags() {
         .map(|t| t.path)
         .collect();
     assert_eq!(paths, vec!["Familie".to_owned(), "Reisen/Italien/Rom".to_owned()]);
+}
+
+#[tokio::test]
+async fn albums_nest_in_folders_and_change_only_with_the_current_revision() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let (a, _) = add(&f, job, "a.jpg", "2024:01:01 10:00:00", 1).await;
+    let (b, _) = add(&f, job, "b.jpg", "2024:01:02 10:00:00", 2).await;
+    let cat = &f.catalog;
+    let name = |n: &str| AlbumName::new(n).unwrap();
+    let travel = cat
+        .insert_album(f.library, None, AlbumKind::Folder, &name("Reisen"))
+        .await
+        .unwrap();
+    let italy = cat
+        .insert_album(f.library, Some(travel), AlbumKind::Folder, &name("Italien"))
+        .await
+        .unwrap();
+    let rome = cat
+        .insert_album(f.library, Some(italy), AlbumKind::Album, &name("Rom 2024"))
+        .await
+        .unwrap();
+    let best = cat
+        .insert_album(f.library, None, AlbumKind::Album, &name("Beste"))
+        .await
+        .unwrap();
+
+    // Names are unique among siblings, case-insensitively; elsewhere they may repeat.
+    let dup = cat
+        .insert_album(f.library, Some(italy), AlbumKind::Album, &name("ROM 2024"))
+        .await;
+    assert!(matches!(dup, Err(AppError::Conflict(_))), "{dup:?}");
+    cat.insert_album(f.library, None, AlbumKind::Album, &name("Rom 2024"))
+        .await
+        .unwrap();
+    // Albums hold media, not albums.
+    let inside = cat
+        .insert_album(f.library, Some(rome), AlbumKind::Album, &name("x"))
+        .await;
+    assert!(matches!(inside, Err(AppError::InvalidInput(_))), "{inside:?}");
+
+    // Media in several albums, no copies; unknown media are reported.
+    let unknown = AssetId::new();
+    let r = cat
+        .change_album_items(f.library, rome, &[a, b, unknown], &[])
+        .await
+        .unwrap();
+    assert_eq!((r.added, r.removed, r.missing.clone()), (2, 0, vec![unknown]));
+    let r = cat.change_album_items(f.library, rome, &[a], &[]).await.unwrap();
+    assert_eq!(r.added, 0, "already contained");
+    cat.change_album_items(f.library, best, &[a], &[]).await.unwrap();
+    let mut albums_of_a = cat.get_asset(a).await.unwrap().unwrap().albums;
+    albums_of_a.sort();
+    let mut expected = vec![rome, best];
+    expected.sort();
+    assert_eq!(albums_of_a, expected);
+    let in_rome = TimelineFilter {
+        album: Some(rome),
+        ..TimelineFilter::default()
+    };
+    let page = cat
+        .list_assets(f.library, &in_rome, &PageStart::Beginning, 10)
+        .await
+        .unwrap();
+    assert_eq!(page.total, Some(2));
+    let days = cat.timeline_days(f.library, &in_rome).await.unwrap();
+    assert_eq!(days.len(), 2);
+    let r = cat.change_album_items(f.library, rome, &[], &[b]).await.unwrap();
+    assert_eq!(r.removed, 1);
+    assert_eq!(cat.get_album(rome).await.unwrap().unwrap().count, 1);
+
+    // Rename and move with the current revision; a stale one is a conflict.
+    let current = cat.get_album(rome).await.unwrap().unwrap();
+    cat.update_album(
+        rome,
+        &AlbumUpdate {
+            revision: current.revision,
+            name: Some(name("Rom")),
+            parent: Some(Some(travel)),
+        },
+    )
+    .await
+    .unwrap();
+    let moved = cat.get_album(rome).await.unwrap().unwrap();
+    assert_eq!(
+        (moved.name.as_str(), moved.parent_id, moved.revision),
+        ("Rom", Some(travel), current.revision + 1)
+    );
+    let stale = cat
+        .update_album(
+            rome,
+            &AlbumUpdate {
+                revision: current.revision,
+                name: Some(name("Roma")),
+                parent: None,
+            },
+        )
+        .await;
+    assert!(matches!(stale, Err(AppError::Conflict(_))), "{stale:?}");
+    assert!(matches!(
+        cat.delete_album(rome, current.revision).await,
+        Err(AppError::Conflict(_))
+    ));
+
+    // A folder cannot move into itself or below itself.
+    let travel_rev = cat.get_album(travel).await.unwrap().unwrap().revision;
+    for target in [travel, italy] {
+        let cycle = cat
+            .update_album(
+                travel,
+                &AlbumUpdate {
+                    revision: travel_rev,
+                    name: None,
+                    parent: Some(Some(target)),
+                },
+            )
+            .await;
+        assert!(matches!(cycle, Err(AppError::InvalidInput(_))), "{cycle:?}");
+    }
+    // Move to the top level.
+    let italy_rev = cat.get_album(italy).await.unwrap().unwrap().revision;
+    cat.update_album(
+        italy,
+        &AlbumUpdate {
+            revision: italy_rev,
+            name: None,
+            parent: Some(None),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(cat.get_album(italy).await.unwrap().unwrap().parent_id, None);
+
+    // A folder with albums is not deleted; deleting an album keeps its media.
+    let travel_rev = cat.get_album(travel).await.unwrap().unwrap().revision;
+    assert!(matches!(
+        cat.delete_album(travel, travel_rev).await,
+        Err(AppError::Conflict(_))
+    ));
+    cat.delete_album(rome, moved.revision).await.unwrap();
+    assert!(cat.get_album(rome).await.unwrap().is_none());
+    assert!(cat.get_asset(a).await.unwrap().is_some());
+    assert_eq!(cat.get_asset(a).await.unwrap().unwrap().albums, vec![best]);
+    cat.delete_album(travel, travel_rev).await.unwrap();
+    let names: Vec<String> = cat
+        .list_albums(f.library)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(names, vec!["Beste", "Italien", "Rom 2024"]);
+}
+
+#[tokio::test]
+async fn album_folders_are_nested_at_most_twenty_levels() {
+    let f = fixture().await;
+    let cat = &f.catalog;
+    let mut parent = None;
+    for level in 1..=20 {
+        let name = AlbumName::new(&format!("level {level}")).unwrap();
+        parent = Some(
+            cat.insert_album(f.library, parent, AlbumKind::Folder, &name)
+                .await
+                .unwrap(),
+        );
+    }
+    let deeper = cat
+        .insert_album(
+            f.library,
+            parent,
+            AlbumKind::Album,
+            &AlbumName::new("too deep").unwrap(),
+        )
+        .await;
+    assert!(matches!(deeper, Err(AppError::InvalidInput(_))), "{deeper:?}");
 }

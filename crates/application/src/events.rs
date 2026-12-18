@@ -20,13 +20,15 @@ pub enum AppEvent {
     Job { job: Job },
     /// Ratings, flags or tags of these assets changed.
     Assets { library_id: LibraryId, ids: Vec<AssetId> },
+    /// Albums were created, renamed, moved or deleted, or their media changed.
+    Albums { library_id: LibraryId },
 }
 
 impl AppEvent {
     pub fn library(&self) -> LibraryId {
         match self {
             AppEvent::Job { job } => job.library_id,
-            AppEvent::Assets { library_id, .. } => *library_id,
+            AppEvent::Assets { library_id, .. } | AppEvent::Albums { library_id } => *library_id,
         }
     }
 }
@@ -88,6 +90,13 @@ impl App {
                 library_id: library,
                 ids,
             });
+        }
+    }
+
+    /// Announces changed albums; clients reload the album list and album views.
+    pub(crate) fn publish_albums(&self, library: LibraryId) {
+        if self.inner.events.receiver_count() > 0 {
+            let _ = self.inner.events.send(AppEvent::Albums { library_id: library });
         }
     }
 

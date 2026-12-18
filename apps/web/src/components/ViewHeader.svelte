@@ -6,6 +6,13 @@
   import { MARK_FILTERS, type MarkFilter } from '../lib/organize';
   import { GROUP_BY, type GroupBy } from '../lib/timeline';
   import { crumbs } from '../lib/tree';
+  import { albumPath } from '../lib/albums';
+  import type { Album } from '../lib/api-types';
+  import Icon from './Icon.svelte';
+
+  let { onEditAlbum }: { onEditAlbum: (album: Album) => void } = $props();
+  const album = $derived(app.view.kind === 'album' ? app.album(app.view.album) : undefined);
+  const albumFolders = $derived(album ? albumPath(app.albums, album.id).slice(0, -1) : []);
 
   const folderId = $derived(app.view.kind === 'folder' ? app.view.folder : null);
   const folder = $derived(app.folders.find((f) => f.id === folderId));
@@ -15,7 +22,21 @@
 </script>
 
 <div class="header">
-  {#if app.view.kind === 'tag'}
+  {#if album}
+    <h1 class="album-title">
+      {#each albumFolders as f (f.id)}<span class="muted">{f.name} ›</span>{/each}
+      {album.name}
+    </h1>
+    <button
+      class="icon-button"
+      type="button"
+      title={app.t('album.edit', { name: album.name })}
+      aria-label={app.t('album.edit', { name: album.name })}
+      onclick={() => onEditAlbum(album)}
+    >
+      <Icon name="more" size={16} />
+    </button>
+  {:else if app.view.kind === 'tag'}
     <h1><span class="muted">{app.t('sidebar.tags')}:</span> {app.view.tag}</h1>
   {:else if app.view.kind === 'all' || !folder}
     <h1>{app.t('sidebar.allMedia')}</h1>
@@ -110,6 +131,10 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .album-title {
+    display: inline-flex;
+    gap: var(--space-1);
   }
   .muted {
     color: var(--muted);

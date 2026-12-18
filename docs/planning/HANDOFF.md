@@ -194,8 +194,10 @@ year/month/day sections, newest/oldest, photo/video filter, random access by day
 offset, day-count table, 100k/1M benchmark (ADR 0011, PR #4); stars, favourites,
 picks/rejects and hierarchical tags with multi-select, keyboard marks (0-5, F, P, X, U),
 batch changes with revisions and a conflict dialog, rating/mark/tag filters, tag tree,
-`assets` SSE event (ADR 0012, branch `claude/m1-ratings-tags`).
-Next: albums (LIB-03.1) and smart albums, trash + intent journal, managed import, duplicates by hash,
+`assets` SSE event (ADR 0012, PR #5); albums in nested album folders with revisions,
+safe deletion, add/remove from the details panel, `albums` SSE event (ADR 0013,
+branch `claude/m1-albums`).
+Next: smart albums (saved timeline filters), trash + intent journal, managed import, duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 

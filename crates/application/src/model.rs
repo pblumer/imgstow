@@ -1,8 +1,8 @@
 //! Records exchanged between the application layer, its ports and hosts.
 
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagPath,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
+    LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -164,6 +164,8 @@ pub struct AssetDetail {
     pub locations: Vec<AssetLocationView>,
     /// Tag paths, sorted.
     pub tags: Vec<String>,
+    /// Albums containing this medium.
+    pub albums: Vec<AlbumId>,
 }
 
 /// Restricts a timeline to one folder of a storage root.
@@ -231,6 +233,8 @@ pub struct TimelineFilter {
     pub flag: Option<Flag>,
     /// This tag or any tag below it.
     pub tag: Option<TagPath>,
+    /// Only media in this album.
+    pub album: Option<AlbumId>,
 }
 
 impl TimelineFilter {
@@ -242,6 +246,7 @@ impl TimelineFilter {
             && !self.favorite
             && self.flag.is_none()
             && self.tag.is_none()
+            && self.album.is_none()
     }
 }
 
@@ -281,6 +286,71 @@ pub struct BatchUpdateResult {
     /// nothing was applied to them.
     pub conflicts: Vec<AssetVersion>,
     /// Assets not found in this library.
+    pub missing: Vec<AssetId>,
+}
+
+/// Album folders group albums and folders; albums hold media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AlbumKind {
+    Album,
+    Folder,
+}
+
+impl AlbumKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Album => "album",
+            Self::Folder => "folder",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "album" => Some(Self::Album),
+            "folder" => Some(Self::Folder),
+            _ => None,
+        }
+    }
+}
+
+/// An album or album folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Album {
+    pub id: AlbumId,
+    pub library_id: LibraryId,
+    /// Containing album folder; none at the top level.
+    pub parent_id: Option<AlbumId>,
+    pub kind: AlbumKind,
+    pub name: String,
+    /// Incremented by every rename or move; sent back with changes (CAT-06).
+    pub revision: u64,
+    /// Media in an album (0 for folders).
+    pub count: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: OffsetDateTime,
+}
+
+/// Rename and/or move of an album, based on the revision the client saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumUpdate {
+    pub revision: u64,
+    pub name: Option<AlbumName>,
+    /// `Some(None)` moves to the top level.
+    pub parent: Option<Option<AlbumId>>,
+}
+
+/// Outcome of adding media to or removing them from an album.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AlbumItemsResult {
+    /// Media newly added (already contained ones are not counted).
+    pub added: u64,
+    pub removed: u64,
+    /// Media that do not exist in this library; nothing was done for them.
     pub missing: Vec<AssetId>,
 }
 

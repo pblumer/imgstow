@@ -1,6 +1,9 @@
 // Thin client for /api/v1. All requests are same-origin; the session lives in an
 // HttpOnly cookie the script never sees.
 import type {
+  Album,
+  AlbumItemsResult,
+  AlbumKind,
   AssetChangeRequest,
   AssetDetail,
   AssetPage,
@@ -54,6 +57,7 @@ export interface TimelineQuery {
   favorite?: boolean;
   flag?: Flag | null;
   tag?: string | null;
+  album?: string | null;
 }
 
 /** Where a page starts: from the beginning, after a cursor, or at day + offset. */
@@ -72,6 +76,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.favorite) params.set('favorite', 'true');
   if (query.flag) params.set('flag', query.flag);
   if (query.tag) params.set('tag', query.tag);
+  if (query.album) params.set('album', query.album);
   return params;
 }
 
@@ -146,6 +151,30 @@ export class Api {
   }
   changeAssets(library: string, change: AssetChangeRequest): Promise<BatchUpdateResult> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/assets/changes`, change);
+  }
+  albums(library: string): Promise<Album[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/albums`);
+  }
+  createAlbum(library: string, name: string, kind: AlbumKind, parentId: string | null): Promise<Album> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/albums`, {
+      name,
+      kind,
+      ...(parentId ? { parent_id: parentId } : {}),
+    });
+  }
+  /** `parentId`: undefined keeps the place, null moves to the top level. */
+  updateAlbum(id: string, revision: number, name?: string, parentId?: string | null): Promise<Album> {
+    return this.request('PATCH', `/albums/${encodeURIComponent(id)}`, {
+      revision,
+      ...(name !== undefined ? { name } : {}),
+      ...(parentId !== undefined ? { parent_id: parentId } : {}),
+    });
+  }
+  deleteAlbum(id: string, revision: number): Promise<void> {
+    return this.request('DELETE', `/albums/${encodeURIComponent(id)}?revision=${revision}`);
+  }
+  changeAlbumItems(id: string, add: string[], remove: string[]): Promise<AlbumItemsResult> {
+    return this.request('POST', `/albums/${encodeURIComponent(id)}/items`, { add, remove });
   }
   tags(library: string): Promise<TagCount[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/tags`);

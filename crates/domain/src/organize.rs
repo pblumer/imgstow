@@ -98,6 +98,51 @@ impl TagPath {
     }
 }
 
+/// Most characters of an album or album folder name.
+pub const MAX_ALBUM_NAME_CHARS: usize = 200;
+/// Most levels of album folders above an album.
+pub const MAX_ALBUM_DEPTH: usize = 20;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AlbumNameError {
+    #[error("an album name must not be empty")]
+    Empty,
+    #[error("album names must not contain control characters")]
+    ControlCharacter,
+    #[error("an album name may have at most {MAX_ALBUM_NAME_CHARS} characters")]
+    TooLong,
+}
+
+/// Name of an album or album folder: NFC, trimmed, without control
+/// characters. Unique among siblings, case-insensitively ([`AlbumName::key`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AlbumName(String);
+
+impl AlbumName {
+    pub fn new(value: &str) -> Result<Self, AlbumNameError> {
+        let normalized: String = value.nfc().collect();
+        let name = normalized.trim();
+        if name.is_empty() {
+            return Err(AlbumNameError::Empty);
+        }
+        if name.chars().any(char::is_control) {
+            return Err(AlbumNameError::ControlCharacter);
+        }
+        if name.chars().count() > MAX_ALBUM_NAME_CHARS {
+            return Err(AlbumNameError::TooLong);
+        }
+        Ok(Self(name.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn key(&self) -> String {
+        self.0.to_lowercase()
+    }
+}
+
 impl std::fmt::Display for TagPath {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
@@ -137,5 +182,16 @@ mod tests {
             assert_eq!(Flag::parse(flag.as_str()), Some(flag));
         }
         assert_eq!(Flag::parse("maybe"), None);
+    }
+
+    #[test]
+    fn album_names_are_trimmed_and_checked() {
+        let name = AlbumName::new("  Ferie\u{0301}n 2024 ").unwrap();
+        assert_eq!(name.as_str(), "Ferién 2024");
+        assert_eq!(AlbumName::new("A/B").unwrap().key(), "a/b");
+        assert_eq!(AlbumName::new("  "), Err(AlbumNameError::Empty));
+        assert_eq!(AlbumName::new("a\tb"), Err(AlbumNameError::ControlCharacter));
+        assert_eq!(AlbumName::new(&"x".repeat(201)), Err(AlbumNameError::TooLong));
+        assert!(AlbumName::new(&"x".repeat(200)).is_ok());
     }
 }

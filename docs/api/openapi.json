@@ -9,6 +9,199 @@
     "version": "0.1.0-m0"
   },
   "paths": {
+    "/api/v1/albums/{album_id}": {
+      "delete": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Deletes an album (its media stay in the library and in other albums) or an\nempty album folder.",
+        "operationId": "delete_album",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "The revision the deletion is based on.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere, or the folder is not empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Renames and/or moves an album or folder.",
+        "operationId": "update_album",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAlbumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or target, a folder into itself, nested too deep",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere (stale revision) or name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/albums/{album_id}/items": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Adds media to an album and removes others (1 to 5000 in all). Files are\nnever copied or deleted.",
+        "operationId": "change_album_items",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumItemsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumItemsResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates, or an album folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}": {
       "get": {
         "tags": [
@@ -480,6 +673,126 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/albums": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Albums and album folders of a library, sorted by name; the client builds\nthe tree from `parent_id`.",
+        "operationId": "list_albums",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Album"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Creates an album or album folder.",
+        "operationId": "create_album",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAlbumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, parent is not a folder, nested too deep",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library or parent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A sibling has the same name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/assets": {
       "get": {
         "tags": [
@@ -577,6 +890,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "album",
+            "in": "query",
+            "description": "Only media in this album.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
             }
           },
           {
@@ -741,7 +1063,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
+            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). `albums`: albums or their media changed; reload albums and album views. `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -1097,6 +1419,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "album",
+            "in": "query",
+            "description": "Only media in this album.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
           }
         ],
         "responses": {
@@ -1268,6 +1599,125 @@
           }
         }
       },
+      "Album": {
+        "type": "object",
+        "description": "An album or album folder.",
+        "required": [
+          "id",
+          "library_id",
+          "kind",
+          "name",
+          "revision",
+          "count",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in an album (0 for folders).",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AlbumId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlbumKind"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AlbumId",
+                "description": "Containing album folder; none at the top level."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Incremented by every rename or move; sent back with changes (CAT-06).",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AlbumId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of an album or album folder."
+      },
+      "AlbumItemsRequest": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AlbumItemsResult": {
+        "type": "object",
+        "description": "Outcome of adding media to or removing them from an album.",
+        "required": [
+          "added",
+          "removed",
+          "missing"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media newly added (already contained ones are not counted).",
+            "minimum": 0
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "Media that do not exist in this library; nothing was done for them."
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AlbumKind": {
+        "type": "string",
+        "description": "Album folders group albums and folders; albums hold media.",
+        "enum": [
+          "album",
+          "folder"
+        ]
+      },
       "AssetChangeRequest": {
         "type": "object",
         "description": "Changes for several media at once. Absent fields stay unchanged.",
@@ -1333,9 +1783,17 @@
             "required": [
               "library_id",
               "locations",
-              "tags"
+              "tags",
+              "albums"
             ],
             "properties": {
+              "albums": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AlbumId"
+                },
+                "description": "Albums containing this medium."
+              },
               "audio_codec": {
                 "type": [
                   "string",
@@ -1647,6 +2105,33 @@
           "file_modified",
           "cataloged"
         ]
+      },
+      "CreateAlbumRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AlbumKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AlbumId",
+                "description": "Album folder to create it in; top level when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "CreateLibrary": {
         "type": "object",
@@ -2211,6 +2696,38 @@
             ]
           }
         }
+      },
+      "UpdateAlbumRequest": {
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AlbumId",
+                "description": "Folder to move to; `null` moves to the top level, absent keeps it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The revision the change is based on.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -2241,6 +2758,10 @@
     {
       "name": "assets",
       "description": "Timeline, details and thumbnails"
+    },
+    {
+      "name": "albums",
+      "description": "Albums and album folders"
     }
   ]
 }
