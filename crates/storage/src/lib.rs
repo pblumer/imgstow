@@ -450,7 +450,11 @@ fn checksums(dir: &Path) -> AppResult<Vec<ExportFileSum>> {
             if meta.is_dir() {
                 stack.push(entry.path());
             } else if meta.is_file() {
-                std::fs::File::open(entry.path())
+                // Write access: Windows refuses to flush a file opened read-only.
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
                     .and_then(|f| f.sync_all())
                     .map_err(|e| io_err("cannot flush export file", e))?;
                 let rel = entry.path().strip_prefix(dir).map(display).unwrap_or_default();
