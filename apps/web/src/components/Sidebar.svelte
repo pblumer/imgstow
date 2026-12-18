@@ -1,14 +1,36 @@
 <script lang="ts">
+  import { albumTree } from '../lib/albums';
+  import type { Album, AlbumKind } from '../lib/api-types';
   import { tagTree } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import FolderTree from './FolderTree.svelte';
   import Icon from './Icon.svelte';
 
-  let { onAddFolder }: { onAddFolder: () => void } = $props();
+  let {
+    onAddFolder,
+    onNewAlbum,
+    onEditAlbum,
+  }: {
+    onAddFolder: () => void;
+    onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
+    onEditAlbum: (album: Album) => void;
+  } = $props();
 
   const busyFolders = $derived(new Set(app.activeJobs.map((j) => j.storage_root_id)));
   const missingTools = $derived((app.system?.tools ?? []).filter((t) => !t.available));
   const tags = $derived(tagTree(app.tags));
+  /** Album tree without the contents of collapsed folders. */
+  const albums = $derived.by(() => {
+    const visible = [];
+    let hiddenBelow = Infinity;
+    for (const node of albumTree(app.albums)) {
+      if (node.depth > hiddenBelow) continue;
+      hiddenBelow = Infinity;
+      visible.push(node);
+      if (node.album.kind === 'folder' && app.collapsedAlbums.has(node.album.id)) hiddenBelow = node.depth;
+    }
+    return visible;
+  });
   const favoritesView = $derived(app.view.kind === 'all' && app.mark === 'favorite');
 </script>
 
@@ -35,6 +57,77 @@
       <Icon name="heart" size={16} />
       {app.t('sidebar.favorites')}
     </button>
+  </section>
+  <section>
+    <div class="heading">
+      <h2>{app.t('sidebar.albums')}</h2>
+      <button
+        class="icon-button small"
+        type="button"
+        title={app.t('album.newFolder')}
+        aria-label={app.t('album.newFolder')}
+        onclick={() => onNewAlbum('folder', null)}
+      >
+        <Icon name="folder-plus" size={15} />
+      </button>
+      <button
+        class="icon-button small"
+        type="button"
+        title={app.t('album.new')}
+        aria-label={app.t('album.new')}
+        onclick={() => onNewAlbum('album', null)}
+      >
+        <Icon name="plus" size={15} />
+      </button>
+    </div>
+    {#if albums.length === 0}
+      <p class="hint">{app.t('sidebar.noAlbums')}</p>
+    {:else}
+      <ul class="albums">
+        {#each albums as { album, depth } (album.id)}
+          {@const current = app.view.kind === 'album' && app.view.album === album.id}
+          {@const collapsed = app.collapsedAlbums.has(album.id)}
+          <li class="row" style:padding-left="{depth * 14}px">
+            {#if album.kind === 'folder'}
+              <button
+                class="item"
+                type="button"
+                aria-expanded={!collapsed}
+                aria-label={app.t('album.expand', { name: album.name })}
+                onclick={() => app.toggleAlbumFolder(album.id)}
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" class="chevron" class:open={!collapsed}>
+                  <path d="M3 1.5L7 5L3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+                <Icon name="folder" size={15} />
+                <span class="name">{album.name}</span>
+              </button>
+            {:else}
+              <button
+                class="item"
+                class:current
+                type="button"
+                aria-current={current ? 'page' : undefined}
+                onclick={() => void app.showAlbum(album.id)}
+              >
+                <Icon name="album" size={15} />
+                <span class="name">{album.name}</span>
+                <span class="count">{album.count}</span>
+              </button>
+            {/if}
+            <button
+              class="icon-button small more"
+              type="button"
+              title={app.t('album.edit', { name: album.name })}
+              aria-label={app.t('album.edit', { name: album.name })}
+              onclick={() => onEditAlbum(album)}
+            >
+              <Icon name="more" size={15} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </section>
   <section>
     <h2>{app.t('sidebar.tags')}</h2>
@@ -126,6 +219,60 @@
   }
   .current :global(svg) {
     color: var(--accent);
+  }
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-bottom: var(--space-2);
+  }
+  .heading h2 {
+    flex: 1;
+    margin-bottom: 0;
+  }
+  .small {
+    width: 26px;
+    height: 26px;
+  }
+  .albums {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+  }
+  .row .item {
+    flex: 1;
+    min-width: 0;
+  }
+  .albums .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chevron {
+    flex: none;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+  .more {
+    opacity: 0;
+  }
+  .row:hover .more,
+  .more:focus-visible {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .more {
+      opacity: 1;
+    }
   }
   .tags {
     list-style: none;

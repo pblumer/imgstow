@@ -3,6 +3,7 @@
   // whole selection. Every change goes through app.change (revisions,
   // confirmation for large selections, conflicts).
   import type { AssetDetail, Flag } from '../lib/api-types';
+  import { albumTree } from '../lib/albums';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
 
@@ -10,6 +11,11 @@
   let { single }: { single: AssetDetail | null } = $props();
 
   let tagInput = $state('');
+  let albumChoice = $state('');
+  const albumOptions = $derived(albumTree(app.albums));
+  const inAlbums = $derived(
+    (single?.albums ?? []).map((id) => app.album(id)).filter((a) => a !== undefined),
+  );
   const listId = `tags-${Math.random().toString(36).slice(2)}`;
   const rating = $derived(single?.rating ?? null);
   const favorite = $derived(single ? single.favorite : null);
@@ -128,6 +134,45 @@
         {/each}
       </datalist>
     </form>
+  </div>
+  <div class="tags">
+    <span class="label">{app.t('album.inAlbums')}</span>
+    {#if single}
+      {#if inAlbums.length === 0}
+        <p class="hint">{app.t('album.none')}</p>
+      {:else}
+        <ul>
+          {#each inAlbums as album (album.id)}
+            <li class="album-chip">
+              <button type="button" class="chip-link" onclick={() => void app.showAlbum(album.id)}>{album.name}</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+    {#if app.albums.some((a) => a.kind === 'album')}
+      <form
+        onsubmit={(e) => {
+          e.preventDefault();
+          if (albumChoice) void app.addToAlbum(albumChoice);
+        }}
+      >
+        <select bind:value={albumChoice} aria-label={app.t('album.addTo')}>
+          <option value="">{app.t('album.choose')}</option>
+          {#each albumOptions as { album, depth } (album.id)}
+            <option value={album.id} disabled={album.kind === 'folder'}
+              >{'\u00a0\u00a0'.repeat(depth)}{album.name}</option
+            >
+          {/each}
+        </select>
+        <button class="button small" type="submit" disabled={!albumChoice}>{app.t('album.addTo')}</button>
+      </form>
+    {/if}
+    {#if app.view.kind === 'album'}
+      <button class="button quiet small remove-album" type="button" onclick={() => void app.removeFromAlbum()}>
+        {app.t('album.removeHere')}
+      </button>
+    {/if}
   </div>
   <p class="hint">{app.t('details.shortcuts')}</p>
 </div>
@@ -261,6 +306,24 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1);
+  }
+  select {
+    flex: 1;
+    min-width: 120px;
+    min-height: 28px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+  }
+  .album-chip {
+    padding-right: 8px !important;
+  }
+  .remove-album {
+    justify-self: start;
   }
   input {
     flex: 1;

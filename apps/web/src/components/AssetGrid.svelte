@@ -101,6 +101,11 @@
 
 {#if count === 0 && !app.timeline}
   <div class="empty" aria-busy="true"></div>
+{:else if count === 0 && app.view.kind === 'album' && !app.kind && app.minRating === 0 && app.mark === 'all'}
+  <div class="empty" role="status">
+    <Icon name="album" size={36} />
+    <p>{app.t('album.empty')}</p>
+  </div>
 {:else if count === 0 && (app.minRating > 0 || app.mark !== 'all')}
   <div class="empty" role="status">
     <Icon name="image" size={36} />

@@ -8,6 +8,8 @@ import type {
   FolderNode,
   Job,
   JobItemIssue,
+  Album,
+  AlbumKind,
   AssetVersion,
   KindFilter,
   Library,
@@ -20,12 +22,17 @@ import type {
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
+import { albumConflict } from './albums';
 import { markQuery, type Change, type MarkFilter } from './organize';
 import { dayStarts, locate, type GroupBy } from './timeline';
 import { ancestors } from './tree';
 
 /** What the grid shows: the whole library or one folder of a referenced folder. */
-export type View = { kind: 'all' } | { kind: 'folder'; folder: string; path: string } | { kind: 'tag'; tag: string };
+export type View =
+  | { kind: 'all' }
+  | { kind: 'folder'; folder: string; path: string }
+  | { kind: 'tag'; tag: string }
+  | { kind: 'album'; album: string };
 
 /** Most media one change may address (the server's limit). */
 export const MAX_SELECTION = 5000;
@@ -88,6 +95,12 @@ export class AppState {
   minRating = $state(0);
   mark = $state<MarkFilter>('all');
   tags = $state.raw<TagCount[]>([]);
+  albums = $state.raw<Album[]>([]);
+  /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
+  notice = $state<string | null>(null);
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Album folders collapsed in the sidebar (expanded by default). */
+  readonly collapsedAlbums = new SvelteSet<string>();
   /** Selected media by id, with the revision a change will be based on. */
   readonly selection = new SvelteMap<string, number>();
   /** Start of a range selection (Shift). */
@@ -97,6 +110,7 @@ export class AppState {
   /** Media changed elsewhere meanwhile; the user decides whether to apply anyway. */
   conflict = $state.raw<PendingChange | null>(null);
   private assetsTimer: ReturnType<typeof setTimeout> | null = null;
+  private albumsTimer: ReturnType<typeof setTimeout> | null = null;
   /** Ids from `assets` events collected until the debounced reload. */
   private changedIds: string[] = [];
   private starts: number[] = [];
@@ -244,7 +258,7 @@ export class AppState {
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
     this.connectEvents(id);
-    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags()]);
+    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
@@ -326,6 +340,7 @@ export class AppState {
       minRating: this.minRating,
       ...markQuery(this.mark),
       tag: view.kind === 'tag' ? view.tag : null,
+      album: view.kind === 'album' ? view.album : null,
     };
   }
 
@@ -357,6 +372,129 @@ export class AppState {
     this.mark = 'all';
     this.resetTimeline();
     await this.reloadAssets();
+  }
+
+  // ----- albums --------------------------------------------------------------
+
+  async loadAlbums(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const albums = await this.api.albums(library);
+      if (library !== this.libraryId) return;
+      this.albums = albums;
+      const view = this.view;
+      if (view.kind === 'album' && !albums.some((a) => a.id === view.album)) await this.showAll();
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  album(id: string | null | undefined): Album | undefined {
+    return id ? this.albums.find((a) => a.id === id) : undefined;
+  }
+
+  async showAlbum(album: string): Promise<void> {
+    this.view = { kind: 'album', album };
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  toggleAlbumFolder(id: string): void {
+    if (this.collapsedAlbums.has(id)) this.collapsedAlbums.delete(id);
+    else this.collapsedAlbums.add(id);
+  }
+
+  /** A localized message for a failed album change. */
+  private albumError(err: unknown): string {
+    if (err instanceof ApiError && err.status === 409) return this.t(`album.conflict.${albumConflict(err.message)}`);
+    return this.describeError(err);
+  }
+
+  /** After a failed change: reload albums when another window changed them. */
+  private async albumFailure(err: unknown): Promise<string> {
+    if (err instanceof ApiError && (err.status === 409 || err.status === 404)) await this.loadAlbums();
+    return this.albumError(err);
+  }
+
+  /** Creates an album or folder; returns an error message or null. */
+  async createAlbum(name: string, kind: AlbumKind, parent: string | null): Promise<string | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const album = await this.api.createAlbum(library, name, kind, parent);
+      if (parent) this.collapsedAlbums.delete(parent);
+      await this.loadAlbums();
+      if (kind === 'album') await this.showAlbum(album.id);
+      return null;
+    } catch (err) {
+      return this.albumError(err);
+    }
+  }
+
+  /** Renames and/or moves; `parent` undefined keeps the place. */
+  async updateAlbum(album: Album, name: string | undefined, parent: string | null | undefined): Promise<string | null> {
+    try {
+      await this.api.updateAlbum(album.id, album.revision, name, parent);
+      await this.loadAlbums();
+      return null;
+    } catch (err) {
+      return this.albumFailure(err);
+    }
+  }
+
+  async deleteAlbum(album: Album): Promise<string | null> {
+    try {
+      await this.api.deleteAlbum(album.id, album.revision);
+      await this.loadAlbums();
+      return null;
+    } catch (err) {
+      return this.albumFailure(err);
+    }
+  }
+
+  /** Adds the selection (or the focused medium) to an album. */
+  async addToAlbum(album: string): Promise<void> {
+    const ids = this.targets().map((t) => t.id);
+    if (ids.length === 0) return;
+    try {
+      const result = await this.api.changeAlbumItems(album, ids, []);
+      if (result.missing.length > 0) this.error = this.tp('change.missing', result.missing.length);
+      this.showNotice(this.tp('album.added', result.added, { album: this.album(album)?.name ?? '' }));
+      await this.afterAlbumsChanged();
+    } catch (err) {
+      this.error = this.albumError(err);
+    }
+  }
+
+  /** Removes the selection from the album shown; the media stay in the library. */
+  showNotice(text: string): void {
+    this.notice = text;
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      this.notice = null;
+      this.noticeTimer = null;
+    }, 4000);
+  }
+
+  async removeFromAlbum(): Promise<void> {
+    const view = this.view;
+    if (view.kind !== 'album') return;
+    const ids = this.targets().map((t) => t.id);
+    if (ids.length === 0) return;
+    try {
+      await this.api.changeAlbumItems(view.album, [], ids);
+      await this.afterAlbumsChanged();
+    } catch (err) {
+      this.error = this.albumError(err);
+    }
+  }
+
+  private async afterAlbumsChanged(): Promise<void> {
+    const focusedId = this.detail?.id;
+    const reload = this.view.kind === 'album' ? this.reloadAssets() : Promise.resolve();
+    await Promise.all([this.loadAlbums(), reload]);
+    if (focusedId) await this.refreshDetail(focusedId);
   }
 
   async showTag(tag: string): Promise<void> {
@@ -743,6 +881,14 @@ export class AppState {
       const { ids } = JSON.parse((event as MessageEvent<string>).data) as { ids: string[] };
       this.onAssetsEvent(library, ids);
     });
+    source.addEventListener('albums', () => {
+      if (library !== this.libraryId) return;
+      if (this.albumsTimer) clearTimeout(this.albumsTimer);
+      this.albumsTimer = setTimeout(() => {
+        this.albumsTimer = null;
+        void this.afterAlbumsChanged();
+      }, 300);
+    });
     source.addEventListener('open', () => {
       if (interrupted) void this.poll();
       interrupted = false;
@@ -776,6 +922,8 @@ export class AppState {
     this.events = null;
     if (this.assetsTimer) clearTimeout(this.assetsTimer);
     this.assetsTimer = null;
+    if (this.albumsTimer) clearTimeout(this.albumsTimer);
+    this.albumsTimer = null;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
   }
