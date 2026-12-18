@@ -1710,6 +1710,172 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/export-applications": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Applies a previewed imgstow export to the library as a job. Only adds:\nnothing is removed and originals are not changed.",
+        "operationId": "apply_export",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed since the preview, or already being applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/export-applications/preview": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "What applying an imgstow export to the library would change: media found by\ncontent checksum, marks, tags, albums and smart albums. Changes nothing.",
+        "operationId": "preview_apply_export",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewApplyExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyExportSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an export, or changed since it was written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A newer format version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/exports": {
       "get": {
         "tags": [
@@ -3312,6 +3478,160 @@
           "folder"
         ]
       },
+      "ApplyExport": {
+        "type": "object",
+        "required": [
+          "folder",
+          "manifest_sha256"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "description": "`manifest_sha256` of the preview: applies exactly the previewed export."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ApplyMode"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApplyExportSummary": {
+        "type": "object",
+        "description": "What applying an export does (preview) or did (job message).",
+        "required": [
+          "manifest_sha256",
+          "library_name",
+          "exported_at",
+          "mode",
+          "records",
+          "matched",
+          "unmatched",
+          "ambiguous",
+          "marks_changed",
+          "marks_kept",
+          "tags_added",
+          "albums_created",
+          "albums_existing",
+          "albums_skipped",
+          "album_items_added",
+          "smart_albums_created",
+          "smart_albums_existing",
+          "smart_albums_skipped",
+          "trashed_ignored"
+        ],
+        "properties": {
+          "album_items_added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media added to albums.",
+            "minimum": 0
+          },
+          "albums_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "albums_existing": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "albums_skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ambiguous": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media that match several media of this library, or several records the\nsame medium; left out.",
+            "minimum": 0
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "library_name": {
+            "type": "string",
+            "description": "Name of the exported library."
+          },
+          "manifest_sha256": {
+            "type": "string",
+            "description": "SHA-256 of `manifest.json`; send it back to apply exactly this export."
+          },
+          "marks_changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media whose rating, favourite or flag change.",
+            "minimum": 0
+          },
+          "marks_kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media where library and export disagree and the library's marks stay.",
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media found in this library by content checksum.",
+            "minimum": 0
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ApplyMode"
+          },
+          "records": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in the export.",
+            "minimum": 0
+          },
+          "smart_albums_created": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "smart_albums_existing": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "smart_albums_skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "tags_added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tag assignments added.",
+            "minimum": 0
+          },
+          "trashed_ignored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in the export's trash; the trash is not applied.",
+            "minimum": 0
+          },
+          "unmatched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media of the export that are not in this library.",
+            "minimum": 0
+          }
+        }
+      },
+      "ApplyMode": {
+        "type": "string",
+        "description": "How the export's rating, favourite and flag meet the library's.",
+        "enum": [
+          "fill",
+          "export_wins"
+        ]
+      },
       "AssetChangeRequest": {
         "type": "object",
         "description": "Changes for several media at once. Absent fields stay unchanged.",
@@ -4720,7 +5040,8 @@
           "scan",
           "import_plan",
           "import",
-          "export"
+          "export",
+          "apply_export"
         ]
       },
       "JobStatus": {
@@ -4850,6 +5171,22 @@
           "present",
           "missing"
         ]
+      },
+      "PreviewApplyExport": {
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Absolute path of the export folder (the one holding `manifest.json`)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ApplyMode"
+          }
+        },
+        "additionalProperties": false
       },
       "ProviderKind": {
         "type": "string",

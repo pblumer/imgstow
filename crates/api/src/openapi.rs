@@ -3,6 +3,7 @@
 
 use crate::error::{ErrorBody, ErrorDetail};
 use crate::routes::{self, *};
+use imgstow_application::apply_export::{ApplyExportSummary, ApplyMode};
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetDetail, AssetLocationView, AssetPage, AssetSummary, AssetVersion,
     BatchUpdateResult, DayCount, FolderNode, IssueSeverity, Job, JobItemIssue, JobKind, KindFilter, Library,
@@ -43,6 +44,8 @@ use utoipa::{Modify, OpenApi};
         routes::discard_import,
         routes::create_export,
         routes::list_exports,
+        routes::preview_apply_export,
+        routes::apply_export,
         routes::get_export,
         routes::folder_tree,
         routes::start_scan,
@@ -89,7 +92,7 @@ use utoipa::{Modify, OpenApi};
         TrashRequest, TrashResult, UpdateLibraryRequest,
         DuplicateSummary, DuplicateGroup, DuplicatePage, DuplicateDecision, DuplicateResolution,
         ResolveDuplicatesRequest, IgnoreDuplicatesRequest,
-        CreateExport, Export, ExportStatus,
+        CreateExport, Export, ExportStatus, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
     )),
     modifiers(&SessionCookie),

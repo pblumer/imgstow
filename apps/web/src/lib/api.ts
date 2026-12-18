@@ -1,6 +1,8 @@
 // Thin client for /api/v1. All requests are same-origin; the session lives in an
 // HttpOnly cookie the script never sees.
 import type {
+  ApplyExportSummary,
+  ApplyMode,
   Album,
   AlbumItemsResult,
   AlbumKind,
@@ -222,6 +224,18 @@ export class Api {
   }
   getExport(id: string): Promise<Export> {
     return this.request('GET', `/exports/${encodeURIComponent(id)}`);
+  }
+  /** What applying the export in `folder` would change; changes nothing. */
+  previewApplyExport(library: string, folder: string, mode: ApplyMode): Promise<ApplyExportSummary> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/export-applications/preview`, { folder, mode });
+  }
+  /** Applies exactly the previewed export (by its manifest checksum) as a job. */
+  applyExport(library: string, folder: string, mode: ApplyMode, manifestSha256: string): Promise<Job> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/export-applications`, {
+      folder,
+      mode,
+      manifest_sha256: manifestSha256,
+    });
   }
   duplicateSummary(library: string): Promise<DuplicateSummary> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/duplicates/summary`);

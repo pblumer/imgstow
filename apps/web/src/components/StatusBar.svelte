@@ -11,6 +11,7 @@
   function describe(job: Job): string {
     const folder = app.folderName(job.storage_root_id);
     if (job.kind === 'export') return describeExport(job);
+    if (job.kind === 'apply_export') return describeApply(job);
     if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
       case 'running':
@@ -38,6 +39,14 @@
       return app.tp('status.export.done', job.processed);
     }
     return app.t(`job.${job.status}`);
+  }
+
+  function describeApply(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.applyExport.running', { processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') return app.t('status.applyExport.done');
+    return job.message ?? app.t(`job.${job.status}`);
   }
 
   /** Plan and copy jobs of an import; outcomes other than success use the job texts. */

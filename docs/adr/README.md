@@ -28,6 +28,7 @@ corrections are fine.
 | [0019](0019-browser-e2e-and-decode-limits.md) | Browser end-to-end tests with Playwright, and decode limits | Accepted |
 | [0020](0020-text-search-with-fts5-trigrams.md) | Text search with an FTS5 trigram index | Accepted |
 | [0021](0021-descriptive-metadata-from-xmp-iptc-and-sidecars.md) | Descriptive metadata from XMP, IPTC-IIM and XMP sidecars | Accepted |
+| [0022](0022-applying-an-export-to-a-library.md) | Applying an export to a library | Accepted |
 
 Template:
 

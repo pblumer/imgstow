@@ -213,8 +213,10 @@ albums, cameras and lenses (ADR 0020), benchmarks with 100'000 real files in
 (collision check query plan), M1 exit report `docs/planning/m1-exit-report.md`
 (branch `claude/m1-exit`). **M1 gate met on Linux.**
 Then (decision 2026-12-18: complete M1 before M2): descriptive metadata from XMP,
-IPTC-IIM and sidecars (ADR 0021, branch `claude/m1-xmp`). Next: items 12–18 of
-"Completing M1" in the development program, then M2.
+IPTC-IIM and sidecars (ADR 0021, PR #14); applying an export to a library, matched by
+content checksum, with preview, modes and only-add semantics (ADR 0022, branch
+`claude/m1-export-roundtrip`). Next: items 12b–18 of "Completing M1" in the development
+program (12b full export with originals), then M2.
 
 ## Environment notes
 

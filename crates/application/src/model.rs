@@ -919,6 +919,8 @@ pub enum JobKind {
     Import,
     /// Metadata-only export of a library into a new folder.
     Export,
+    /// An imgstow export applied to a library (ratings, tags, albums).
+    ApplyExport,
 }
 
 impl JobKind {
@@ -928,6 +930,7 @@ impl JobKind {
             Self::ImportPlan => "import_plan",
             Self::Import => "import",
             Self::Export => "export",
+            Self::ApplyExport => "apply_export",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -936,6 +939,7 @@ impl JobKind {
             "import_plan" => Some(Self::ImportPlan),
             "import" => Some(Self::Import),
             "export" => Some(Self::Export),
+            "apply_export" => Some(Self::ApplyExport),
             _ => None,
         }
     }
@@ -1030,4 +1034,25 @@ pub struct ToolStatus {
     pub available: bool,
     pub version: Option<String>,
     pub detail: Option<String>,
+}
+
+/// The organisation of a library in bulk (a few queries instead of one per
+/// medium), used to plan applying an export.
+#[derive(Debug, Clone, Default)]
+pub struct OrganisationSnapshot {
+    pub assets: std::collections::HashMap<AssetId, AssetMarks>,
+    /// Tag paths per asset.
+    pub tags: std::collections::HashMap<AssetId, Vec<String>>,
+    /// Content checksum of every file → the assets with that content.
+    pub content: std::collections::HashMap<String, Vec<AssetId>>,
+    pub album_items: std::collections::HashSet<(AlbumId, AssetId)>,
+}
+
+/// Revision and marks of one asset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssetMarks {
+    pub revision: u64,
+    pub rating: u8,
+    pub favorite: bool,
+    pub flag: Flag,
 }

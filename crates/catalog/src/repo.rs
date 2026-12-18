@@ -859,6 +859,9 @@ impl CatalogRepository for SqliteCatalog {
         Ok(result)
     }
 
+    async fn organisation_snapshot(&self, library: LibraryId) -> AppResult<OrganisationSnapshot> {
+        crate::exports::organisation_snapshot(&self.pool, library).await
+    }
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>> {
         let rows = sqlx::query(
             "SELECT t.path, COUNT(at.asset_id) AS n FROM tags t

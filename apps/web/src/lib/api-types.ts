@@ -64,6 +64,79 @@ export type AlbumItemsResult = {
  */
 export type AlbumKind = "album" | "folder";
 
+export type ApplyExport = {
+  folder: string;
+  /**
+   * `manifest_sha256` of the preview: applies exactly the previewed export.
+   */
+  manifest_sha256: string;
+  mode?: ApplyMode | null;
+};
+
+/**
+ * What applying an export does (preview) or did (job message).
+ */
+export type ApplyExportSummary = {
+  /**
+   * Media added to albums.
+   */
+  album_items_added: number;
+  albums_created: number;
+  albums_existing: number;
+  albums_skipped: number;
+  /**
+   * Media that match several media of this library, or several records the
+   * same medium; left out.
+   */
+  ambiguous: number;
+  exported_at: string;
+  /**
+   * Name of the exported library.
+   */
+  library_name: string;
+  /**
+   * SHA-256 of `manifest.json`; send it back to apply exactly this export.
+   */
+  manifest_sha256: string;
+  /**
+   * Media whose rating, favourite or flag change.
+   */
+  marks_changed: number;
+  /**
+   * Media where library and export disagree and the library's marks stay.
+   */
+  marks_kept: number;
+  /**
+   * Media found in this library by content checksum.
+   */
+  matched: number;
+  mode: ApplyMode;
+  /**
+   * Media in the export.
+   */
+  records: number;
+  smart_albums_created: number;
+  smart_albums_existing: number;
+  smart_albums_skipped: number;
+  /**
+   * Tag assignments added.
+   */
+  tags_added: number;
+  /**
+   * Media in the export's trash; the trash is not applied.
+   */
+  trashed_ignored: number;
+  /**
+   * Media of the export that are not in this library.
+   */
+  unmatched: number;
+};
+
+/**
+ * How the export's rating, favourite and flag meet the library's.
+ */
+export type ApplyMode = "fill" | "export_wins";
+
 /**
  * Changes for several media at once. Absent fields stay unchanged.
  */
@@ -617,7 +690,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export";
 
 /**
  * Lifecycle state of a durable job.
@@ -678,6 +751,14 @@ export type OnlineRule = "online" | "offline";
  * Presence of one physical copy (location) of an asset.
  */
 export type Presence = "present" | "missing";
+
+export type PreviewApplyExport = {
+  /**
+   * Absolute path of the export folder (the one holding `manifest.json`).
+   */
+  folder: string;
+  mode?: ApplyMode | null;
+};
 
 export type ProviderKind = "filesystem";
 

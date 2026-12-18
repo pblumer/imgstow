@@ -594,6 +594,39 @@ impl StorageProvider for FilesystemStorage {
         blocking(move || confined_file(&root, &path)).await
     }
 
+    async fn read_export_file(&self, folder: &Path, name: &str, max_bytes: u64) -> AppResult<(Vec<u8>, String)> {
+        let (folder, name) = (folder.to_path_buf(), name.to_owned());
+        blocking(move || {
+            let name = plain_name(&name)?;
+            let file = folder.join(name);
+            // A link could point anywhere; only plain files of the folder are read.
+            let meta = match std::fs::symlink_metadata(&file) {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(AppError::NotFound(format!("the export has no {name}")));
+                }
+                Err(e) => return Err(io_err(&format!("cannot read {name}"), e)),
+            };
+            if !meta.is_file() {
+                return Err(AppError::InvalidInput(format!("{name} of the export is not a file")));
+            }
+            let mut reader = std::fs::File::open(&file).map_err(|e| io_err(&format!("cannot open {name}"), e))?;
+            let mut bytes = Vec::new();
+            (&mut reader)
+                .take(max_bytes + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| io_err(&format!("cannot read {name}"), e))?;
+            if bytes.len() as u64 > max_bytes {
+                return Err(AppError::InvalidInput(format!(
+                    "{name} is larger than {max_bytes} bytes"
+                )));
+            }
+            let sha256 = hex::encode(Sha256::digest(&bytes));
+            Ok((bytes, sha256))
+        })
+        .await
+    }
+
     async fn read_sidecar(&self, root: &StorageRoot, path: &RelativeMediaPath, max_bytes: u64) -> AppResult<Vec<u8>> {
         let root = root.clone();
         let path = path.clone();

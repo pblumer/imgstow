@@ -128,5 +128,15 @@ lists it as a warning, and its `sidecar` field is null.
 ## Not part of version 1
 
 - Originals ("full export"), edit recipes (no edits exist yet), people and places.
-- Reading an export back into a catalog. The records parse into the same types, and
-  the roundtrip of the records is tested; applying them to a library is planned.
+
+## Applying an export
+
+An export can be applied to a library (ADR 0022): `POST
+/api/v1/libraries/{id}/export-applications/preview` with `{ folder, mode }` shows
+what would change, and `POST /api/v1/libraries/{id}/export-applications` with the
+preview's `manifest_sha256` applies it as a job. imgstow first checks `manifest.json`
+(format, kind, version) and the size and SHA-256 of `assets.jsonl`, `albums.json` and
+`smart_albums.json`; a changed export is refused. Media are found by the SHA-256 of
+their files, never by path. Marks, tags, albums, album folders and smart albums are
+only added; the trash is not applied. Applying the same export twice changes
+nothing.

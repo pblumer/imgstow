@@ -21,11 +21,13 @@
   import ImportDialog from './components/ImportDialog.svelte';
   import DuplicatesDialog from './components/DuplicatesDialog.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
+  import ApplyExportDialog from './components/ApplyExportDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
   let importDialog: ImportDialog | undefined = $state();
   let duplicatesDialog: DuplicatesDialog | undefined = $state();
   let exportDialog: ExportDialog | undefined = $state();
+  let applyExportDialog: ApplyExportDialog | undefined = $state();
   let albumDialog: AlbumDialog | undefined = $state();
   let smartDialog: SmartAlbumDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
@@ -100,7 +102,8 @@
   <TrashDialog />
   <ImportDialog bind:this={importDialog} />
   <DuplicatesDialog bind:this={duplicatesDialog} />
-  <ExportDialog bind:this={exportDialog} />
+  <ExportDialog bind:this={exportDialog} onApply={() => applyExportDialog?.open()} />
+  <ApplyExportDialog bind:this={applyExportDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />
