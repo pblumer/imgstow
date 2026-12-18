@@ -265,3 +265,56 @@ async fn in_process_headers_match_libvips() {
         );
     }
 }
+
+// Files written by exiftool (tests/fixtures/generate.py): XMP over IPTC per field,
+// Latin-1 IPTC, XMP in PNG, and a sidecar.
+#[tokio::test]
+async fn descriptive_metadata_from_xmp_iptc_and_sidecars() {
+    use imgstow_metadata::descriptive;
+
+    let (d, warnings) = descriptive::read_embedded(&fixture("xmp-iptc.jpg"), MediaFormat::Jpeg);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(d.title.as_deref(), Some("Sunset at the lake"), "XMP wins over IPTC");
+    assert_eq!(d.description.as_deref(), Some("Zürich lakeside in the evening"));
+    assert_eq!(d.creator.as_deref(), Some("Test Person"));
+    assert_eq!(d.copyright.as_deref(), Some("CC0 1.0"));
+    assert_eq!(
+        d.keywords,
+        ["lake", "sunset", "Places/Zürich"],
+        "XMP keywords replace IPTC ones"
+    );
+    assert_eq!(d.rating, Some(4));
+
+    let (latin, _) = descriptive::read_embedded(&fixture("iptc-latin1.jpg"), MediaFormat::Jpeg);
+    assert_eq!(latin.description.as_deref(), Some("Café au lait"));
+    assert_eq!(latin.keywords, ["Genève", "Café"]);
+    assert_eq!(latin.copyright.as_deref(), Some("© Test"));
+    assert_eq!(latin.title, None);
+
+    let (png, _) = descriptive::read_embedded(&fixture("xmp.png"), MediaFormat::Png);
+    assert_eq!(png.title.as_deref(), Some("PNG title"));
+    assert_eq!(png.keywords, ["png keyword"]);
+    assert_eq!(png.rating, Some(2));
+
+    // No metadata at all, a broken file and a non-image: nothing, no panic.
+    for (name, format) in [
+        ("no-exif.png", MediaFormat::Png),
+        ("truncated.jpg", MediaFormat::Jpeg),
+        ("not-an-image.jpg", MediaFormat::Jpeg),
+    ] {
+        let (none, _) = descriptive::read_embedded(&fixture(name), format);
+        assert_eq!(none, Default::default(), "{name}");
+    }
+
+    let sidecar = reader()
+        .parse_sidecar(&std::fs::read(fixture("sidecar.xmp")).unwrap())
+        .unwrap();
+    assert_eq!(sidecar.title.as_deref(), Some("Title from the sidecar"));
+    assert_eq!(sidecar.keywords, ["sidecar keyword"]);
+    assert_eq!(sidecar.rating, Some(5));
+    // The sidecar wins field by field; the rest comes from the file.
+    let merged = d.overlay(sidecar);
+    assert_eq!(merged.title.as_deref(), Some("Title from the sidecar"));
+    assert_eq!(merged.creator.as_deref(), Some("Test Person"));
+    assert!(reader().parse_sidecar(b"<not xml").is_err());
+}

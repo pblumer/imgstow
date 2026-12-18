@@ -30,7 +30,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Incremental, cancellable scans with a list of problems per file. Offline drives keep
   their entries, which show as unavailable.
 - Metadata from EXIF (kamadak-exif), libvips and ffprobe. Each capture time records its
-  source and UTC offset.
+  source and UTC offset. Title, description, creator, keywords and stars from XMP,
+  IPTC and XMP sidecars (Lightroom, darktable, digiKam), read only.
 - Thumbnails via libvips (photos, HEIC/AVIF) and FFmpeg (video posters), cached on disk.
 - Timeline and real folder tree, a virtualized grid with keyboard navigation, and a
   details panel.

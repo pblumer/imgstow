@@ -7,6 +7,10 @@
   const many = $derived(app.selection.size > 1);
   const detail = $derived(app.selected >= 0 && !many ? app.detail : null);
   const size = $derived(detail?.locations[0]?.size_bytes);
+  const hasDescriptive = $derived(
+    !!detail &&
+      !!(detail.title || detail.description || detail.creator || detail.copyright || detail.keywords.length > 0),
+  );
 </script>
 
 <aside class="details" aria-label={app.t('details.label')}>
@@ -27,6 +31,42 @@
     <dl>
       <dt>{app.t('details.file')}</dt>
       <dd class="file">{detail.file_name}</dd>
+
+      {#if detail.title}
+        <dt>{app.t('details.title')}</dt>
+        <dd>{detail.title}</dd>
+      {/if}
+      {#if detail.description}
+        <dt>{app.t('details.description')}</dt>
+        <dd class="description">{detail.description}</dd>
+      {/if}
+      {#if detail.keywords.length > 0}
+        <dt>{app.t('details.keywords')}</dt>
+        <dd>
+          <ul class="keywords">
+            {#each detail.keywords as keyword (keyword)}
+              <li>{keyword}</li>
+            {/each}
+          </ul>
+        </dd>
+      {/if}
+      {#if detail.creator}
+        <dt>{app.t('details.creator')}</dt>
+        <dd>{detail.creator}</dd>
+      {/if}
+      {#if detail.copyright}
+        <dt>{app.t('details.copyright')}</dt>
+        <dd>{detail.copyright}</dd>
+      {/if}
+      {#if detail.file_rating != null && detail.file_rating !== 0}
+        <dt>{app.t('details.fileRating')}</dt>
+        <dd>
+          {detail.file_rating < 0 ? app.t('details.fileRejected') : '★'.repeat(detail.file_rating)}
+        </dd>
+      {/if}
+      {#if hasDescriptive}
+        <dd class="hint">{app.t('details.fromFileHint')}</dd>
+      {/if}
 
       <dt>{app.t('details.captured')}</dt>
       <dd>
@@ -90,6 +130,9 @@
                   {app.t('sidebar.managed')}
                 {/if}
               </span>
+              {#if location.sidecar_path}
+                <span class="sub">{app.t('details.sidecar')} {location.sidecar_path.split('/').pop()}</span>
+              {/if}
               <span class="sub hash" title={location.content_sha256}>
                 {app.t('details.hash')}
                 {location.content_sha256.slice(0, 16)}…
@@ -165,6 +208,27 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .description {
+    white-space: pre-line;
+  }
+  .keywords {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .keywords li {
+    padding: 1px 6px;
+    border-radius: var(--radius-small);
+    background: var(--surface-2);
+    font-size: 12px;
+  }
+  .hint {
     color: var(--muted);
     font-size: 12px;
   }

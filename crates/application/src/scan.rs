@@ -231,7 +231,9 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
 /// (without hashing them again).
 ///
 /// 1: file modification times are kept in the local time zone instead of UTC.
-pub const METADATA_VERSION: u32 = 1;
+/// 2: title, description, creator, copyright, keywords and rating from XMP,
+///    IPTC-IIM and XMP sidecars (ADR 0021).
+pub const METADATA_VERSION: u32 = 2;
 
 async fn process_file(
     app: &App,
@@ -257,7 +259,11 @@ async fn process_file(
     let same_stat = known
         .as_ref()
         .is_some_and(|k| k.size_bytes == file.size_bytes && k.modified_at == file.modified_at);
-    let metadata_current = known.as_ref().is_some_and(|k| k.metadata_version >= METADATA_VERSION);
+    // A sidecar that appeared, changed or disappeared means reading the
+    // metadata again, but not hashing the file.
+    let metadata_current = known
+        .as_ref()
+        .is_some_and(|k| k.metadata_version >= METADATA_VERSION && k.sidecar == file.sidecar);
 
     if let Some(known) = &known
         && same_stat
@@ -296,6 +302,14 @@ async fn process_file(
             ..ExtractedMetadata::default()
         },
     };
+    if let Some(sidecar) = &file.sidecar {
+        match read_sidecar(app, root, sidecar).await {
+            Ok(descriptive) => metadata.descriptive = std::mem::take(&mut metadata.descriptive).overlay(descriptive),
+            Err(err) => metadata
+                .warnings
+                .push(format!("sidecar '{}' was not read: {err}", sidecar.path.as_str())),
+        }
+    }
     for warning in metadata.warnings.drain(..) {
         inner
             .catalog
@@ -319,6 +333,7 @@ async fn process_file(
                     &sha256,
                     job,
                     METADATA_VERSION,
+                    file.sidecar.as_ref(),
                 )
                 .await?;
             if known.content_sha256 == sha256 {
@@ -366,11 +381,23 @@ async fn process_file(
                 modified_at: file.modified_at,
                 content_sha256: sha256,
                 metadata_version: METADATA_VERSION,
+                sidecar: file.sidecar.clone(),
             };
             inner.catalog.insert_asset_with_location(&asset, &location, job).await?;
             Ok(Outcome::Added(asset.id))
         }
     }
+}
+
+/// Descriptive metadata of an XMP sidecar, read through the storage port (confined
+/// to the root, size-limited) and parsed by the metadata reader.
+async fn read_sidecar(app: &App, root: &StorageRoot, sidecar: &SidecarFile) -> Result<DescriptiveMetadata, AppError> {
+    let bytes = app
+        .inner
+        .storage
+        .read_sidecar(root, &sidecar.path, crate::ports::MAX_SIDECAR_BYTES)
+        .await?;
+    app.inner.metadata.parse_sidecar(&bytes)
 }
 
 /// Capture time of a medium: from its metadata, else the file's modification

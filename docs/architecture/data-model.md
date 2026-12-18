@@ -61,6 +61,12 @@ erDiagram
         real gps_longitude
         text video_codec
         text audio_codec
+        text title "from XMP/IPTC or sidecar"
+        text description
+        text creator
+        text copyright
+        text keywords "JSON array"
+        int file_rating "-1 to 5 as in the file"
         int revision "optimistic concurrency"
         text trashed_at "nullable; in the trash since"
     }
@@ -124,6 +130,9 @@ erDiagram
         text presence "present | missing"
         text last_seen_job
         int metadata_version
+        text sidecar_path "XMP sidecar read with the file"
+        int sidecar_size
+        int sidecar_modified_ns
     }
     jobs {
         text id PK

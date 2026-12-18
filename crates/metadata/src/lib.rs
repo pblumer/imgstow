@@ -6,17 +6,21 @@
 //!   other formats, and files whose content does not match their extension, use
 //!   `vipsheader` (subprocess), because only libvips knows whether its decoder
 //!   already applies the orientation (HEIF, RAW).
+//! * Title, description, creator, copyright, keywords and rating: XMP and
+//!   IPTC-IIM embedded in JPEG, PNG and WebP, and XMP sidecars (in process,
+//!   see [`descriptive`]).
 //! * Videos: `ffprobe` JSON (subprocess).
 //!
 //! Decoders for untrusted media run out of process; see [`process`].
 
+pub mod descriptive;
 pub mod exif;
 pub mod limits;
 pub mod probe;
 pub mod process;
 
 use async_trait::async_trait;
-use imgstow_application::model::{ExtractedMetadata, ToolStatus};
+use imgstow_application::model::{DescriptiveMetadata, ExtractedMetadata, ToolStatus};
 use imgstow_application::ports::MetadataReader;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{MediaFormat, MediaKind};
@@ -124,6 +128,15 @@ impl MediaMetadataReader {
                 metadata.orientation = exif.orientation;
             }
         }
+        if matches!(format, MediaFormat::Jpeg | MediaFormat::Png | MediaFormat::Webp) {
+            let path = file.to_path_buf();
+            let (descriptive, warnings) =
+                tokio::task::spawn_blocking(move || descriptive::read_embedded(&path, format))
+                    .await
+                    .map_err(AppError::internal)?;
+            metadata.descriptive = descriptive;
+            metadata.warnings.extend(warnings);
+        }
         if let Some(header) = header {
             metadata.width = header.width;
             metadata.height = header.height;
@@ -204,5 +217,9 @@ impl MetadataReader for MediaMetadataReader {
             MediaKind::Video => self.read_video(file).await,
             MediaKind::Image | MediaKind::Raw => self.read_image(file, format).await,
         }
+    }
+
+    fn parse_sidecar(&self, xmp: &[u8]) -> AppResult<DescriptiveMetadata> {
+        descriptive::parse_xmp(xmp).map_err(|e| AppError::Unsupported(format!("the XMP sidecar is not valid: {e}")))
     }
 }

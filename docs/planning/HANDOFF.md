@@ -212,8 +212,9 @@ albums, cameras and lenses (ADR 0020), benchmarks with 100'000 real files in
 ≤ 124 ms, scrolling 16.7 ms p95 with thumbnails), fix for the quadratic first scan
 (collision check query plan), M1 exit report `docs/planning/m1-exit-report.md`
 (branch `claude/m1-exit`). **M1 gate met on Linux.**
-Next: M2 (photo editing) per the development program, or the open M1 items in the exit
-report (export roundtrip, desktop E2E, real camera files at scale).
+Then (decision 2026-12-18: complete M1 before M2): descriptive metadata from XMP,
+IPTC-IIM and sidecars (ADR 0021, branch `claude/m1-xmp`). Next: items 12–18 of
+"Completing M1" in the development program, then M2.
 
 ## Environment notes
 

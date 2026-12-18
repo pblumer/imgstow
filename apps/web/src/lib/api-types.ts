@@ -93,8 +93,16 @@ export type AssetDetail = AssetSummary & ({
   audio_codec?: string | null;
   camera_make?: string | null;
   camera_model?: string | null;
+  copyright?: string | null;
+  creator?: string | null;
+  description?: string | null;
+  /**
+   * Rating stored in the file or sidecar (-1 rejected, 0 none, 1 to 5).
+   */
+  file_rating?: number | null;
   gps_latitude?: number | null;
   gps_longitude?: number | null;
+  keywords: string[];
   lens_model?: string | null;
   library_id: LibraryId;
   locations: AssetLocationView[];
@@ -103,6 +111,10 @@ export type AssetDetail = AssetSummary & ({
    * Tag paths, sorted.
    */
   tags: string[];
+  /**
+   * Descriptive metadata from the file or its XMP sidecar (read-only here).
+   */
+  title?: string | null;
   video_codec?: string | null;
 });
 
@@ -119,6 +131,10 @@ export type AssetLocationView = {
   relative_path: string;
   root_availability: Availability;
   root_display_name: string;
+  /**
+   * XMP sidecar read with this file, relative to the same storage root.
+   */
+  sidecar_path?: string | null;
   size_bytes: number;
   storage_root_id: StorageRootId;
 };

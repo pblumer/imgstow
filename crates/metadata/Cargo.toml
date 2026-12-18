@@ -12,6 +12,7 @@ imgstow-domain.workspace = true
 imgstow-application.workspace = true
 async-trait.workspace = true
 kamadak-exif.workspace = true
+quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

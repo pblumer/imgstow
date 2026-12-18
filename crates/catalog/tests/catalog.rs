@@ -134,6 +134,7 @@ async fn add_as(
         modified_at: mtime(1_700_000_000 + i64::from(n)),
         content_sha256: sha(n),
         metadata_version: 1,
+        sidecar: None,
     };
     f.catalog
         .insert_asset_with_location(&asset, &location, job)
@@ -331,6 +332,7 @@ async fn external_change_keeps_identity_and_replaces_metadata() {
             &sha(99),
             job,
             1,
+            None,
         )
         .await
         .unwrap();
@@ -355,6 +357,7 @@ async fn external_change_keeps_identity_and_replaces_metadata() {
             &sha(1),
             job,
             1,
+            None,
         )
         .await;
     assert!(matches!(wrong, Err(AppError::NotFound(_))));
@@ -788,6 +791,7 @@ async fn library_day_counts_follow_inserts_and_changed_capture_days() {
             &sha(99),
             job,
             1,
+            None,
         )
         .await
         .unwrap();
@@ -1181,6 +1185,7 @@ async fn add_shot(
         modified_at: mtime(1_700_000_000),
         content_sha256: sha(n),
         metadata_version: 1,
+        sidecar: None,
     };
     f.catalog
         .insert_asset_with_location(&asset, &location, job)

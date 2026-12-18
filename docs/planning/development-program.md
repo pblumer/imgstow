@@ -100,6 +100,30 @@ Order chosen by risk and dependency:
    rescan, memory, warm start, search and scrolling with real thumbnails
    (`tests/benchmarks`, PERF-01/02/04); the quadratic first scan they exposed was
    fixed (collision check query plan). Exit report: [m1-exit-report.md](m1-exit-report.md).
+11. DONE — descriptive metadata: title, description, creator, copyright, keywords and
+   rating from XMP and IPTC-IIM in JPEG, PNG and WebP and from XMP sidecars, kept
+   current when a sidecar changes, searchable, shown in the details; never written
+   and never overriding imgstow's own marks (LIB-04.1; ADR 0021).
+
+**Completing M1** (decided 2026-12-18: close the open M1 items before M2). Order:
+
+12. Export roundtrip: apply an imgstow metadata export to a library, matched by
+    checksum, with a preview and conflicts shown (LIB-04.4).
+13. Albums and grid: manual album order and a cover (LIB-03.1), smart album
+    criterion "import source" (LIB-03.2), list view (LIB-02.4).
+14. Scans: pause and resume with checkpoints, include/exclude filters, a watcher
+    where reliable (LIB-01.4); configurable worker and cache limits, metrics (PERF-05).
+15. Managed storage: removing files from managed folders through the journal
+    (LIB-03.6), free space, permission and volume checks before writing (STO-01.2).
+16. Integrity report with safe repair suggestions (OPS-01.3).
+17. Browser upload and drag and drop into a managed folder (IMP-01).
+18. Desktop E2E on Linux (QA-04); needs `tauri-driver` and WebKitWebDriver, to be
+    approved by the owner before installing.
+
+Moved out of M1 with reason: MTP/PTP import (M4, with the device and cloud import
+adapters); CAT-07 network mounts on macOS and Windows (blocked on an FFI decision,
+see CAT-07); fuzzing (QA-06, M2 with the editor's parsers); benchmarks with real
+camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2).
 
 ## Requirements
 
@@ -145,8 +169,8 @@ Order chosen by risk and dependency:
 | LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
 | LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | `timeline_groups_by_local_day_with_filters_and_random_access`, `web: timeline.test.ts` | Implemented (ADR 0011) |
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
-| LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | In Progress: job history (scan history dialog with duration, counts, problems per scan, live via events); albums, favourites, trash, import open |
-| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | In Progress: virtualized grouped grid, size, keyboard across sections, sort (newest/oldest) and kind filter; list view, multi-select open |
+| LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
+| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | In Progress: virtualized grouped grid, size, keyboard across sections, sort and filters, range and multi-select (Ctrl/Shift, Ctrl+A); list view open (item 13) |
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
@@ -156,7 +180,7 @@ Order chosen by risk and dependency:
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
-| LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | In Progress: EXIF verified; IPTC/XMP planned |
+| LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | In Progress (catalog changes; sidecars generated into exports; sidecars next to managed files open) |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |
 | LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | In Progress (metadata-only export v1 done with record roundtrip; applying an export and full export open) |
@@ -267,4 +291,5 @@ Order chosen by risk and dependency:
 | 2026-12-17 | `jiff` 1.1.1 added | local time zone offset at a given instant (ADR 0005) |
 | 2026-12-17 | `dunce` 1.0.5 as direct dependency (was transitive) | canonical paths without the Windows `\\?\` prefix in storage, catalog and server |
 | 2026-12-17 | `imagesize` 0.15.0 (MIT; features jpeg, png, gif) | image dimensions in process instead of one `vipsheader` process per file |
+| 2026-12-18 | `quick-xml` 0.42.0 as direct dependency of `imgstow-metadata` (MIT; already in the tree via `plist`) | XMP packets and sidecars (ADR 0021) |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |
