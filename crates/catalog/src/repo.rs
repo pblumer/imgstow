@@ -8,63 +8,49 @@ use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
-    LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagId,
+    LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
+    StorageRootId, TagId, TagPath,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
 use time::OffsetDateTime;
 
-/// Columns of an asset row plus its primary file path and availability.
-macro_rules! asset_select {
+/// True when a present copy is on a storage root that is not offline.
+macro_rules! online_copy {
     () => {
-        "SELECT a.*,
-            (SELECT l.relative_path FROM asset_locations l
-              WHERE l.asset_id = a.id
-              ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS primary_path,
-            EXISTS (SELECT 1 FROM asset_locations l JOIN storage_roots r ON r.id = l.storage_root_id
-              WHERE l.asset_id = a.id AND l.presence = 'present' AND r.availability <> 'offline') AS available
-         FROM assets a "
+        "EXISTS (SELECT 1 FROM asset_locations l JOIN storage_roots r ON r.id = l.storage_root_id
+              WHERE l.asset_id = a.id AND l.presence = 'present' AND r.availability <> 'offline')"
     };
 }
 
-/// Appends the timeline conditions (after `WHERE a.library_id = ?`): kind and
-/// folder. Only files that are present count for a folder: a deleted or moved
+/// Columns of an asset row plus its primary file path and availability.
+macro_rules! asset_select {
+    () => {
+        concat!(
+            "SELECT a.*,
+            (SELECT l.relative_path FROM asset_locations l
+              WHERE l.asset_id = a.id
+              ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS primary_path,
+            ",
+            online_copy!(),
+            " AS available
+         FROM assets a "
+        )
+    };
+}
+
+/// Appends the timeline conditions (after `WHERE a.library_id = ?`): kind,
+/// marks, tag, smart album rule, album and folder. Only files that are present count for a folder: a deleted or moved
 /// file is no longer in that folder (it stays visible in the library timeline
 /// as unavailable). Only fixed SQL text is pushed; values are bound.
 fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
-    match filter.kind {
-        None => {}
-        Some(KindFilter::Photos) => {
-            query.push(" AND a.kind IN ('image', 'raw')");
-        }
-        Some(KindFilter::Videos) => {
-            query.push(" AND a.kind = 'video'");
-        }
-    }
-    if let Some(min) = filter.min_rating {
-        query.push(" AND a.rating >= ");
-        query.push_bind(i64::from(min));
-    }
-    if filter.favorite {
-        query.push(" AND a.favorite = 1");
-    }
-    if let Some(flag) = filter.flag {
-        query.push(" AND a.flag = ");
-        query.push_bind(flag.as_str());
-    }
+    push_kind(query, filter.kind);
+    push_marks(query, filter.min_rating, filter.favorite, filter.flag);
     if let Some(tag) = &filter.tag {
-        // The tag or any tag below it (`key/...`), as an index range on the key.
-        let key = tag.key();
-        query.push(
-            " AND a.id IN (SELECT at.asset_id FROM asset_tags at JOIN tags t ON t.id = at.tag_id
-                WHERE t.key = ",
-        );
-        query.push_bind(key.clone());
-        query.push(" OR (t.key >= ");
-        query.push_bind(format!("{key}/"));
-        query.push(" AND t.key < ");
-        query.push_bind(format!("{key}0"));
-        query.push("))");
+        push_tag(query, tag);
+    }
+    if let Some(rule) = &filter.rule {
+        push_rule(query, rule);
     }
     if let Some(album) = filter.album {
         query.push(" AND a.id IN (SELECT i.asset_id FROM album_items i WHERE i.album_id = ");
@@ -95,6 +81,121 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
                 query.push_bind(path.to_owned());
             }
         }
+        query.push(")");
+    }
+}
+
+fn push_kind(query: &mut QueryBuilder<Sqlite>, kind: Option<KindFilter>) {
+    match kind {
+        None => {}
+        Some(KindFilter::Photos) => {
+            query.push(" AND a.kind IN ('image', 'raw')");
+        }
+        Some(KindFilter::Videos) => {
+            query.push(" AND a.kind = 'video'");
+        }
+    }
+}
+
+fn push_marks(query: &mut QueryBuilder<Sqlite>, min_rating: Option<u8>, favorite: bool, flag: Option<Flag>) {
+    if let Some(min) = min_rating {
+        query.push(" AND a.rating >= ");
+        query.push_bind(i64::from(min));
+    }
+    if favorite {
+        query.push(" AND a.favorite = 1");
+    }
+    if let Some(flag) = flag {
+        query.push(" AND a.flag = ");
+        query.push_bind(flag.as_str());
+    }
+}
+
+/// The tag or any tag below it (`key/...`), as an index range on the key.
+fn push_tag(query: &mut QueryBuilder<Sqlite>, tag: &TagPath) {
+    let key = tag.key();
+    query.push(
+        " AND a.id IN (SELECT at.asset_id FROM asset_tags at JOIN tags t ON t.id = at.tag_id
+            WHERE t.key = ",
+    );
+    query.push_bind(key.clone());
+    query.push(" OR (t.key >= ");
+    query.push_bind(format!("{key}/"));
+    query.push(" AND t.key < ");
+    query.push_bind(format!("{key}0"));
+    query.push("))");
+}
+
+/// ` AND a.<column> IN (?, ?, ...)` for a non-empty list.
+fn push_in(query: &mut QueryBuilder<Sqlite>, column: &'static str, values: impl Iterator<Item = String>) {
+    let mut values = values.peekable();
+    if values.peek().is_none() {
+        return;
+    }
+    query.push(" AND ");
+    query.push(column);
+    query.push(" IN (");
+    let mut list = query.separated(", ");
+    for value in values {
+        list.push_bind(value);
+    }
+    query.push(")");
+}
+
+/// Conditions of a smart album rule (validated by the service). Only fixed SQL
+/// text is pushed; every value is bound.
+fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
+    push_kind(query, rule.kind);
+    push_marks(query, rule.min_rating, rule.favorite, rule.flag);
+    push_in(query, "a.format", rule.formats.iter().map(|f| f.as_str().to_owned()));
+    push_in(query, "a.camera_model", rule.cameras.iter().cloned());
+    push_in(query, "a.lens_model", rule.lenses.iter().cloned());
+    // Whole local capture days: 'T' follows the date and '~' sorts after any time.
+    if let Some(from) = &rule.captured_from {
+        query.push(" AND a.capture_local >= ");
+        query.push_bind(format!("{from}T"));
+    }
+    if let Some(to) = &rule.captured_to {
+        query.push(" AND a.capture_local < ");
+        query.push_bind(format!("{to}T~"));
+    }
+    match rule.location {
+        None => {}
+        Some(LocationRule::Known) => {
+            query.push(" AND a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL");
+        }
+        Some(LocationRule::Unknown) => {
+            query.push(" AND (a.gps_latitude IS NULL OR a.gps_longitude IS NULL)");
+        }
+    }
+    for tag in &rule.tags {
+        match TagPath::new(tag) {
+            Ok(tag) => push_tag(query, &tag),
+            // Never widen a rule: an unreadable tag matches nothing.
+            Err(_) => {
+                query.push(" AND 0");
+            }
+        }
+    }
+    match rule.availability {
+        None => {}
+        Some(OnlineRule::Online) => {
+            query.push(concat!(" AND ", online_copy!()));
+        }
+        Some(OnlineRule::Offline) => {
+            query.push(concat!(" AND NOT ", online_copy!()));
+        }
+    }
+    if !rule.storage_roots.is_empty() {
+        query.push(
+            " AND EXISTS (SELECT 1 FROM asset_locations s
+                WHERE s.asset_id = a.id AND s.presence = 'present'",
+        );
+        push_in(
+            query,
+            "s.storage_root_id",
+            rule.storage_roots.iter().map(ToString::to_string),
+        );
         query.push(")");
     }
 }
@@ -783,6 +884,35 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()> {
         crate::albums::delete(&self.pool, id, revision).await
+    }
+
+    async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
+        crate::smart::list(&self.pool, library).await
+    }
+
+    async fn get_smart_album(&self, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>> {
+        crate::smart::get_smart(&self.pool, id).await
+    }
+
+    async fn insert_smart_album(
+        &self,
+        library: LibraryId,
+        name: &AlbumName,
+        rule: &SmartRule,
+    ) -> AppResult<SmartAlbumId> {
+        crate::smart::insert(&self.pool, library, name, rule).await
+    }
+
+    async fn update_smart_album(&self, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()> {
+        crate::smart::update(&self.pool, id, update).await
+    }
+
+    async fn delete_smart_album(&self, id: SmartAlbumId, revision: u64) -> AppResult<()> {
+        crate::smart::delete(&self.pool, id, revision).await
+    }
+
+    async fn facets(&self, library: LibraryId, limit: u32) -> AppResult<Facets> {
+        crate::smart::facets(&self.pool, library, limit).await
     }
 
     async fn change_album_items(

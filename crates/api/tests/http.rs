@@ -782,6 +782,96 @@ async fn media_slice_over_http() {
         );
     }
 
+    // Smart albums: a rule, its view, live preview, revisions, facets.
+    let smart_uri = format!("/api/v1/libraries/{library_id}/smart-albums");
+    let rule = json!({ "min_rating": 5, "tags": ["reisen"] });
+    let preview = call(Method::POST, format!("{smart_uri}/preview"), Some(rule.clone())).await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert_eq!(preview.json()["count"], 2);
+    let smart = call(
+        Method::POST,
+        smart_uri.clone(),
+        Some(json!({ "name": "Beste Reisen", "rule": rule })),
+    )
+    .await;
+    assert_eq!(
+        smart.status,
+        StatusCode::CREATED,
+        "{:?}",
+        String::from_utf8_lossy(&smart.body)
+    );
+    let smart = smart.json();
+    let smart_id = smart["id"].as_str().unwrap().to_owned();
+    assert_eq!(smart["rule"]["tags"], json!(["reisen"]));
+    let view = get(format!(
+        "/api/v1/libraries/{library_id}/timeline?smart_album={smart_id}"
+    ))
+    .await
+    .json();
+    assert_eq!(view["total"], 2);
+    let narrowed = get(format!(
+        "/api/v1/libraries/{library_id}/assets?smart_album={smart_id}&kind=videos"
+    ))
+    .await
+    .json();
+    assert_eq!(narrowed["total"], 0, "header filters narrow a smart album further");
+    let dup = call(
+        Method::POST,
+        smart_uri.clone(),
+        Some(json!({ "name": "beste reisen", "rule": { "favorite": true } })),
+    )
+    .await;
+    assert_eq!(dup.status, StatusCode::CONFLICT);
+    let changed = call(
+        Method::PATCH,
+        format!("/api/v1/smart-albums/{smart_id}"),
+        Some(json!({ "revision": 1, "rule": { "kind": "videos" } })),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(changed.json()["revision"], 2);
+    let stale = call(
+        Method::PATCH,
+        format!("/api/v1/smart-albums/{smart_id}"),
+        Some(json!({ "revision": 1, "name": "X" })),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    let listed = get(smart_uri.clone()).await.json();
+    assert_eq!(listed[0]["rule"]["kind"], "videos");
+    let facets = get(format!("/api/v1/libraries/{library_id}/facets")).await;
+    assert_eq!(facets.status, StatusCode::OK);
+    assert!(facets.json()["formats"].as_array().is_some_and(|f| !f.is_empty()));
+    for bad in [
+        json!({ "name": "x", "rule": {} }),
+        json!({ "name": "x", "rule": { "sql": "1=1" } }),
+        json!({ "name": "x", "rule": { "captured_from": "2024-02-30" } }),
+        json!({ "name": "x", "rule": { "min_rating": 9 } }),
+        json!({ "name": "x", "rule": { "formats": ["exe"] } }),
+    ] {
+        let reply = call(Method::POST, smart_uri.clone(), Some(bad.clone())).await;
+        assert!(
+            reply.status == StatusCode::BAD_REQUEST || reply.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            reply.status
+        );
+    }
+    let foreign_root = json!({ "storage_roots": ["01940000-0000-7000-8000-000000000000"] });
+    let reply = call(Method::POST, format!("{smart_uri}/preview"), Some(foreign_root)).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    let deleted = call(
+        Method::DELETE,
+        format!("/api/v1/smart-albums/{smart_id}?revision=2"),
+        None,
+    )
+    .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let gone = get(format!(
+        "/api/v1/libraries/{library_id}/timeline?smart_album={smart_id}"
+    ))
+    .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+
     let mut items: Vec<Value> = page["items"].as_array().unwrap().clone();
     items.extend(rest["items"].as_array().unwrap().iter().cloned());
     let id_of = |name: &str| {

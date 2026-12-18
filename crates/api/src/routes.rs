@@ -13,11 +13,11 @@ use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::model::{
-    Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult,
-    FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, StorageRoot, TagCount, Timeline,
-    TimelineFilter, TimelineOrder, ToolStatus,
+    Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
+    FolderFilter, FolderNode, Job, JobItemIssue, KindFilter, Library, PageStart, RuleMatch, SmartAlbum, SmartRule,
+    StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus,
 };
-use imgstow_domain::{AlbumId, AssetId, Flag, JobId, LibraryId, StorageRootId, TagPath};
+use imgstow_domain::{AlbumId, AssetId, Flag, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use utoipa::{IntoParams, ToSchema};
@@ -367,6 +367,8 @@ pub struct TimelineQuery {
     pub tag: Option<String>,
     /// Only media in this album.
     pub album: Option<AlbumId>,
+    /// Only media matching this smart album's rule.
+    pub smart_album: Option<SmartAlbumId>,
 }
 
 impl TimelineQuery {
@@ -401,6 +403,8 @@ impl TimelineQuery {
             flag: self.flag,
             tag,
             album: self.album,
+            smart_album: self.smart_album,
+            rule: None,
         })
     }
 }
@@ -653,6 +657,130 @@ pub async fn change_album_items(
     Ok(Json(
         state.app.change_album_items(album, request.add, request.remove).await?,
     ))
+}
+
+// ----- smart albums --------------------------------------------------------------
+
+/// Smart albums of a library, sorted by name.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/smart-albums", tag = "albums",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Vec<SmartAlbum>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn list_smart_albums(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+) -> ApiResult<Json<Vec<SmartAlbum>>> {
+    Ok(Json(state.app.list_smart_albums(library).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateSmartAlbumRequest {
+    pub name: String,
+    pub rule: SmartRule,
+}
+
+/// Creates a smart album from a rule.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/smart-albums", tag = "albums",
+    params(("library_id" = LibraryId, Path)),
+    request_body = CreateSmartAlbumRequest,
+    responses(
+        (status = 201, body = SmartAlbum),
+        (status = 400, body = ErrorBody, description = "Invalid name or rule"),
+        (status = 404, body = ErrorBody, description = "Unknown library or storage root"),
+        (status = 409, body = ErrorBody, description = "Name taken"),
+    ),
+    security(("session" = [])))]
+pub async fn create_smart_album(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<CreateSmartAlbumRequest>,
+) -> ApiResult<(StatusCode, Json<SmartAlbum>)> {
+    let album = state
+        .app
+        .create_smart_album(library, &request.name, request.rule)
+        .await?;
+    Ok((StatusCode::CREATED, Json(album)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSmartAlbumRequest {
+    /// The revision the change is based on.
+    pub revision: u64,
+    pub name: Option<String>,
+    /// Replaces the whole rule.
+    pub rule: Option<SmartRule>,
+}
+
+/// Renames a smart album and/or replaces its rule.
+#[utoipa::path(patch, path = "/api/v1/smart-albums/{smart_album_id}", tag = "albums",
+    params(("smart_album_id" = SmartAlbumId, Path)),
+    request_body = UpdateSmartAlbumRequest,
+    responses(
+        (status = 200, body = SmartAlbum),
+        (status = 400, body = ErrorBody, description = "Invalid name or rule, nothing to change"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed elsewhere (stale revision) or name taken"),
+    ),
+    security(("session" = [])))]
+pub async fn update_smart_album(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<SmartAlbumId>,
+    ApiJson(request): ApiJson<UpdateSmartAlbumRequest>,
+) -> ApiResult<Json<SmartAlbum>> {
+    Ok(Json(
+        state
+            .app
+            .update_smart_album(album, request.revision, request.name.as_deref(), request.rule)
+            .await?,
+    ))
+}
+
+/// Deletes a smart album. Media are not affected.
+#[utoipa::path(delete, path = "/api/v1/smart-albums/{smart_album_id}", tag = "albums",
+    params(("smart_album_id" = SmartAlbumId, Path), RevisionQuery),
+    responses(
+        (status = 204),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed elsewhere (stale revision)"),
+    ),
+    security(("session" = [])))]
+pub async fn delete_smart_album(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<SmartAlbumId>,
+    ApiQuery(query): ApiQuery<RevisionQuery>,
+) -> ApiResult<StatusCode> {
+    state.app.delete_smart_album(album, query.revision).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Counts the media a rule matches now, without saving it.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/smart-albums/preview", tag = "albums",
+    params(("library_id" = LibraryId, Path)),
+    request_body = SmartRule,
+    responses(
+        (status = 200, body = RuleMatch),
+        (status = 400, body = ErrorBody, description = "Invalid rule"),
+        (status = 404, body = ErrorBody, description = "Unknown library or storage root"),
+    ),
+    security(("session" = [])))]
+pub async fn preview_smart_rule(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(rule): ApiJson<SmartRule>,
+) -> ApiResult<Json<RuleMatch>> {
+    Ok(Json(state.app.preview_rule(library, rule).await?))
+}
+
+/// Cameras, lenses and formats present in a library, most frequent first, for
+/// choosing smart album criteria.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/facets", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    responses((status = 200, body = Facets), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn facets(State(state): State<ApiState>, ApiPath(library): ApiPath<LibraryId>) -> ApiResult<Json<Facets>> {
+    Ok(Json(state.app.facets(library).await?))
 }
 
 /// Tags of a library with the number of media carrying each one directly.

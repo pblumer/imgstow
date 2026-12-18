@@ -11,6 +11,7 @@ mod albums;
 mod convert;
 mod fsguard;
 mod repo;
+mod smart;
 
 use imgstow_application::{AppError, AppResult};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};

@@ -11,6 +11,7 @@ pub mod model;
 pub mod ports;
 pub mod scan;
 pub mod service;
+pub mod smart;
 pub mod thumbnails;
 
 pub use error::{AppError, AppResult};
