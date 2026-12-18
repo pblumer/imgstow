@@ -3,7 +3,7 @@
 //! their own tests.
 
 use async_trait::async_trait;
-use imgstow_application::model::{ExtractedMetadata, Job, ToolStatus};
+use imgstow_application::model::{ExtractedMetadata, Job, PageStart, TimelineFilter, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppResult, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
@@ -129,7 +129,11 @@ async fn scan(env: &Env) -> Job {
 }
 
 async fn presences(env: &Env) -> Vec<(String, Presence)> {
-    let page = env.app.list_assets(env.library, None, None, 500).await.unwrap();
+    let page = env
+        .app
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 500)
+        .await
+        .unwrap();
     let mut out = Vec::new();
     for item in page.items {
         let detail = env.app.get_asset(item.id).await.unwrap();
@@ -157,7 +161,12 @@ async fn scan_is_idempotent_and_never_touches_originals() {
         (0, 0, 3, 0)
     );
     assert_eq!(
-        env.app.list_assets(env.library, None, None, 100).await.unwrap().total,
+        env.app
+            .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 100)
+            .await
+            .unwrap()
+            .total
+            .unwrap(),
         3
     );
 
@@ -174,7 +183,7 @@ async fn deleted_and_changed_files_are_reconciled_without_losing_identity() {
     scan(&env).await;
     let ids_before: Vec<_> = env
         .app
-        .list_assets(env.library, None, None, 100)
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 100)
         .await
         .unwrap()
         .items
@@ -193,7 +202,7 @@ async fn deleted_and_changed_files_are_reconciled_without_losing_identity() {
 
     let ids_after: Vec<_> = env
         .app
-        .list_assets(env.library, None, None, 100)
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 100)
         .await
         .unwrap()
         .items
@@ -249,7 +258,11 @@ async fn an_unreachable_folder_fails_the_scan_and_changes_nothing() {
     let roots = env.app.list_storage_roots(env.library).await.unwrap();
     assert_eq!(roots[0].availability, Availability::Offline);
     assert_eq!(presences(&env).await, [("a.jpg".to_owned(), Presence::Present)]);
-    let page = env.app.list_assets(env.library, None, None, 10).await.unwrap();
+    let page = env
+        .app
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 10)
+        .await
+        .unwrap();
     assert!(
         !page.items[0].available,
         "offline originals are shown as unavailable, not deleted"
@@ -337,7 +350,10 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
     assert_eq!((first.added, metadata.0.load(Ordering::SeqCst)), (2, 2));
 
     // File times are shown in the local time zone of that instant, not UTC.
-    let page = app.list_assets(library, None, None, 10).await.unwrap();
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 10)
+        .await
+        .unwrap();
     for item in &page.items {
         let detail = app.get_asset(item.id).await.unwrap();
         let file = media.path().join(&detail.locations[0].relative_path);

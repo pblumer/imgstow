@@ -11,6 +11,7 @@ use imgstow_domain::{
     MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId,
 };
 use sqlx::sqlite::SqliteRow;
+use sqlx::{QueryBuilder, Sqlite};
 use time::OffsetDateTime;
 
 /// Columns of an asset row plus its primary file path and availability.
@@ -26,29 +27,53 @@ macro_rules! asset_select {
     };
 }
 
-/// Folder filter on `assets a` with parameters ?4 root, ?5 folder path,
-/// ?6 recursive flag, ?7 LIKE pattern for subfolders. A NULL root disables it.
-/// Only files that are present count: a deleted or moved file is no longer in
-/// that folder (it stays visible in the library timeline as unavailable).
-macro_rules! folder_condition {
-    () => {
-        "(?4 IS NULL OR EXISTS (SELECT 1 FROM asset_locations f
-            WHERE f.asset_id = a.id AND f.storage_root_id = ?4 AND f.presence = 'present'
-              AND (f.parent_path = ?5
-                   OR (?6 = 1 AND (?5 = '' OR f.parent_path LIKE ?7 ESCAPE '\\')))))"
-    };
+/// Appends the timeline conditions (after `WHERE a.library_id = ?`): kind and
+/// folder. Only files that are present count for a folder: a deleted or moved
+/// file is no longer in that folder (it stays visible in the library timeline
+/// as unavailable). Only fixed SQL text is pushed; values are bound.
+fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
+    match filter.kind {
+        None => {}
+        Some(KindFilter::Photos) => {
+            query.push(" AND a.kind IN ('image', 'raw')");
+        }
+        Some(KindFilter::Videos) => {
+            query.push(" AND a.kind = 'video'");
+        }
+    }
+    if let Some(folder) = &filter.folder {
+        query.push(
+            " AND a.id IN (SELECT f.asset_id FROM asset_locations f
+                WHERE f.presence = 'present' AND f.storage_root_id = ",
+        );
+        query.push_bind(folder.root.to_string());
+        match (folder.recursive, folder.path.as_str()) {
+            (true, "") => {}
+            (true, path) => {
+                // Subfolders are `path/...`: the range from "path/" up to
+                // "path0" ('0' follows '/') can use the folder index, unlike LIKE.
+                query.push(" AND (f.parent_path = ");
+                query.push_bind(path.to_owned());
+                query.push(" OR (f.parent_path >= ");
+                query.push_bind(format!("{path}/"));
+                query.push(" AND f.parent_path < ");
+                query.push_bind(format!("{path}0"));
+                query.push("))");
+            }
+            (false, path) => {
+                query.push(" AND f.parent_path = ");
+                query.push_bind(path.to_owned());
+            }
+        }
+        query.push(")");
+    }
 }
 
-/// Escapes `%`, `_` and `\` for a LIKE pattern with `ESCAPE '\'`.
-fn escape_like(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
+fn order_sql(order: TimelineOrder) -> &'static str {
+    match order {
+        TimelineOrder::Newest => " ORDER BY a.capture_local DESC, a.id DESC",
+        TimelineOrder::Oldest => " ORDER BY a.capture_local ASC, a.id ASC",
     }
-    out
 }
 
 /// Reads a storage root from a row whose `storage_roots` columns are unprefixed.
@@ -136,17 +161,32 @@ fn parse_derivative_status(value: &str) -> Option<DerivativeStatus> {
     }
 }
 
-/// Opaque keyset cursor: `<capture_sort>|<asset id>`.
-fn encode_cursor(sort: &str, id: &str) -> String {
-    format!("{sort}|{id}")
+/// Opaque keyset cursor: `<order>|<capture_local>|<asset id>` (`n` newest, `o` oldest).
+fn encode_cursor(order: TimelineOrder, local: &str, id: &str) -> String {
+    let order = match order {
+        TimelineOrder::Newest => 'n',
+        TimelineOrder::Oldest => 'o',
+    };
+    format!("{order}|{local}|{id}")
 }
 
-fn decode_cursor(cursor: &str) -> AppResult<(String, String)> {
+fn decode_cursor(cursor: &str, expected: TimelineOrder) -> AppResult<(String, String)> {
     let invalid = || AppError::InvalidInput("invalid page cursor".into());
-    let (sort, id) = cursor.split_once('|').ok_or_else(invalid)?;
-    CaptureTime::parse_local(sort).ok_or_else(invalid)?;
+    let (order, rest) = cursor.split_once('|').ok_or_else(invalid)?;
+    let order = match order {
+        "n" => TimelineOrder::Newest,
+        "o" => TimelineOrder::Oldest,
+        _ => return Err(invalid()),
+    };
+    if order != expected {
+        return Err(AppError::InvalidInput(
+            "the page cursor belongs to another sort order".into(),
+        ));
+    }
+    let (local, id) = rest.split_once('|').ok_or_else(invalid)?;
+    CaptureTime::parse_local(local).ok_or_else(invalid)?;
     let id: AssetId = id.parse().map_err(|_| invalid())?;
-    Ok((sort.to_owned(), id.to_string()))
+    Ok((local.to_owned(), id.to_string()))
 }
 
 fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
@@ -477,81 +517,103 @@ impl CatalogRepository for SqliteCatalog {
     async fn list_assets(
         &self,
         library: LibraryId,
-        folder: Option<&FolderFilter>,
-        cursor: Option<&str>,
+        filter: &TimelineFilter,
+        start: &PageStart,
         limit: u32,
     ) -> AppResult<AssetPage> {
         let limit = limit.clamp(1, 1000);
-        let fetch = i64::from(limit) + 1;
-        let (sort, id) = match cursor {
-            Some(cursor) => {
-                let (sort, id) = decode_cursor(cursor)?;
-                (Some(sort), Some(id))
+        let newest = filter.order == TimelineOrder::Newest;
+        let mut query = QueryBuilder::<Sqlite>::new(concat!(asset_select!(), "WHERE a.library_id = "));
+        query.push_bind(library.to_string());
+        push_filter(&mut query, filter);
+        let mut offset = 0;
+        match start {
+            PageStart::Beginning => {}
+            PageStart::Cursor(cursor) => {
+                let (local, id) = decode_cursor(cursor, filter.order)?;
+                // A row value comparison lets SQLite seek in the timeline index.
+                query.push(if newest {
+                    " AND (a.capture_local, a.id) < ("
+                } else {
+                    " AND (a.capture_local, a.id) > ("
+                });
+                query.push_bind(local);
+                query.push(", ");
+                query.push_bind(id);
+                query.push(")");
             }
-            None => (None, None),
-        };
-        // Parameters ?4..?7 select the folder; all NULL means the whole library.
-        let root = folder.map(|f| f.root.to_string());
-        let path = folder.map(|f| f.path.clone());
-        let recursive = folder.map(|f| f.recursive);
-        let below = folder.map(|f| format!("{}/%", escape_like(&f.path)));
-        // ?2/?3 cursor, ?4..?7 folder (all NULL: whole library), ?8 limit.
-        let query = match sort {
-            None => sqlx::query(concat!(
-                asset_select!(),
-                "WHERE a.library_id = ?1 AND ?2 IS NULL AND ?3 IS NULL AND ",
-                folder_condition!(),
-                " ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?8"
-            )),
-            Some(_) => sqlx::query(concat!(
-                asset_select!(),
-                "WHERE a.library_id = ?1
-                   AND (a.capture_sort < ?2 OR (a.capture_sort = ?2 AND a.id < ?3)) AND ",
-                folder_condition!(),
-                " ORDER BY a.capture_sort DESC, a.id DESC LIMIT ?8"
-            )),
-        };
-        let rows = query
-            .bind(library.to_string())
-            .bind(&sort)
-            .bind(&id)
-            .bind(&root)
-            .bind(&path)
-            .bind(recursive)
-            .bind(&below)
-            .bind(fetch)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(db_err)?;
+            PageStart::Day { day, offset: skip } => {
+                // 'T' follows the date in every capture_local; '~' sorts after
+                // any time, so these bounds select whole days.
+                if newest {
+                    query.push(" AND a.capture_local < ");
+                    query.push_bind(format!("{day}T~"));
+                } else {
+                    query.push(" AND a.capture_local >= ");
+                    query.push_bind(format!("{day}T"));
+                }
+                offset = i64::from(*skip);
+            }
+        }
+        query.push(order_sql(filter.order));
+        query.push(" LIMIT ");
+        query.push_bind(i64::from(limit) + 1);
+        query.push(" OFFSET ");
+        query.push_bind(offset);
+        let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
         let has_more = rows.len() > limit as usize;
         let page = &rows[..rows.len().min(limit as usize)];
         let next_cursor = match (has_more, page.last()) {
             (true, Some(last)) => Some(encode_cursor(
-                &get::<String>(last, "capture_sort")?,
+                filter.order,
+                &get::<String>(last, "capture_local")?,
                 &get::<String>(last, "id")?,
             )),
             _ => None,
         };
         let items = page.iter().map(summary_from_row).collect::<AppResult<Vec<_>>>()?;
-        let total: i64 = sqlx::query_scalar(concat!(
-            "SELECT COUNT(*) FROM assets a WHERE a.library_id = ?1 AND ?2 IS NULL AND ?3 IS NULL AND ",
-            folder_condition!()
-        ))
-        .bind(library.to_string())
-        .bind(None::<String>)
-        .bind(None::<String>)
-        .bind(&root)
-        .bind(&path)
-        .bind(recursive)
-        .bind(&below)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(db_err)?;
+        let total = match start {
+            PageStart::Beginning if filter.folder.is_none() => {
+                Some(self.library_days(library, filter).await?.iter().map(|d| d.count).sum())
+            }
+            PageStart::Beginning => {
+                let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
+                count.push_bind(library.to_string());
+                push_filter(&mut count, filter);
+                let n: i64 = count.build_query_scalar().fetch_one(&self.pool).await.map_err(db_err)?;
+                Some(ucount("count", n)?)
+            }
+            _ => None,
+        };
         Ok(AssetPage {
             items,
             next_cursor,
-            total: ucount("count", total)?,
+            total,
         })
+    }
+
+    async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
+        if filter.folder.is_none() {
+            return self.library_days(library, filter).await;
+        }
+        let mut query = QueryBuilder::<Sqlite>::new(
+            "SELECT substr(a.capture_local, 1, 10) AS day, COUNT(*) AS n FROM assets a WHERE a.library_id = ",
+        );
+        query.push_bind(library.to_string());
+        push_filter(&mut query, filter);
+        query.push(match filter.order {
+            TimelineOrder::Newest => " GROUP BY day ORDER BY day DESC",
+            TimelineOrder::Oldest => " GROUP BY day ORDER BY day ASC",
+        });
+        let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(DayCount {
+                    day: get(row, "day")?,
+                    count: ucount("n", get(row, "n")?)?,
+                })
+            })
+            .collect()
     }
 
     async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>> {
@@ -898,6 +960,38 @@ impl CatalogRepository for SqliteCatalog {
     }
 }
 
+impl SqliteCatalog {
+    /// Day counts of a whole library from the trigger-maintained
+    /// `asset_day_counts` (a few thousand rows instead of every asset).
+    async fn library_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
+        let mut query =
+            QueryBuilder::<Sqlite>::new("SELECT day, SUM(count) AS n FROM asset_day_counts WHERE library_id = ");
+        query.push_bind(library.to_string());
+        match filter.kind {
+            None => {}
+            Some(KindFilter::Photos) => {
+                query.push(" AND kind IN ('image', 'raw')");
+            }
+            Some(KindFilter::Videos) => {
+                query.push(" AND kind = 'video'");
+            }
+        }
+        query.push(match filter.order {
+            TimelineOrder::Newest => " GROUP BY day HAVING n > 0 ORDER BY day DESC",
+            TimelineOrder::Oldest => " GROUP BY day HAVING n > 0 ORDER BY day ASC",
+        });
+        let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(DayCount {
+                    day: get(row, "day")?,
+                    count: ucount("n", get(row, "n")?)?,
+                })
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -921,10 +1015,12 @@ mod tests {
     #[test]
     fn cursor_roundtrip_and_rejection() {
         let id = AssetId::new().to_string();
-        let c = encode_cursor("2023-07-14T16:30:05", &id);
-        assert_eq!(decode_cursor(&c).unwrap(), ("2023-07-14T16:30:05".to_owned(), id));
-        assert!(decode_cursor("garbage").is_err());
-        assert!(decode_cursor("2023-07-14T16:30:05|not-a-uuid").is_err());
-        assert!(decode_cursor("x' OR 1=1 --|00000000-0000-0000-0000-000000000000").is_err());
+        let n = TimelineOrder::Newest;
+        let c = encode_cursor(n, "2023-07-14T16:30:05", &id);
+        assert_eq!(decode_cursor(&c, n).unwrap(), ("2023-07-14T16:30:05".to_owned(), id));
+        assert!(decode_cursor(&c, TimelineOrder::Oldest).is_err(), "other order");
+        assert!(decode_cursor("garbage", n).is_err());
+        assert!(decode_cursor("n|2023-07-14T16:30:05|not-a-uuid", n).is_err());
+        assert!(decode_cursor("n|x' OR 1=1 --|00000000-0000-0000-0000-000000000000", n).is_err());
     }
 }

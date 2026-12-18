@@ -18,6 +18,21 @@ struct Fixture {
     root: StorageRoot,
 }
 
+fn all() -> TimelineFilter {
+    TimelineFilter::default()
+}
+
+fn in_folder(folder: FolderFilter) -> TimelineFilter {
+    TimelineFilter {
+        folder: Some(folder),
+        ..TimelineFilter::default()
+    }
+}
+
+fn start(cursor: Option<&str>) -> PageStart {
+    cursor.map_or(PageStart::Beginning, |c| PageStart::Cursor(c.to_owned()))
+}
+
 async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let catalog = SqliteCatalog::open(dir.path()).await.unwrap();
@@ -80,6 +95,18 @@ async fn scan_job(f: &Fixture) -> JobId {
 
 /// Inserts an asset captured at `exif` ("YYYY:MM:DD HH:MM:SS") at `path`.
 async fn add(f: &Fixture, job: JobId, path: &str, exif: &str, n: u32) -> (AssetId, LocationId) {
+    add_as(f, job, path, exif, Some("+01:00"), MediaFormat::Jpeg, n).await
+}
+
+async fn add_as(
+    f: &Fixture,
+    job: JobId,
+    path: &str,
+    exif: &str,
+    offset: Option<&str>,
+    format: MediaFormat,
+    n: u32,
+) -> (AssetId, LocationId) {
     let metadata = ExtractedMetadata {
         width: Some(4000),
         height: Some(3000),
@@ -88,12 +115,12 @@ async fn add(f: &Fixture, job: JobId, path: &str, exif: &str, n: u32) -> (AssetI
         gps: Some((47.37, 8.54)),
         ..ExtractedMetadata::default()
     };
-    let capture = CaptureTime::from_exif(exif, Some("+01:00"), CaptureTimeSource::ExifOriginal).unwrap();
+    let capture = CaptureTime::from_exif(exif, offset, CaptureTimeSource::ExifOriginal).unwrap();
     let asset = NewAsset {
         id: AssetId::new(),
         library_id: f.library,
-        kind: MediaFormat::Jpeg.kind(),
-        format: MediaFormat::Jpeg,
+        kind: format.kind(),
+        format,
         metadata,
         capture_time: capture,
     };
@@ -147,10 +174,10 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
     loop {
         let page = f
             .catalog
-            .list_assets(f.library, None, cursor.as_deref(), 10)
+            .list_assets(f.library, &all(), &start(cursor.as_deref()), 10)
             .await
             .unwrap();
-        assert_eq!(page.total, 25);
+        assert_eq!(page.total, if pages == 0 { Some(25) } else { None });
         seen.extend(page.items.iter().map(|a| (a.capture_local.clone(), a.id)));
         pages += 1;
         match page.next_cursor {
@@ -171,7 +198,7 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
 
     let first = f
         .catalog
-        .list_assets(f.library, None, None, 1)
+        .list_assets(f.library, &all(), &PageStart::Beginning, 1)
         .await
         .unwrap()
         .items
@@ -187,7 +214,7 @@ async fn timeline_pages_are_complete_ordered_and_stable() {
 
     let err = f
         .catalog
-        .list_assets(f.library, None, Some("not a cursor"), 10)
+        .list_assets(f.library, &all(), &start(Some("not a cursor")), 10)
         .await
         .unwrap_err();
     assert!(matches!(err, AppError::InvalidInput(_)));
@@ -457,7 +484,14 @@ async fn backup_is_a_consistent_openable_copy() {
 
     let restored = SqliteCatalog::open(target_dir.path()).await.unwrap();
     assert!(restored.integrity_check().await.unwrap().is_empty());
-    assert_eq!(restored.list_assets(f.library, None, None, 10).await.unwrap().total, 3);
+    assert_eq!(
+        restored
+            .list_assets(f.library, &all(), &PageStart::Beginning, 10)
+            .await
+            .unwrap()
+            .total,
+        Some(3)
+    );
 }
 
 #[tokio::test]
@@ -479,27 +513,37 @@ async fn timeline_can_be_restricted_to_a_folder() {
     let list = |filter: FolderFilter| {
         let catalog = &f.catalog;
         let library = f.library;
-        async move { catalog.list_assets(library, Some(&filter), None, 50).await.unwrap() }
+        async move {
+            catalog
+                .list_assets(library, &in_folder(filter), &PageStart::Beginning, 50)
+                .await
+                .unwrap()
+        }
     };
 
     let page = list(folder("", false)).await;
-    assert_eq!((ids(page.clone()), page.total), (vec![top], 1));
+    assert_eq!((ids(page.clone()), page.total), (vec![top], Some(1)));
     assert_eq!(ids(list(folder("Noel", false)).await), vec![noel]);
     assert_eq!(ids(list(folder("Noel", true)).await), vec![deep, noel]);
-    assert_eq!(list(folder("", true)).await.total, 5);
+    assert_eq!(list(folder("", true)).await.total, Some(5));
     // `_` is literal, not a LIKE wildcard.
     assert_eq!(ids(list(folder("a_b", true)).await), vec![underscore]);
-    assert_eq!(list(folder("Nowhere", true)).await.total, 0);
+    assert_eq!(list(folder("Nowhere", true)).await.total, Some(0));
 
     // Keyset paging works within a folder.
     let first = f
         .catalog
-        .list_assets(f.library, Some(&folder("", true)), None, 2)
+        .list_assets(f.library, &in_folder(folder("", true)), &PageStart::Beginning, 2)
         .await
         .unwrap();
     let second = f
         .catalog
-        .list_assets(f.library, Some(&folder("", true)), first.next_cursor.as_deref(), 10)
+        .list_assets(
+            f.library,
+            &in_folder(folder("", true)),
+            &start(first.next_cursor.as_deref()),
+            10,
+        )
         .await
         .unwrap();
     assert_eq!(first.items.len() + second.items.len(), 5);
@@ -542,14 +586,21 @@ async fn folder_views_only_count_present_files() {
     };
     assert_eq!(
         f.catalog
-            .list_assets(f.library, Some(&filter), None, 10)
+            .list_assets(f.library, &in_folder(filter), &PageStart::Beginning, 10)
             .await
             .unwrap()
             .total,
-        0
+        Some(0)
     );
     // The whole-library timeline still lists the missing file (as unavailable).
-    assert_eq!(f.catalog.list_assets(f.library, None, None, 10).await.unwrap().total, 2);
+    assert_eq!(
+        f.catalog
+            .list_assets(f.library, &all(), &PageStart::Beginning, 10)
+            .await
+            .unwrap()
+            .total,
+        Some(2)
+    );
 }
 
 #[tokio::test]
@@ -567,4 +618,187 @@ async fn a_data_directory_is_used_by_one_catalog_at_a_time() {
     let reopened = SqliteCatalog::open(dir.path()).await.unwrap();
     assert!(reopened.integrity_check().await.unwrap().is_empty());
     drop(first);
+}
+
+#[tokio::test]
+async fn timeline_groups_by_local_day_with_filters_and_random_access() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    // 23:30 at +01:00 is 22:30 UTC, 00:30 at +09:00 the day before 15:30 UTC:
+    // by instant the Tokyo photo would come first; by local time it belongs to
+    // the next day. The timeline follows the local day.
+    let (late, _) = add_as(
+        &f,
+        job,
+        "a.jpg",
+        "2024:03:01 23:30:00",
+        Some("+01:00"),
+        MediaFormat::Jpeg,
+        1,
+    )
+    .await;
+    let (tokyo, _) = add_as(
+        &f,
+        job,
+        "b.jpg",
+        "2024:03:02 00:30:00",
+        Some("+09:00"),
+        MediaFormat::Jpeg,
+        2,
+    )
+    .await;
+    let (clip, _) = add_as(&f, job, "c.mp4", "2024:03:02 12:00:00", None, MediaFormat::Mp4, 3).await;
+    let mut day3 = Vec::new();
+    for n in 0..5 {
+        let exif = format!("2024:03:03 10:00:0{n}");
+        day3.push(
+            add_as(&f, job, &format!("d{n}.jpg"), &exif, None, MediaFormat::Jpeg, 10 + n)
+                .await
+                .0,
+        );
+    }
+
+    let days = |filter: TimelineFilter| {
+        let catalog = &f.catalog;
+        let library = f.library;
+        async move {
+            catalog
+                .timeline_days(library, &filter)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|d| (d.day, d.count))
+                .collect::<Vec<_>>()
+        }
+    };
+    let day = |d: &str, n: u64| (d.to_owned(), n);
+    assert_eq!(
+        days(all()).await,
+        vec![day("2024-03-03", 5), day("2024-03-02", 2), day("2024-03-01", 1)]
+    );
+    let oldest = TimelineFilter {
+        order: TimelineOrder::Oldest,
+        ..all()
+    };
+    assert_eq!(
+        days(oldest.clone()).await,
+        vec![day("2024-03-01", 1), day("2024-03-02", 2), day("2024-03-03", 5)]
+    );
+    let videos = TimelineFilter {
+        kind: Some(KindFilter::Videos),
+        ..all()
+    };
+    assert_eq!(days(videos.clone()).await, vec![day("2024-03-02", 1)]);
+    let photos = TimelineFilter {
+        kind: Some(KindFilter::Photos),
+        ..all()
+    };
+    assert_eq!(days(photos.clone()).await.iter().map(|d| d.1).sum::<u64>(), 7);
+
+    let page = |filter: TimelineFilter, start: PageStart, limit: u32| {
+        let catalog = &f.catalog;
+        let library = f.library;
+        async move { catalog.list_assets(library, &filter, &start, limit).await.unwrap() }
+    };
+    let ids = |page: &AssetPage| page.items.iter().map(|a| a.id).collect::<Vec<_>>();
+
+    // Newest first: day 3 (latest second first), then day 2 by local time, then day 1.
+    let newest = page(all(), PageStart::Beginning, 50).await;
+    let mut expected: Vec<AssetId> = day3.iter().rev().copied().collect();
+    expected.extend([clip, tokyo, late]);
+    assert_eq!(ids(&newest), expected);
+    assert_eq!(newest.total, Some(8));
+    let reversed = page(oldest.clone(), PageStart::Beginning, 50).await;
+    assert_eq!(ids(&reversed), expected.iter().rev().copied().collect::<Vec<_>>());
+
+    // Random access: day + offset reaches any position with one query.
+    let at = |d: &str, offset: u32| PageStart::Day { day: d.into(), offset };
+    let jump = page(all(), at("2024-03-03", 3), 3).await;
+    assert_eq!(ids(&jump), vec![day3[1], day3[0], clip]);
+    assert_eq!(jump.total, None, "counted only on the first page");
+    // The cursor continues where the jump ended.
+    let next = page(all(), PageStart::Cursor(jump.next_cursor.clone().unwrap()), 10).await;
+    assert_eq!(ids(&next), vec![tokyo, late]);
+    assert_eq!(
+        ids(&page(all(), at("2024-03-02", 0), 10).await),
+        vec![clip, tokyo, late]
+    );
+    assert_eq!(
+        ids(&page(oldest.clone(), at("2024-03-02", 1), 2).await),
+        vec![clip, day3[0]]
+    );
+    // A day without media starts at the next day in the order.
+    assert_eq!(ids(&page(all(), at("2024-02-29", 0), 10).await), Vec::<AssetId>::new());
+    assert_eq!(ids(&page(oldest.clone(), at("2024-02-29", 0), 1).await), vec![late]);
+    assert_eq!(ids(&page(videos, PageStart::Beginning, 10).await), vec![clip]);
+    assert!(!ids(&page(photos, PageStart::Beginning, 10).await).contains(&clip));
+
+    // A cursor of one order is refused for the other.
+    let first = page(all(), PageStart::Beginning, 2).await;
+    let err = f
+        .catalog
+        .list_assets(f.library, &oldest, &start(first.next_cursor.as_deref()), 2)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidInput(_)));
+}
+
+#[tokio::test]
+async fn library_day_counts_follow_inserts_and_changed_capture_days() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let (a, a_location) = add(&f, job, "a.jpg", "2024:01:01 10:00:00", 1).await;
+    add(&f, job, "b.jpg", "2024:01:01 11:00:00", 2).await;
+    add_as(&f, job, "c.mp4", "2024:01:02 10:00:00", None, MediaFormat::Mp4, 3).await;
+
+    // Library days come from the trigger-maintained table; a folder filter
+    // that covers everything counts live. Both must always agree.
+    let compare = || async {
+        let whole = f.catalog.timeline_days(f.library, &all()).await.unwrap();
+        let live = f
+            .catalog
+            .timeline_days(
+                f.library,
+                &in_folder(FolderFilter {
+                    root: f.root.id,
+                    path: String::new(),
+                    recursive: true,
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(whole, live);
+        whole.into_iter().map(|d| (d.day, d.count)).collect::<Vec<_>>()
+    };
+    let day = |d: &str, n: u64| (d.to_owned(), n);
+    assert_eq!(compare().await, vec![day("2024-01-02", 1), day("2024-01-01", 2)]);
+
+    // Re-read metadata moves `a` to another day through the update trigger.
+    let capture = CaptureTime::from_exif("2023:12:31 09:00:00", None, CaptureTimeSource::ExifOriginal).unwrap();
+    f.catalog
+        .update_location_content(
+            a_location,
+            a,
+            MediaFormat::Jpeg,
+            &ExtractedMetadata::default(),
+            &capture,
+            5,
+            None,
+            &sha(99),
+            job,
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        compare().await,
+        vec![day("2024-01-02", 1), day("2024-01-01", 1), day("2023-12-31", 1)]
+    );
+    let total = f
+        .catalog
+        .list_assets(f.library, &all(), &PageStart::Beginning, 1)
+        .await
+        .unwrap()
+        .total;
+    assert_eq!(total, Some(3));
 }

@@ -1,0 +1,230 @@
+//! Timeline benchmark on synthetic catalog records (PERF-01, PERF-03).
+//!
+//! Generates N assets (default 100 000) in a fresh catalog, spread over 15
+//! years with 5 % videos and one folder per month (`YYYY/MM`), then measures
+//! the timeline queries the UI issues, warm, through the repository port:
+//!
+//! ```text
+//! cargo run --release -p imgstow-catalog --example timeline_bench -- 1000000
+//! ```
+//!
+//! Only catalog records are synthetic; no media files are involved.
+
+use imgstow_application::model::*;
+use imgstow_application::ports::CatalogRepository;
+use imgstow_catalog::SqliteCatalog;
+use imgstow_domain::{AccessMode, Availability, LibraryId, StorageRootId};
+use std::time::{Duration, Instant};
+use time::OffsetDateTime;
+
+const RUNS: usize = 30;
+
+#[tokio::main]
+async fn main() {
+    let n: u64 = std::env::args()
+        .nth(1)
+        .map_or(100_000, |a| a.parse().expect("record count"));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let catalog = SqliteCatalog::open(dir.path()).await.expect("catalog");
+    let library = Library {
+        id: LibraryId::new(),
+        name: "bench".into(),
+        created_at: OffsetDateTime::now_utc(),
+    };
+    catalog.create_library(&library).await.unwrap();
+    let root = StorageRoot {
+        id: StorageRootId::new(),
+        library_id: library.id,
+        provider: ProviderKind::Filesystem,
+        location: "/bench".into(),
+        display_name: "bench".into(),
+        access_mode: AccessMode::ReadOnly,
+        availability: Availability::Online,
+        created_at: OffsetDateTime::now_utc(),
+        last_scan_at: None,
+    };
+    catalog.insert_storage_root(&root).await.unwrap();
+
+    let started = Instant::now();
+    generate(dir.path(), library.id, root.id, n).await;
+    println!("generated {n} records in {:.1} s", started.elapsed().as_secs_f64());
+
+    let all = TimelineFilter::default();
+    let days = catalog.timeline_days(library.id, &all).await.unwrap();
+    let middle = &days[days.len() / 2];
+    let videos = TimelineFilter {
+        kind: Some(KindFilter::Videos),
+        ..TimelineFilter::default()
+    };
+    let year = TimelineFilter {
+        folder: Some(FolderFilter {
+            root: root.id,
+            path: "2017".into(),
+            recursive: true,
+        }),
+        ..TimelineFilter::default()
+    };
+    let month = TimelineFilter {
+        folder: Some(FolderFilter {
+            root: root.id,
+            path: "2017/06".into(),
+            recursive: false,
+        }),
+        ..TimelineFilter::default()
+    };
+    let jump = PageStart::Day {
+        day: middle.day.clone(),
+        offset: (middle.count / 2) as u32,
+    };
+    let after_jump = catalog
+        .list_assets(library.id, &all, &jump, 200)
+        .await
+        .unwrap()
+        .next_cursor
+        .map(PageStart::Cursor)
+        .unwrap_or_default();
+
+    println!(
+        "{} days with media; middle day {} ({} items)",
+        days.len(),
+        middle.day,
+        middle.count
+    );
+    println!("{:<44} {:>9} {:>9} {:>9}", "query (warm, ms)", "p50", "p95", "max");
+    let cat = &catalog;
+    let lib = library.id;
+    measure("timeline days, whole library", || async {
+        cat.timeline_days(lib, &all).await.unwrap();
+    })
+    .await;
+    measure("first page (200) + total", || async {
+        cat.list_assets(lib, &all, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("jump: middle day + offset (200)", || async {
+        cat.list_assets(lib, &all, &jump, 200).await.unwrap();
+    })
+    .await;
+    measure("next page by cursor after jump (200)", || async {
+        cat.list_assets(lib, &all, &after_jump, 200).await.unwrap();
+    })
+    .await;
+    let oldest = TimelineFilter {
+        order: TimelineOrder::Oldest,
+        ..TimelineFilter::default()
+    };
+    measure("oldest first: days", || async {
+        cat.timeline_days(lib, &oldest).await.unwrap();
+    })
+    .await;
+    measure("oldest first: first page + total", || async {
+        cat.list_assets(lib, &oldest, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("videos: days", || async {
+        cat.timeline_days(lib, &videos).await.unwrap();
+    })
+    .await;
+    measure("videos: first page + total", || async {
+        cat.list_assets(lib, &videos, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("folder 2017 (recursive): days", || async {
+        cat.timeline_days(lib, &year).await.unwrap();
+    })
+    .await;
+    measure("folder 2017 (recursive): first page + total", || async {
+        cat.list_assets(lib, &year, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("folder 2017/06: days", || async {
+        cat.timeline_days(lib, &month).await.unwrap();
+    })
+    .await;
+    measure("folder 2017/06: first page + total", || async {
+        cat.list_assets(lib, &month, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    catalog.close().await;
+}
+
+async fn measure<F, Fut>(name: &str, run: F)
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    run().await; // warm-up
+    let mut times: Vec<Duration> = Vec::with_capacity(RUNS);
+    for _ in 0..RUNS {
+        let started = Instant::now();
+        run().await;
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    let p95 = times[(RUNS * 95).div_ceil(100) - 1];
+    println!(
+        "{name:<44} {:>9.2} {:>9.2} {:>9.2}",
+        ms(times[RUNS / 2]),
+        ms(p95),
+        ms(times[RUNS - 1])
+    );
+}
+
+/// Inserts `n` assets with one present location each, entirely in SQL (a
+/// recursive CTE), so that generating a million records takes seconds.
+async fn generate(data_dir: &std::path::Path, library: LibraryId, root: StorageRootId, n: u64) {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(data_dir.join(imgstow_catalog::CATALOG_FILE))
+                .busy_timeout(Duration::from_secs(30)),
+        )
+        .await
+        .expect("second connection");
+    let now = "2026-01-01T00:00:00Z";
+    // Capture times: 15 years from 2010; `(i * 7919) % n` decouples insertion
+    // order (and ids) from time order.
+    let span: i64 = 15 * 365 * 86_400;
+    sqlx::query(
+        "WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM seq WHERE i + 1 < ?1),
+              gen AS (SELECT i,
+                        strftime('%Y-%m-%dT%H:%M:%S', 1262304000 + ((i * 7919) % ?1) * ?2 / ?1, 'unixepoch') AS local,
+                        CASE WHEN i % 20 = 0 THEN 'video' ELSE 'image' END AS kind
+                        FROM seq)
+         INSERT INTO assets
+           (id, library_id, kind, format, capture_local, capture_offset, capture_source, capture_sort,
+            width, height, orientation, duration_ms, created_at, updated_at)
+         SELECT printf('%08x-0000-7000-8000-%012x', i, i), ?3, kind,
+                CASE kind WHEN 'video' THEN 'mp4' ELSE 'jpeg' END,
+                local, NULL, 'exif_original', local, 4000, 3000, 1,
+                CASE kind WHEN 'video' THEN 15000 ELSE NULL END, ?4, ?4
+           FROM gen",
+    )
+    .bind(n as i64)
+    .bind(span)
+    .bind(library.to_string())
+    .bind(now)
+    .execute(&pool)
+    .await
+    .expect("assets");
+    sqlx::query(
+        "INSERT INTO asset_locations
+           (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
+            content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version)
+         SELECT printf('%08x-0000-7000-9000-%012x', a.rowid, a.rowid), a.id, ?1,
+                substr(a.capture_local, 1, 4) || '/' || substr(a.capture_local, 6, 2) || '/IMG_' || a.rowid || '.jpg',
+                substr(a.capture_local, 1, 4) || '/' || substr(a.capture_local, 6, 2) || '/img_' || a.rowid || '.jpg',
+                4000000, NULL, printf('%064x', a.rowid), 'present', NULL, ?2, ?2,
+                substr(a.capture_local, 1, 4) || '/' || substr(a.capture_local, 6, 2), 1
+           FROM assets a",
+    )
+    .bind(root.to_string())
+    .bind(now)
+    .execute(&pool)
+    .await
+    .expect("locations");
+    sqlx::query("ANALYZE").execute(&pool).await.expect("analyze");
+    pool.close().await;
+}

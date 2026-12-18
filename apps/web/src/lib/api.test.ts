@@ -44,15 +44,26 @@ describe('Api', () => {
     await expect(api.health()).rejects.toMatchObject({ status: 0, code: 'network' });
   });
 
-  it('encodes cursors and ids', async () => {
+  it('encodes cursors, positions, filters and ids', async () => {
     const calls: Call[] = [];
     const api = new Api(fakeFetch(200, { items: [], total: 0 }, calls));
-    await api.assets('lib/1', '2024-01-01T00:00:00|abc', 50);
-    expect(calls[0]!.input).toBe('/api/v1/libraries/lib%2F1/assets?limit=50&cursor=2024-01-01T00%3A00%3A00%7Cabc');
-    await api.assets('l', null, 10, { folder: 'r1', path: 'Noel/2024', recursive: true });
-    expect(calls[1]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1&path=Noel%2F2024&recursive=true');
-    await api.assets('l', null, 10, { folder: 'r1', path: '', recursive: false });
-    expect(calls[2]!.input).toBe('/api/v1/libraries/l/assets?limit=10&folder=r1');
+    const all = { folder: null, kind: null, order: 'newest' as const };
+    await api.assets('lib/1', all, { cursor: 'n|2024-01-01T00:00:00|abc' }, 50);
+    expect(calls[0]!.input).toBe('/api/v1/libraries/lib%2F1/assets?limit=50&cursor=n%7C2024-01-01T00%3A00%3A00%7Cabc');
+    const folder = { folder: { folder: 'r1', path: 'Noel/2024', recursive: true }, kind: null, order: 'newest' as const };
+    await api.assets('l', folder, null, 10);
+    expect(calls[1]!.input).toBe('/api/v1/libraries/l/assets?folder=r1&path=Noel%2F2024&recursive=true&limit=10');
+    await api.assets('l', { folder: { folder: 'r1', path: '', recursive: false }, kind: 'videos', order: 'oldest' }, {
+      day: '2024-03-01',
+      offset: 7,
+    });
+    expect(calls[2]!.input).toBe(
+      '/api/v1/libraries/l/assets?folder=r1&kind=videos&order=oldest&limit=200&day=2024-03-01&offset=7',
+    );
+    await api.timeline('l', all);
+    expect(calls[3]!.input).toBe('/api/v1/libraries/l/timeline');
+    await api.timeline('l', { ...all, kind: 'photos' });
+    expect(calls[4]!.input).toBe('/api/v1/libraries/l/timeline?kind=photos');
   });
 });
 

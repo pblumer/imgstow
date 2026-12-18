@@ -54,8 +54,10 @@ Order chosen by risk and dependency:
    errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
 2. DONE — job events via SSE instead of polling (API-02); scan history view
    (LIB-02.3, job part).
-3. Timeline grouping by year/month/day, sorting and filters (LIB-02.1, LIB-02.4,
-   LIB-03.3) with a 100k/1M synthetic catalog benchmark (PERF-01, PERF-03).
+3. DONE — timeline grouping by year/month/day, newest/oldest, photo/video filter,
+   random access by day + offset, 100k/1M synthetic catalog benchmark (LIB-02.1,
+   LIB-02.4, PERF-01, PERF-03; ADR 0011). Open: search (LIB-03.3), scaled scrolling
+   beyond browser height limits.
 4. Ratings, favourites, tags, albums, smart albums, multi-select and batch operations
    with optimistic concurrency (LIB-03.1, LIB-03.2, LIB-03.4, CAT-06).
 5. Trash with retention; intent/journal protocol for the first write operations
@@ -108,10 +110,10 @@ Order chosen by risk and dependency:
 | LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Planned |
 | LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; NAS not tested |
 | LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
-| LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | | In Progress: sorted timeline with source shown; grouping M1 |
+| LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | `timeline_groups_by_local_day_with_filters_and_random_access`, `web: timeline.test.ts` | Implemented (ADR 0011) |
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | In Progress: job history (scan history dialog with duration, counts, problems per scan, live via events); albums, favourites, trash, import open |
-| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | | In Progress: virtualized grid, size, keyboard; list, sort/filter, multi-select M1 |
+| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | In Progress: virtualized grouped grid, size, keyboard across sections, sort (newest/oldest) and kind filter; list view, multi-select open |
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
@@ -201,10 +203,10 @@ Order chosen by risk and dependency:
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| PERF-01 | 100k catalog test; 1M synthetic records scaling test | M1 | Planned |
+| PERF-01 | 100k catalog test; 1M synthetic records scaling test | M1 | Measured: `crates/catalog/examples/timeline_bench.rs` (poc-results); UI checked with 100k |
 | PERF-02 | Warm start < 2 s to usable library (documented hardware) | M1 | Planned (first numbers in poc-results) |
-| PERF-03 | Search p95 < 200 ms on 100k | M1 | Planned |
-| PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | Planned (virtualized grid exists) |
+| PERF-03 | Search p95 < 200 ms on 100k | M1 | Timeline queries and filters p95 ≤ 67 ms on 100k (poc-results); text search open |
+| PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | First measurement: 100k grid, p95 frame 16.7 ms (headless Chromium, placeholders, not real thumbnails) |
 | PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | In Progress |
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |

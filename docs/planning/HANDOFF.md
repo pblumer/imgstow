@@ -189,8 +189,10 @@ DONE (PR #2 merged, then branch `claude/m1-job-history`): scan throughput (in-pr
 headers, bounded parallel scan, non-blocking thumbnail pre-generation; 200 JPEGs
 16.8 s → 0.23 s, 200 HEIC 2.4 s); data-dir lock + 0700 + UNC refusal + desktop start
 error dialog; job progress via SSE (`/libraries/{id}/events`, polling only as fallback);
-scan history dialog (status bar → history icon). Next: timeline grouping/sort/filter with 100k/1M benchmarks,
-ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
+scan history dialog (status bar → history icon) (PR #3); timeline by local day with
+year/month/day sections, newest/oldest, photo/video filter, random access by day +
+offset, day-count table, 100k/1M benchmark (ADR 0011, branch `claude/m1-timeline`).
+Next: ratings/tags/albums, trash + intent journal, managed import, duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 

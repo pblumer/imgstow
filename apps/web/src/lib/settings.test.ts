@@ -12,5 +12,9 @@ describe('parseSettings', () => {
     const s = parseSettings(JSON.stringify({ theme: 'dark', locale: 'xx', thumbSize: 9999, detailsOpen: 'yes' }));
     expect(s).toEqual({ ...DEFAULTS, theme: 'dark', thumbSize: THUMB_MAX });
     expect(parseSettings(JSON.stringify({ locale: 'de-CH' })).locale).toBe('de-CH');
+    const view = parseSettings(JSON.stringify({ groupBy: 'day', order: 'oldest' }));
+    expect([view.groupBy, view.order]).toEqual(['day', 'oldest']);
+    const bad = parseSettings(JSON.stringify({ groupBy: 'week', order: 'random' }));
+    expect([bad.groupBy, bad.order]).toEqual([DEFAULTS.groupBy, DEFAULTS.order]);
   });
 });

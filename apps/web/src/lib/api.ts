@@ -8,10 +8,13 @@ import type {
   Health,
   Job,
   JobItemIssue,
+  KindFilter,
   Library,
   SessionState,
   StorageRoot,
   SystemInfo,
+  Timeline,
+  TimelineOrder,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -35,6 +38,28 @@ export interface AssetFilter {
   /** Relative to the referenced folder; '' for its top level. */
   path: string;
   recursive: boolean;
+}
+
+/** What a timeline shows: folder (or the whole library), kind and order. */
+export interface TimelineQuery {
+  folder: AssetFilter | null;
+  kind: KindFilter | null;
+  order: TimelineOrder;
+}
+
+/** Where a page starts: from the beginning, after a cursor, or at day + offset. */
+export type PageAt = { cursor: string } | { day: string; offset: number } | null;
+
+function timelineParams(query: TimelineQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.folder) {
+    params.set('folder', query.folder.folder);
+    if (query.folder.path) params.set('path', query.folder.path);
+    if (query.folder.recursive) params.set('recursive', 'true');
+  }
+  if (query.kind) params.set('kind', query.kind);
+  if (query.order !== 'newest') params.set('order', query.order);
+  return params;
 }
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -133,15 +158,19 @@ export class Api {
   folderTree(folder: string): Promise<FolderNode[]> {
     return this.request('GET', `/folders/${encodeURIComponent(folder)}/tree`);
   }
-  assets(library: string, cursor: string | null, limit = 200, filter: AssetFilter | null = null): Promise<AssetPage> {
-    const query = new URLSearchParams({ limit: String(limit) });
-    if (cursor) query.set('cursor', cursor);
-    if (filter) {
-      query.set('folder', filter.folder);
-      if (filter.path) query.set('path', filter.path);
-      if (filter.recursive) query.set('recursive', 'true');
+  assets(library: string, query: TimelineQuery, at: PageAt, limit = 200): Promise<AssetPage> {
+    const params = timelineParams(query);
+    params.set('limit', String(limit));
+    if (at && 'cursor' in at) params.set('cursor', at.cursor);
+    if (at && 'day' in at) {
+      params.set('day', at.day);
+      if (at.offset) params.set('offset', String(at.offset));
     }
-    return this.request('GET', `/libraries/${encodeURIComponent(library)}/assets?${query}`);
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/assets?${params}`);
+  }
+  timeline(library: string, query: TimelineQuery): Promise<Timeline> {
+    const params = timelineParams(query).toString();
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/timeline${params ? `?${params}` : ''}`);
   }
   asset(id: string): Promise<AssetDetail> {
     return this.request('GET', `/assets/${encodeURIComponent(id)}`);

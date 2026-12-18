@@ -191,12 +191,70 @@ pub struct FolderNode {
     pub total_count: u64,
 }
 
+/// Order of a timeline. Both sort by the local (wall-clock) capture time, so
+/// that every capture day forms one contiguous group (ADR 0011).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineOrder {
+    #[default]
+    Newest,
+    Oldest,
+}
+
+/// Restricts a timeline to a kind of media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KindFilter {
+    /// Images including camera raw files.
+    Photos,
+    Videos,
+}
+
+/// Which media a timeline shows and in which order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TimelineFilter {
+    pub folder: Option<FolderFilter>,
+    pub kind: Option<KindFilter>,
+    pub order: TimelineOrder,
+}
+
+/// Where a page of a timeline starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PageStart {
+    #[default]
+    Beginning,
+    /// `next_cursor` of the previous page (sequential reading).
+    Cursor(String),
+    /// Random access: skip `offset` items of capture day `day` (`YYYY-MM-DD`)
+    /// in the timeline order. Together with the day counts of the timeline
+    /// this reaches any position with a single query.
+    Day { day: String, offset: u32 },
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AssetPage {
     pub items: Vec<AssetSummary>,
     /// Opaque cursor for the next page; absent on the last page.
     pub next_cursor: Option<String>,
+    /// Number of matching media; only on a page from the beginning (otherwise
+    /// use the timeline summary, which counting on every page would repeat).
+    pub total: Option<u64>,
+}
+
+/// Media per local capture day, in the timeline order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct DayCount {
+    /// `YYYY-MM-DD` (local wall-clock date of the capture).
+    pub day: String,
+    pub count: u64,
+}
+
+/// Shape of a timeline: the days with media and their counts. Clients use it
+/// for group headers, the scroll height and random access ([`PageStart::Day`]).
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Timeline {
     pub total: u64,
+    pub days: Vec<DayCount>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

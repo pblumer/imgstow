@@ -1,67 +1,177 @@
-// Layout math for the virtualized thumbnail grid. Pure functions, so the
-// windowing logic can be tested without a browser.
+// Layout math for the virtualized, grouped thumbnail grid. Pure functions, so
+// the windowing and navigation logic can be tested without a browser.
+import type { Section } from './timeline';
+
+export interface Block {
+  start: number;
+  count: number;
+  /** Top of the section header (or of the items without a header). */
+  top: number;
+  /** Top of the first item row. */
+  itemsTop: number;
+  rows: number;
+  /** Bottom edge of the block (exclusive), including the gap to the next block. */
+  bottom: number;
+}
 
 export interface GridLayout {
   columns: number;
   /** Square cell edge in CSS pixels (thumbnail plus gap). */
   cell: number;
-  rows: number;
+  /** Height of a section header (0 without headers). */
+  header: number;
+  blocks: Block[];
+  count: number;
   totalHeight: number;
 }
 
-export function layout(width: number, thumbSize: number, count: number, gap: number): GridLayout {
+export function layout(
+  width: number,
+  thumbSize: number,
+  sections: readonly Section[],
+  gap: number,
+  header: number,
+): GridLayout {
   const usable = Math.max(0, width);
   const columns = Math.max(1, Math.floor((usable + gap) / (thumbSize + gap)));
-  const cell = columns > 0 ? (usable - gap * (columns - 1)) / columns + gap : thumbSize + gap;
-  const rows = Math.ceil(count / columns);
-  return { columns, cell, rows, totalHeight: Math.max(0, rows * cell - gap) };
+  const cell = (usable - gap * (columns - 1)) / columns + gap;
+  const blocks: Block[] = [];
+  let top = 0;
+  let count = 0;
+  for (const s of sections) {
+    const rows = Math.ceil(s.count / columns);
+    const itemsTop = top + header;
+    const bottom = itemsTop + rows * cell;
+    blocks.push({ start: s.start, count: s.count, top, itemsTop, rows, bottom });
+    top = bottom;
+    count = s.start + s.count;
+  }
+  return { columns, cell, header, blocks, count, totalHeight: Math.max(0, top - gap) };
 }
 
-export interface Window {
-  /** First item index to render (inclusive). */
-  start: number;
-  /** Last item index to render (exclusive). */
-  end: number;
-  /** Vertical offset of the first rendered row. */
-  offset: number;
+/** Index of the block containing item `index` (binary search). */
+export function blockOf(grid: GridLayout, index: number): number {
+  let lo = 0;
+  let hi = grid.blocks.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (grid.blocks[mid]!.start <= index) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
-/** Items to render for a scroll position, with `overscan` extra rows on both sides. */
-export function visibleWindow(
-  grid: GridLayout,
-  scrollTop: number,
-  viewportHeight: number,
-  count: number,
-  overscan = 2,
-): Window {
-  if (count === 0 || grid.cell <= 0) return { start: 0, end: 0, offset: 0 };
-  const firstRow = Math.max(0, Math.floor(scrollTop / grid.cell) - overscan);
-  const lastRow = Math.min(grid.rows, Math.ceil((scrollTop + viewportHeight) / grid.cell) + overscan);
+/** Index of the block at vertical position `y` (the last one starting at or above it). */
+export function blockAt(grid: GridLayout, y: number): number {
+  let lo = 0;
+  let hi = grid.blocks.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (grid.blocks[mid]!.top <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+export interface Placed {
+  index: number;
+  top: number;
+  left: number;
+}
+
+export function position(grid: GridLayout, index: number): Placed {
+  const b = grid.blocks[blockOf(grid, index)]!;
+  const k = index - b.start;
   return {
-    start: firstRow * grid.columns,
-    end: Math.min(count, lastRow * grid.columns),
-    offset: firstRow * grid.cell,
+    index,
+    top: b.itemsTop + Math.floor(k / grid.columns) * grid.cell,
+    left: (k % grid.columns) * grid.cell,
   };
 }
 
-/** New selection index after a navigation key, or null if the key does not navigate. */
-export function navigate(key: string, index: number, count: number, columns: number, pageRows: number): number | null {
+export interface Visible {
+  /** Blocks whose header intersects the window. */
+  headers: number[];
+  items: Placed[];
+  /** Lowest and highest visible item index (-1 when none). */
+  first: number;
+  last: number;
+}
+
+/** Headers and items to render for a scroll position, with `overscan` rows of margin. */
+export function visible(grid: GridLayout, scrollTop: number, height: number, overscan = 2): Visible {
+  const out: Visible = { headers: [], items: [], first: -1, last: -1 };
+  if (grid.blocks.length === 0 || grid.cell <= 0) return out;
+  const from = Math.max(0, scrollTop - overscan * grid.cell);
+  const to = scrollTop + height + overscan * grid.cell;
+  for (let bi = blockAt(grid, from); bi < grid.blocks.length; bi++) {
+    const b = grid.blocks[bi]!;
+    if (b.top >= to) break;
+    if (grid.header > 0 && b.itemsTop > from && b.top < to) out.headers.push(bi);
+    const firstRow = Math.max(0, Math.floor((from - b.itemsTop) / grid.cell));
+    const lastRow = Math.min(b.rows, Math.ceil((to - b.itemsTop) / grid.cell));
+    for (let r = firstRow; r < lastRow; r++) {
+      for (let c = 0; c < grid.columns; c++) {
+        const k = r * grid.columns + c;
+        if (k >= b.count) break;
+        const index = b.start + k;
+        out.items.push({ index, top: b.itemsTop + r * grid.cell, left: c * grid.cell });
+        if (out.first < 0) out.first = index;
+        out.last = index;
+      }
+    }
+  }
+  return out;
+}
+
+/** One row down (or up), keeping the column; crosses into the next (previous) section. */
+function step(grid: GridLayout, index: number, down: boolean): number {
+  const bi = blockOf(grid, index);
+  const b = grid.blocks[bi]!;
+  const k = index - b.start;
+  const row = Math.floor(k / grid.columns);
+  const col = k % grid.columns;
+  if (down) {
+    if (row + 1 < b.rows) return b.start + Math.min(b.count - 1, k + grid.columns);
+    const next = grid.blocks[bi + 1];
+    return next ? next.start + Math.min(next.count - 1, col) : index;
+  }
+  if (row > 0) return index - grid.columns;
+  const prev = grid.blocks[bi - 1];
+  if (!prev) return index;
+  const lastRow = prev.rows - 1;
+  return prev.start + Math.min(prev.count - 1, lastRow * grid.columns + col);
+}
+
+/**
+ * New selection after a navigation key, or null if the key does not navigate.
+ * Up and down keep the column and cross section boundaries; a shorter row
+ * takes its last item.
+ */
+export function navigate(key: string, index: number, grid: GridLayout, pageHeight: number): number | null {
+  const count = grid.count;
   if (count === 0) return null;
   const last = count - 1;
-  const clamp = (i: number) => Math.min(last, Math.max(0, i));
+  const current = Math.min(last, Math.max(0, index));
+  const rows = (n: number, down: boolean) => {
+    let i = current;
+    for (let r = 0; r < n; r++) i = step(grid, i, down);
+    return i;
+  };
+  const pageRows = Math.max(1, Math.floor(pageHeight / grid.cell) - 1);
   switch (key) {
     case 'ArrowRight':
-      return clamp(index + 1);
+      return Math.min(last, current + 1);
     case 'ArrowLeft':
-      return clamp(index - 1);
+      return Math.max(0, current - 1);
     case 'ArrowDown':
-      return clamp(index + columns);
+      return rows(1, true);
     case 'ArrowUp':
-      return clamp(index - columns);
+      return rows(1, false);
     case 'PageDown':
-      return clamp(index + columns * Math.max(1, pageRows));
+      return rows(pageRows, true);
     case 'PageUp':
-      return clamp(index - columns * Math.max(1, pageRows));
+      return rows(pageRows, false);
     case 'Home':
       return 0;
     case 'End':
@@ -71,17 +181,14 @@ export function navigate(key: string, index: number, count: number, columns: num
   }
 }
 
-/** Scroll position that brings an item's row into view, or null if it is visible. */
-export function scrollToReveal(
-  grid: GridLayout,
-  index: number,
-  scrollTop: number,
-  viewportHeight: number,
-): number | null {
-  const row = Math.floor(index / grid.columns);
-  const top = row * grid.cell;
+/** Scroll position that brings an item into view, or null if it is visible. */
+export function scrollToReveal(grid: GridLayout, index: number, scrollTop: number, viewportHeight: number): number | null {
+  const { top } = position(grid, index);
+  const b = grid.blocks[blockOf(grid, index)]!;
+  // Reveal the header too when the item is in the first row of its section.
+  const upper = top === b.itemsTop ? b.top : top;
   const bottom = top + grid.cell;
-  if (top < scrollTop) return top;
+  if (upper < scrollTop) return upper;
   if (bottom > scrollTop + viewportHeight) return Math.max(0, bottom - viewportHeight);
   return null;
 }

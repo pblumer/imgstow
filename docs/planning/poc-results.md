@@ -76,8 +76,40 @@ Extrapolated first scan of 100'000 files: under 2 minutes for JPEG, about 20 min
 for HEIC. Possible next steps when needed: one `vipsheader` call for several HEIC
 files; a low-priority thumbnail backfill job after the scan.
 
-Not measured yet: warm start with a large catalog (PERF-02), search latency (PERF-03),
-scroll frame times (PERF-04), memory peaks during large scans.
+Not measured yet: warm start with a large catalog (PERF-02), memory peaks during large
+scans. Timeline and scrolling: see the update of 2026-12-18 below.
+
+## Update 2026-12-18 (M1, timeline at 100k and 1M records)
+
+Synthetic catalog records only (no media files): 15 years, 5 % videos, one folder per
+month. `cargo run --release -p imgstow-catalog --example timeline_bench -- <n>`,
+i7-13700H, NVMe, warm, 30 runs per query, page size 200, values in ms (p50 / p95).
+
+| Query | 100'000 | 1'000'000 |
+| --- | --- | --- |
+| Timeline summary (days with counts), whole library | 10.8 / 15.9 | 11.2 / 15.3 |
+| First page + total | 13.8 / 17.3 | 15.6 / 18.7 |
+| Jump: middle day + offset | 3.4 / 4.0 | 4.8 / 5.9 |
+| Next page by cursor after a jump | 3.4 / 5.3 | 4.6 / 6.2 |
+| Oldest first: summary / first page | 11.1 / 13.2 · 14.4 / 16.2 | 10.7 / 12.4 · 15.8 / 20.0 |
+| Videos only: summary / first page | 9.9 / 11.6 · 15.1 / 22.6 | 11.2 / 12.9 · 17.1 / 20.6 |
+| Folder of one year, recursive: summary / first page | 28.8 / 31.6 · 59.5 / 66.5 | 256 / 266 · 454 / 493 |
+| Folder of one month: summary / first page | 3.9 / 5.0 · 14.5 / 17.4 | 33.8 / 39.6 · 74.8 / 81.2 |
+
+Before the trigger-maintained day counts, row-value cursors and the range-based folder
+filter (ADR 0011), the 1M values were 553 ms (summary), 113 ms (first page), 93 ms
+(cursor page) and up to 1.9 s (recursive folder).
+
+All timeline queries stay below the 200 ms target at 100k. At 1M only recursive
+folder views of large folders exceed it (they count and sort live); a per-folder day
+count table would fix that if needed.
+
+UI with 100'000 records (release server, headless Chromium 1280×800, thumbnails
+missing, so tiles show placeholders): first tiles 0.56 s after navigation including
+sign-in; jumps to the end, the middle or a quarter filled in 29–49 ms with one or two
+page requests; continuous scrolling 3 s at 30 px per frame: p95 frame time 16.7 ms,
+no frame over 25 ms. Not yet measured with real cached thumbnails or on a 60 Hz
+reference device.
 
 ## Deviations from the M0 gate
 

@@ -558,6 +558,55 @@ async fn media_slice_over_http() {
     .json();
     assert_eq!(rest["items"].as_array().unwrap().len(), 1);
     assert!(rest["next_cursor"].is_null());
+    assert!(rest["total"].is_null(), "counted on the first page only");
+
+    // Timeline summary, order, kind filter and random access by day.
+    let get = |uri: String| {
+        let cookie = cookie.clone();
+        async move { send(r, Method::GET, &uri, Req::default().cookie(&cookie)).await }
+    };
+    let timeline = get(format!("/api/v1/libraries/{library_id}/timeline")).await.json();
+    assert_eq!(timeline["total"], 3);
+    let days = timeline["days"].as_array().unwrap();
+    assert_eq!(days.iter().map(|d| d["count"].as_u64().unwrap()).sum::<u64>(), 3);
+    let first_day = days[0]["day"].as_str().unwrap().to_owned();
+    let newest: Vec<Value> = page["items"].as_array().unwrap().clone();
+    let jumped = get(format!(
+        "/api/v1/libraries/{library_id}/assets?day={first_day}&offset=1&limit=1"
+    ))
+    .await
+    .json();
+    assert_eq!(
+        jumped["items"][0]["id"], newest[1]["id"],
+        "day + offset reaches position 1"
+    );
+    let oldest = get(format!("/api/v1/libraries/{library_id}/assets?order=oldest&limit=3"))
+        .await
+        .json();
+    assert_eq!(oldest["items"][2]["id"], newest[0]["id"]);
+    let videos = get(format!("/api/v1/libraries/{library_id}/timeline?kind=videos"))
+        .await
+        .json();
+    assert_eq!(
+        (videos["total"].as_u64(), videos["days"].as_array().unwrap().len()),
+        (Some(0), 0)
+    );
+    for bad in [
+        format!("/api/v1/libraries/{library_id}/assets?day=2024-13"),
+        format!(
+            "/api/v1/libraries/{library_id}/assets?day={first_day}&cursor={}",
+            encode(&cursor)
+        ),
+        format!("/api/v1/libraries/{library_id}/assets?order=random"),
+        format!("/api/v1/libraries/{library_id}/timeline?kind=raw"),
+        format!(
+            "/api/v1/libraries/{library_id}/assets?order=oldest&cursor={}",
+            encode(&cursor)
+        ),
+    ] {
+        let reply = get(bad.clone()).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
 
     let mut items: Vec<Value> = page["items"].as_array().unwrap().clone();
     items.extend(rest["items"].as_array().unwrap().iter().cloned());
