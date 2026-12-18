@@ -300,7 +300,7 @@ impl App {
         Ok(job)
     }
 
-    fn register_job(&self, id: JobId) -> AppResult<CancellationToken> {
+    pub(crate) fn register_job(&self, id: JobId) -> AppResult<CancellationToken> {
         let cancel = CancellationToken::new();
         self.inner
             .running
@@ -310,7 +310,7 @@ impl App {
         Ok(cancel)
     }
 
-    fn unregister_job(&self, id: JobId) {
+    pub(crate) fn unregister_job(&self, id: JobId) {
         if let Ok(mut running) = self.inner.running.lock() {
             running.remove(&id);
         }

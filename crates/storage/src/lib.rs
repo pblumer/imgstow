@@ -21,7 +21,9 @@
 
 use async_trait::async_trait;
 use imgstow_application::model::StorageRoot;
-use imgstow_application::ports::{DiscoveredFile, ScanEvent, StorageCapabilities, StorageProvider};
+use imgstow_application::ports::{
+    DiscoveredFile, ExportFileSum, ExportWrite, ScanEvent, StorageCapabilities, StorageProvider,
+};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AccessMode, MediaFormat, RelativeMediaPath};
 use sha2::{Digest, Sha256};
@@ -176,7 +178,7 @@ fn confined_parent(base: &Path, path: &RelativeMediaPath) -> AppResult<PathBuf> 
             Ok(meta) if meta.is_dir() => {}
             Ok(_) => {
                 return Err(AppError::Conflict(format!(
-                    "'{}' exists in the managed folder and is not a folder",
+                    "'{}' exists and is not a folder",
                     parent.strip_prefix(base).map(display).unwrap_or_default()
                 )));
             }
@@ -192,7 +194,7 @@ fn confined_parent(base: &Path, path: &RelativeMediaPath) -> AppResult<PathBuf> 
     let resolved = dunce::canonicalize(&parent).map_err(|e| io_err("cannot open folder", e))?;
     if resolved != parent {
         return Err(AppError::Forbidden(format!(
-            "'{}' leads outside the managed folder",
+            "'{}' leads outside its folder",
             path.as_str()
         )));
     }
@@ -389,6 +391,84 @@ fn hash_file(path: &Path) -> std::io::Result<String> {
         hasher.update(&buffer[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+/// Prefix and suffix of an unfinished export folder.
+const PARTIAL_EXPORT_PREFIX: &str = ".imgstow-export-";
+const PARTIAL_EXPORT_SUFFIX: &str = ".partial";
+
+fn is_partial_export(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with(PARTIAL_EXPORT_PREFIX) && n.ends_with(PARTIAL_EXPORT_SUFFIX))
+}
+
+/// A single folder or file name: no separators, no `.`/`..`.
+fn plain_name(name: &str) -> AppResult<&str> {
+    let mut parts = Path::new(name).components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(_)), None) if !name.contains(['/', '\\']) => Ok(name),
+        _ => Err(AppError::InvalidInput(format!("invalid name '{name}'"))),
+    }
+}
+
+/// Writes one export file below `base`; `Ok(Some(reason))` when it was skipped.
+fn write_export_file(base: &Path, write: &ExportWrite) -> AppResult<Option<String>> {
+    use std::io::Write;
+    let rel = RelativeMediaPath::new(&write.rel)
+        .map_err(|e| AppError::InvalidInput(format!("invalid export path '{}': {e}", write.rel)))?;
+    let parent = confined_parent(base, &rel)?;
+    let file = parent.join(file_name_of(&rel)?);
+    let mut options = std::fs::OpenOptions::new();
+    if write.append {
+        options.append(true).create(true);
+    } else {
+        options.write(true).create_new(true);
+    }
+    match options.open(&file) {
+        Ok(mut out) => {
+            out.write_all(&write.bytes)
+                .map_err(|e| io_err("cannot write export file", e))?;
+            Ok(None)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(Some(
+            "a file with this name was already written (names that differ only by case collide on this file system)"
+                .into(),
+        )),
+        Err(err) => Err(io_err("cannot create export file", err)),
+    }
+}
+
+/// Every file below `dir`, flushed and hashed, sorted by relative path.
+fn checksums(dir: &Path) -> AppResult<Vec<ExportFileSum>> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        for entry in std::fs::read_dir(&folder).map_err(|e| io_err("cannot read export folder", e))? {
+            let entry = entry.map_err(|e| io_err("cannot read export folder", e))?;
+            let meta = std::fs::symlink_metadata(entry.path()).map_err(|e| io_err("cannot read export file", e))?;
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                // Write access: Windows refuses to flush a file opened read-only.
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                    .and_then(|f| f.sync_all())
+                    .map_err(|e| io_err("cannot flush export file", e))?;
+                let rel = entry.path().strip_prefix(dir).map(display).unwrap_or_default();
+                out.push(ExportFileSum {
+                    path: rel,
+                    size: meta.len(),
+                    sha256: hash_file(&entry.path()).map_err(|e| io_err("cannot read export file", e))?,
+                });
+            }
+        }
+        sync_dir(&folder).map_err(|e| io_err("cannot flush export folder", e))?;
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
@@ -683,6 +763,78 @@ impl StorageProvider for FilesystemStorage {
                 Ok(()) => Ok(()),
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(err) => Err(io_err("cannot remove the staged copy", err)),
+            }
+        })
+        .await
+    }
+
+    async fn create_export_dir(&self, parent: &Path, name: &str) -> AppResult<PathBuf> {
+        let (parent, name) = (parent.to_path_buf(), name.to_owned());
+        blocking(move || {
+            let name = plain_name(&name)?;
+            let resolved = dunce::canonicalize(&parent).map_err(|e| io_err("cannot open the export folder", e))?;
+            if resolved != parent || !resolved.is_dir() {
+                return Err(AppError::Forbidden("the export folder moved or is not a folder".into()));
+            }
+            let dir = parent.join(name);
+            std::fs::create_dir(&dir).map_err(|e| io_err("cannot create the export folder", e))?;
+            sync_dir(&parent).map_err(|e| io_err("cannot flush folder", e))?;
+            Ok(dir)
+        })
+        .await
+    }
+
+    async fn write_export_files(&self, dir: &Path, files: Vec<ExportWrite>) -> AppResult<Vec<Option<String>>> {
+        let dir = dir.to_path_buf();
+        blocking(move || files.iter().map(|w| write_export_file(&dir, w)).collect()).await
+    }
+
+    async fn export_checksums(&self, dir: &Path) -> AppResult<Vec<ExportFileSum>> {
+        let dir = dir.to_path_buf();
+        blocking(move || checksums(&dir)).await
+    }
+
+    async fn finish_export_dir(&self, dir: &Path, name: &str) -> AppResult<String> {
+        let (dir, name) = (dir.to_path_buf(), name.to_owned());
+        blocking(move || {
+            let name = plain_name(&name)?.to_owned();
+            let parent = dir
+                .parent()
+                .ok_or_else(|| AppError::internal("export folder without parent"))?
+                .to_path_buf();
+            for n in 1..1000u32 {
+                let candidate = if n == 1 { name.clone() } else { format!("{name}-{n}") };
+                let target = parent.join(&candidate);
+                if std::fs::symlink_metadata(&target).is_ok() {
+                    continue;
+                }
+                std::fs::rename(&dir, &target).map_err(|e| io_err("cannot finish the export folder", e))?;
+                sync_dir(&parent).map_err(|e| io_err("cannot flush folder", e))?;
+                return Ok(candidate);
+            }
+            Err(AppError::Conflict(format!(
+                "no free name for the export folder '{name}'"
+            )))
+        })
+        .await
+    }
+
+    async fn remove_partial_export(&self, dir: &Path) -> AppResult<()> {
+        let dir = dir.to_path_buf();
+        blocking(move || {
+            if !is_partial_export(&dir) {
+                return Err(AppError::Forbidden(format!(
+                    "'{}' is not an unfinished export folder",
+                    dir.display()
+                )));
+            }
+            match std::fs::symlink_metadata(&dir) {
+                Ok(meta) if meta.is_dir() => {
+                    std::fs::remove_dir_all(&dir).map_err(|e| io_err("cannot remove the unfinished export", e))
+                }
+                Ok(_) => Err(AppError::Forbidden(format!("'{}' is not a folder", dir.display()))),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(err) => Err(io_err("cannot open the unfinished export", err)),
             }
         })
         .await

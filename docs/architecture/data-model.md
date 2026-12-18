@@ -19,6 +19,7 @@ erDiagram
     jobs ||--o{ job_issues : "reports"
     storage_roots ||--o{ excluded_files : "skips"
     libraries ||--o{ duplicate_ignores : "intended copies"
+    libraries ||--o{ exports : "exported"
     libraries ||--o{ imports : "imports into"
     storage_roots ||--o{ imports : "target"
     imports ||--o{ import_items : "journal"
@@ -83,6 +84,15 @@ erDiagram
         text state "planned | staged | published | committed | skipped | failed"
         text asset_id
     }
+    exports {
+        text id PK
+        text library_id FK
+        text job_id
+        text parent "chosen folder"
+        text folder "partial, then final name"
+        text status "running | finished | failed | cancelled"
+        int include_trashed
+    }
     duplicate_ignores {
         text library_id PK
         text sha256 PK "content of the group"
@@ -111,7 +121,7 @@ erDiagram
     }
     jobs {
         text id PK
-        text kind "scan"
+        text kind "scan | import_plan | import | export (checked by the application)"
         text library_id FK
         text storage_root_id FK
         text status "queued … cancelled"
@@ -161,6 +171,7 @@ erDiagram
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
 | `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
 | `import_items` | `PRIMARY KEY (import_id, seq)`, `import_items_state (import_id, state, seq)`, `import_items_target (target_key) WHERE action = 'copy'` | journal in plan order; recovery; names reserved by unfinished imports (ADR 0016) |
+| `exports` | `exports_library (library_id, created_at DESC)`, `exports_status (status)` | recent exports; recovery removes unfinished export folders (ADR 0018) |
 | `duplicate_ignores` | `PRIMARY KEY (library_id, sha256)` | groups marked as intended; groups themselves are computed from `asset_locations_sha256` (ADR 0017) |
 | `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |

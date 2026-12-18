@@ -83,8 +83,12 @@ Order chosen by risk and dependency:
    suggestion, keep one and trash the others (with merged organisation), mark as
    intended (LIB-03.5 first part; ADR 0017). Similar photos by perceptual hash follow
    in M2.
-8. Catalog export (metadata-only) and XMP sidecars in a protected area (LIB-04.2,
-   LIB-04.4).
+8. DONE — metadata-only export as a durable job: manifest with checksums, JSON
+   Lines, CSV, albums, smart albums and one XMP sidecar per file, written atomically
+   outside the library folders (LIB-04.4 metadata part, LIB-04.2 protected area;
+   ADR 0018, `docs/formats/export-v1.md`). Open: applying an export to a library
+   (roundtrip into a catalog), full export with originals, sidecars next to managed
+   files with merge (LIB-04.3).
 9. Automated E2E suite (QA-04), decode limits for untrusted media (SEC-01.3).
 
 ## Requirements
@@ -143,9 +147,9 @@ Order chosen by risk and dependency:
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | In Progress: EXIF verified; IPTC/XMP planned |
-| LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | | Planned |
+| LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | In Progress (catalog changes; sidecars generated into exports; sidecars next to managed files open) |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |
-| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Planned |
+| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | In Progress (metadata-only export v1 done with record roundtrip; applying an export and full export open) |
 
 ### Photo and video workshop (§7)
 

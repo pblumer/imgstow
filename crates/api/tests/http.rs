@@ -1551,6 +1551,69 @@ async fn trash_restore_purge_and_rescan() {
 }
 
 #[tokio::test]
+async fn metadata_export_over_http() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let out = env.media.path().parent().unwrap().join(format!(
+        "exports-{}",
+        env.media.path().file_name().unwrap().to_string_lossy()
+    ));
+    std::fs::create_dir_all(&out).unwrap();
+    let uri = format!("/api/v1/libraries/{library}/exports");
+    let bad = call(
+        Method::POST,
+        uri.clone(),
+        Some(json!({ "parent": out.to_str().unwrap(), "zip": true })),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let started = call(
+        Method::POST,
+        uri.clone(),
+        Some(json!({ "parent": out.to_str().unwrap() })),
+    )
+    .await;
+    assert_eq!(started.status, StatusCode::ACCEPTED);
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let export = loop {
+        let export = call(Method::GET, format!("/api/v1/exports/{id}"), None).await.json();
+        if export["status"] != "running" {
+            break export;
+        }
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(export["status"], "finished", "{export}");
+    assert!(
+        out.join(export["folder"].as_str().unwrap())
+            .join("manifest.json")
+            .is_file()
+    );
+    let list = call(Method::GET, uri, None).await.json();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(&out).unwrap();
+}
+
+#[tokio::test]
 async fn managed_folder_and_import_over_http() {
     let env = env().await;
     let cookie = login(&env.router).await;

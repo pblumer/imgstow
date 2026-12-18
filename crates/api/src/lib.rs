@@ -116,6 +116,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/imports",
             get(routes::list_imports).post(routes::create_import),
         )
+        .route(
+            "/libraries/{library_id}/exports",
+            get(routes::list_exports).post(routes::create_export),
+        )
+        .route("/exports/{export_id}", get(routes::get_export))
         .route("/imports/{import_id}", get(routes::get_import))
         .route("/imports/{import_id}/items", get(routes::import_items))
         .route("/imports/{import_id}/start", post(routes::start_import))

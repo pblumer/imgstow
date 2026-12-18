@@ -202,8 +202,9 @@ for good and excluded files so rescans leave removed media out (ADR 0015, branch
 PR #8); managed folders and imports with plan (dry run), per-file journal, recovery
 and resume (ADR 0016, PR #9); bit-identical duplicates with comparison, suggestion,
 keep-and-trash with merged organisation and "intended" groups (ADR 0017, branch
-`claude/m1-duplicates`).
-Next: metadata export, automated E2E (the CDP scripts used so far live only in the session
+PR #10); metadata-only export with manifest, JSON/CSV and XMP sidecars, atomic and
+recoverable (ADR 0018, branch `claude/m1-export`).
+Next: applying an export to a library (roundtrip), full export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 
 ## Environment notes

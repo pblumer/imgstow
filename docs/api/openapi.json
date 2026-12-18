@@ -312,6 +312,49 @@
         ]
       }
     },
+    "/api/v1/exports/{export_id}": {
+      "get": {
+        "tags": [
+          "exports"
+        ],
+        "operationId": "get_export",
+        "parameters": [
+          {
+            "name": "export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ExportId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/folders/{folder_id}/scans": {
       "post": {
         "tags": [
@@ -1642,6 +1685,135 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/exports": {
+      "get": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Recent exports of a library, newest first.",
+        "operationId": "list_exports",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Export"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Starts a metadata-only export of the library (JSON, CSV, XMP sidecars and a\nmanifest with checksums) into a new folder. Originals are not changed.",
+        "operationId": "create_export",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a folder, or inside a library folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An export of this library is running",
             "content": {
               "application/json": {
                 "schema": {
@@ -3569,6 +3741,23 @@
         },
         "additionalProperties": false
       },
+      "CreateExport": {
+        "type": "object",
+        "required": [
+          "parent"
+        ],
+        "properties": {
+          "include_trashed": {
+            "type": "boolean",
+            "description": "Also export media in the trash (default false)."
+          },
+          "parent": {
+            "type": "string",
+            "description": "Absolute path of an existing folder outside the library's folders; the\nexport is written into a new folder inside it."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateImport": {
         "type": "object",
         "required": [
@@ -3809,6 +3998,96 @@
             "description": "Human-readable English message. Never contains secrets."
           }
         }
+      },
+      "Export": {
+        "type": "object",
+        "description": "A metadata export: where it is written and how far it got.",
+        "required": [
+          "id",
+          "library_id",
+          "job_id",
+          "parent",
+          "folder",
+          "status",
+          "include_trashed",
+          "assets",
+          "files",
+          "bytes",
+          "created_at"
+        ],
+        "properties": {
+          "assets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media written.",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files written (data files and XMP sidecars).",
+            "minimum": 0
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Name of the export folder inside `parent`."
+          },
+          "id": {
+            "$ref": "#/components/schemas/ExportId"
+          },
+          "include_trashed": {
+            "type": "boolean"
+          },
+          "job_id": {
+            "$ref": "#/components/schemas/JobId"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent": {
+            "type": "string",
+            "description": "Folder chosen for the export."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus"
+          }
+        }
+      },
+      "ExportId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a metadata export."
+      },
+      "ExportStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "finished",
+          "failed",
+          "cancelled"
+        ]
       },
       "Facets": {
         "type": "object",
@@ -4375,7 +4654,8 @@
         "enum": [
           "scan",
           "import_plan",
-          "import"
+          "import",
+          "export"
         ]
       },
       "JobStatus": {
@@ -5052,6 +5332,10 @@
     {
       "name": "imports",
       "description": "Imports into managed folders (plan, copy, journal)"
+    },
+    {
+      "name": "exports",
+      "description": "Metadata exports (JSON, CSV, XMP sidecars, manifest)"
     }
   ]
 }
