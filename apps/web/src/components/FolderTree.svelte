@@ -67,7 +67,7 @@
         <span class="path" title={folder.location}>{folder.location}</span>
         <span>
           {#if folder.availability === 'offline'}<strong class="offline">{app.t('sidebar.offline')}</strong> ·
-          {/if}{app.t('sidebar.readOnly')} ·
+          {/if}{folder.access_mode === 'read_write' ? app.t('sidebar.managed') : app.t('sidebar.readOnly')} ·
           {folder.last_scan_at
             ? app.t('sidebar.lastScan', { time: formatTimestamp(app.locale, folder.last_scan_at) })
             : app.t('sidebar.neverScanned')}

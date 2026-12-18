@@ -199,8 +199,9 @@ safe deletion, add/remove from the details panel, `albums` SSE event (ADR 0013,
 PR #6); smart albums as typed, parameterized rules with facets, live match count and
 revisions (ADR 0014, PR #7); trash at catalog level with retention, restore, removal
 for good and excluded files so rescans leave removed media out (ADR 0015, branch
-`claude/m1-trash`).
-Next: managed import with the intent journal (CAT-05), duplicates by hash,
+PR #8); managed folders and imports with plan (dry run), per-file journal, recovery
+and resume (ADR 0016, branch `claude/m1-managed-import`).
+Next: duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 

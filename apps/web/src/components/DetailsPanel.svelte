@@ -83,8 +83,12 @@
               </span>
               <span class="sub">
                 {app.t(`presence.${location.presence}`)} · {app.t(`availability.${location.root_availability}`)} ·
-                <Icon name="lock" size={12} />
-                {app.t('sidebar.readOnly')}
+                {#if location.access_mode === 'read_only'}
+                  <Icon name="lock" size={12} />
+                  {app.t('sidebar.readOnly')}
+                {:else}
+                  {app.t('sidebar.managed')}
+                {/if}
               </span>
               <span class="sub hash" title={location.content_sha256}>
                 {app.t('details.hash')}

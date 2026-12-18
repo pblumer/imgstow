@@ -18,8 +18,10 @@
   import AlbumDialog from './components/AlbumDialog.svelte';
   import SmartAlbumDialog from './components/SmartAlbumDialog.svelte';
   import TrashDialog from './components/TrashDialog.svelte';
+  import ImportDialog from './components/ImportDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
+  let importDialog: ImportDialog | undefined = $state();
   let albumDialog: AlbumDialog | undefined = $state();
   let smartDialog: SmartAlbumDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
@@ -65,6 +67,7 @@
     <div class="main">
       <Sidebar
         onAddFolder={() => addFolder?.open()}
+        onImport={() => void importDialog?.open()}
         onNewAlbum={(kind, parent) => albumDialog?.create(kind, parent)}
         onEditAlbum={(album) => albumDialog?.edit(album)}
         onNewSmartAlbum={() => smartDialog?.create()}
@@ -89,6 +92,7 @@
   <AlbumDialog bind:this={albumDialog} />
   <SmartAlbumDialog bind:this={smartDialog} />
   <TrashDialog />
+  <ImportDialog bind:this={importDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />

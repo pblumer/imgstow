@@ -9,9 +9,9 @@
 -- state; nothing is shown in the library before its file is verified.
 
 -- Jobs gain the import kinds. SQLite cannot change a CHECK constraint, so the
--- table is rebuilt; job_issues refers to it, hence the deferred key checks.
-PRAGMA defer_foreign_keys = ON;
-
+-- table is rebuilt. job_issues refers to jobs and is rebuilt with it (pointing
+-- at the new table first), so that no row ever refers to a dropped table and
+-- foreign keys stay enforced throughout the migration's transaction.
 CREATE TABLE jobs_new (
     id               TEXT PRIMARY KEY NOT NULL,
     kind             TEXT NOT NULL CHECK (kind IN ('scan', 'import_plan', 'import')),
@@ -40,10 +40,26 @@ SELECT id, kind, library_id, storage_root_id, status, discovered, processed, add
        unchanged, missing, error_count, warning_count, message, created_at, finished_at
   FROM jobs;
 
+CREATE TABLE job_issues_new (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      TEXT NOT NULL REFERENCES jobs_new (id),
+    severity    TEXT NOT NULL CHECK (severity IN ('warning', 'error')),
+    item        TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+) STRICT;
+
+INSERT INTO job_issues_new (id, job_id, severity, item, message, created_at)
+SELECT id, job_id, severity, item, message, created_at FROM job_issues;
+
+DROP TABLE job_issues;
 DROP TABLE jobs;
+-- Renaming also rewrites the reference in job_issues_new to "jobs".
 ALTER TABLE jobs_new RENAME TO jobs;
+ALTER TABLE job_issues_new RENAME TO job_issues;
 CREATE INDEX jobs_library ON jobs (library_id, created_at DESC);
 CREATE INDEX jobs_active_root ON jobs (storage_root_id, status);
+CREATE INDEX job_issues_job ON job_issues (job_id, id);
 
 CREATE TABLE imports (
     id              TEXT PRIMARY KEY NOT NULL,

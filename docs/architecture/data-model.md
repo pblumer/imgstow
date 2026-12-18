@@ -18,6 +18,9 @@ erDiagram
     storage_roots ||--o{ jobs : "scanned by"
     jobs ||--o{ job_issues : "reports"
     storage_roots ||--o{ excluded_files : "skips"
+    libraries ||--o{ imports : "imports into"
+    storage_roots ||--o{ imports : "target"
+    imports ||--o{ import_items : "journal"
 
     libraries {
         text id PK "UUIDv7"
@@ -57,6 +60,27 @@ erDiagram
         text audio_codec
         int revision "optimistic concurrency"
         text trashed_at "nullable; in the trash since"
+    }
+    imports {
+        text id PK
+        text library_id FK
+        text target_root_id FK "managed root"
+        text source "read only"
+        text layout "year_month | year_month_day | year | flat"
+        text status "planning | planned | copying | finished | failed | discarded"
+        text plan_job_id
+        text copy_job_id
+    }
+    import_items {
+        text import_id PK
+        int seq PK "plan order"
+        text id "staging name"
+        text source_path
+        text sha256
+        text action "copy | duplicate | error"
+        text target_path
+        text state "planned | staged | published | committed | skipped | failed"
+        text asset_id
     }
     excluded_files {
         text storage_root_id PK
@@ -130,6 +154,7 @@ erDiagram
 | `asset_locations` | `asset_locations_collision (storage_root_id, collision_key)` | detect case/Unicode collisions |
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
 | `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
+| `import_items` | `PRIMARY KEY (import_id, seq)`, `import_items_state (import_id, state, seq)`, `import_items_target (target_key) WHERE action = 'copy'` | journal in plan order; recovery; names reserved by unfinished imports (ADR 0016) |
 | `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
 | all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |

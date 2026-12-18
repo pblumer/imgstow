@@ -187,4 +187,61 @@ mod migration_tests {
             assert_eq!(got, parent, "{path}");
         }
     }
+
+    /// Migration 0008 rebuilds `jobs` (new job kinds) on a catalog that already
+    /// has jobs with issues, with foreign keys enforced as in production.
+    #[tokio::test]
+    async fn job_rebuild_keeps_jobs_and_their_issues() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SqliteConnectOptions::new()
+            .filename(dir.path().join("db"))
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .unwrap();
+        MIGRATOR.run_to(7, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO libraries (id, name, created_at) VALUES ('l', 'L', '2024-01-01T00:00:00Z')",
+            "INSERT INTO jobs (id, kind, library_id, status, created_at) VALUES ('j1', 'scan', 'l', 'succeeded', '2024-01-01T00:00:00Z')",
+            "INSERT INTO jobs (id, kind, library_id, status, created_at) VALUES ('j2', 'scan', 'l', 'failed', '2024-01-02T00:00:00Z')",
+            "INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES ('j1', 'warning', 'a.jpg', 'm', '2024-01-01T00:00:00Z')",
+            "INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES ('j2', 'error', 'b.jpg', 'm', '2024-01-02T00:00:00Z')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        MIGRATOR.run(&pool).await.unwrap();
+        let counts: (i64, i64) =
+            sqlx::query_as("SELECT (SELECT COUNT(*) FROM jobs), (SELECT COUNT(*) FROM job_issues)")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(counts, (2, 2));
+        let broken: Vec<(String,)> = sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert!(broken.is_empty(), "{broken:?}");
+        // New kinds are accepted; issues still need an existing job.
+        sqlx::query("INSERT INTO jobs (id, kind, library_id, status, created_at) VALUES ('j3', 'import', 'l', 'running', '2024-01-03T00:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let orphan = sqlx::query("INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES ('nope', 'error', 'x', 'm', 'x')")
+            .execute(&pool)
+            .await;
+        assert!(orphan.is_err(), "the foreign key to jobs is kept");
+        // Issue ids continue after the copied ones.
+        sqlx::query("INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES ('j3', 'error', 'c.jpg', 'm', 'x')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let max: i64 = sqlx::query_scalar("SELECT MAX(id) FROM job_issues")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(max, 3);
+    }
 }

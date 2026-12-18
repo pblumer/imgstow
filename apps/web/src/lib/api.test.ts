@@ -74,6 +74,10 @@ describe('Api', () => {
     await api.purge('l', ['a']);
     expect(calls[8]!.input).toBe('/api/v1/libraries/l/trash/purge');
     expect(calls[8]!.init?.body).toBe('{"ids":["a"]}');
+    await api.importItems('i/1', 'copy', 7, 50);
+    expect(calls[9]!.input).toBe('/api/v1/imports/i%2F1/items?action=copy&after=7&limit=50');
+    await api.createImport('l', '/media/card', 'r1', 'year_month');
+    expect(calls[10]!.init?.body).toBe('{"source":"/media/card","target_root_id":"r1","layout":"year_month"}');
   });
 });
 
