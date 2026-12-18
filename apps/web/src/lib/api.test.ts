@@ -69,6 +69,11 @@ describe('Api', () => {
     await api.changeAssets('l', { items: [{ id: 'a', revision: 2 }], rating: 4 });
     expect(calls[6]!.input).toBe('/api/v1/libraries/l/assets/changes');
     expect(calls[6]!.init?.method).toBe('POST');
+    await api.timeline('l', { ...all, smartAlbum: 's1', trash: true });
+    expect(calls[7]!.input).toBe('/api/v1/libraries/l/timeline?smart_album=s1&trash=true');
+    await api.purge('l', ['a']);
+    expect(calls[8]!.input).toBe('/api/v1/libraries/l/trash/purge');
+    expect(calls[8]!.init?.body).toBe('{"ids":["a"]}');
   });
 });
 

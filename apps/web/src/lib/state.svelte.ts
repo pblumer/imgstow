@@ -37,7 +37,11 @@ export type View =
   | { kind: 'folder'; folder: string; path: string }
   | { kind: 'tag'; tag: string }
   | { kind: 'album'; album: string }
-  | { kind: 'smart'; smart: string };
+  | { kind: 'smart'; smart: string }
+  | { kind: 'trash' };
+
+/** A trash action awaiting confirmation: move, remove for good, or empty. */
+export type TrashAction = { kind: 'trash' | 'purge'; ids: string[] } | { kind: 'empty'; count: number };
 
 /** Most media one change may address (the server's limit). */
 export const MAX_SELECTION = 5000;
@@ -102,6 +106,10 @@ export class AppState {
   tags = $state.raw<TagCount[]>([]);
   albums = $state.raw<Album[]>([]);
   smartAlbums = $state.raw<SmartAlbum[]>([]);
+  /** Media in the trash (for the sidebar). */
+  trashCount = $state(0);
+  /** A trash action shown for confirmation. */
+  trashAction = $state.raw<TrashAction | null>(null);
   /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
   notice = $state<string | null>(null);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -264,7 +272,7 @@ export class AppState {
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
     this.connectEvents(id);
-    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums()]);
+    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums(), this.loadTrashCount()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
@@ -348,6 +356,7 @@ export class AppState {
       tag: view.kind === 'tag' ? view.tag : null,
       album: view.kind === 'album' ? view.album : null,
       smartAlbum: view.kind === 'smart' ? view.smart : null,
+      trash: view.kind === 'trash',
     };
   }
 
@@ -392,6 +401,107 @@ export class AppState {
       this.albums = albums;
       const view = this.view;
       if (view.kind === 'album' && !albums.some((a) => a.id === view.album)) await this.showAll();
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  // ----- trash ---------------------------------------------------------------
+
+  async loadTrashCount(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const timeline = await this.api.timeline(library, {
+        folder: null,
+        kind: null,
+        order: 'newest',
+        trash: true,
+      });
+      if (library === this.libraryId) this.trashCount = timeline.total;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  async showTrash(): Promise<void> {
+    this.view = { kind: 'trash' };
+    if (this.mark === 'favorite') this.mark = 'all';
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  /** Asks to move the selection (or the focused medium) to the trash. */
+  askTrash(): void {
+    const ids = this.targets().map((t) => t.id);
+    if (ids.length > 0) this.trashAction = { kind: 'trash', ids };
+  }
+
+  /** Asks to remove the selection from the catalog for good (trash view only). */
+  askPurge(): void {
+    const ids = this.targets().map((t) => t.id);
+    if (ids.length > 0) this.trashAction = { kind: 'purge', ids };
+  }
+
+  askEmptyTrash(): void {
+    if (this.trashCount > 0) this.trashAction = { kind: 'empty', count: this.trashCount };
+  }
+
+  /** Runs the confirmed trash action. */
+  async confirmTrash(): Promise<void> {
+    const action = this.trashAction;
+    this.trashAction = null;
+    const library = this.libraryId;
+    if (!action || !library) return;
+    try {
+      if (action.kind === 'trash') {
+        const result = await this.api.trash(library, action.ids);
+        this.showNotice(this.tp('trash.moved', result.changed));
+        await this.afterTrashChanged(action.ids);
+      } else if (action.kind === 'purge') {
+        const result = await this.api.purge(library, action.ids);
+        this.showNotice(this.tp('trash.purged', result.changed));
+        await this.afterTrashChanged(action.ids);
+      } else {
+        const result = await this.api.emptyTrash(library);
+        this.showNotice(this.tp('trash.purged', result.changed));
+        await this.afterTrashChanged(null);
+      }
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** Restores the selection (or the focused medium) from the trash; no confirmation needed. */
+  async restoreFromTrash(): Promise<void> {
+    const library = this.libraryId;
+    const ids = this.targets().map((t) => t.id);
+    if (!library || ids.length === 0) return;
+    try {
+      const result = await this.api.restore(library, ids);
+      this.showNotice(this.tp('trash.restored', result.changed));
+      await this.afterTrashChanged(ids);
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** The changed media left the view: drop them from selection and details. */
+  private async afterTrashChanged(ids: string[] | null): Promise<void> {
+    this.selection.clear();
+    if (this.detail && (ids === null || ids.includes(this.detail.id))) {
+      this.detail = null;
+      this.selected = -1;
+    }
+    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadAlbums(), this.loadTrashCount()]);
+  }
+
+  async setTrashRetention(days: number): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const updated = await this.api.setTrashRetention(library, days);
+      this.libraries = this.libraries.map((l) => (l.id === updated.id ? updated : l));
     } catch (err) {
       this.error = this.describeError(err);
     }
@@ -754,7 +864,7 @@ export class AppState {
   /** Reloads what shows changed media: visible pages, tags, the details panel. */
   private async afterAssetsChanged(ids: string[]): Promise<void> {
     const focusedId = this.detail?.id;
-    await Promise.all([this.reloadAssets(), this.loadTags()]);
+    await Promise.all([this.reloadAssets(), this.loadTags(), this.loadTrashCount()]);
     if (focusedId && ids.includes(focusedId)) await this.refreshDetail(focusedId);
   }
 
@@ -764,6 +874,11 @@ export class AppState {
       const detail = await this.api.asset(id);
       if (request === this.detailRequest) this.detail = detail;
     } catch (err) {
+      // Removed from the catalog elsewhere: nothing to show any more.
+      if (err instanceof ApiError && err.status === 404) {
+        if (request === this.detailRequest) this.detail = null;
+        return;
+      }
       this.error = this.describeError(err);
     }
   }

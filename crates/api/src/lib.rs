@@ -42,6 +42,20 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
     let protected = Router::new()
         .route("/system", get(routes::system))
         .route("/libraries", get(routes::list_libraries).post(routes::create_library))
+        .route("/libraries/{library_id}", patch(routes::update_library))
+        .route(
+            "/libraries/{library_id}/trash",
+            post(routes::trash_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
+        .route(
+            "/libraries/{library_id}/trash/restore",
+            post(routes::restore_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
+        .route(
+            "/libraries/{library_id}/trash/purge",
+            post(routes::purge_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
+        .route("/libraries/{library_id}/trash/empty", post(routes::empty_trash))
         .route(
             "/libraries/{library_id}/folders",
             get(routes::list_folders).post(routes::add_folder),

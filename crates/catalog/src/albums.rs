@@ -9,7 +9,9 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 
 macro_rules! album_select {
     () => {
-        "SELECT al.*, (SELECT COUNT(*) FROM album_items i WHERE i.album_id = al.id) AS n FROM albums al "
+        "SELECT al.*, (SELECT COUNT(*) FROM album_items i WHERE i.album_id = al.id
+            AND i.asset_id NOT IN (SELECT x.id FROM assets x WHERE x.library_id = al.library_id
+              AND x.trashed_at IS NOT NULL)) AS n FROM albums al "
     };
 }
 

@@ -673,6 +673,70 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}": {
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Changes library settings (the trash retention).",
+        "operationId": "update_library",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLibraryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Library"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Retention out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/albums": {
       "get": {
         "tags": [
@@ -908,6 +972,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SmartAlbumId"
+            }
+          },
+          {
+            "name": "trash",
+            "in": "query",
+            "description": "`true`: the trash (only trashed media) instead of the library.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -1675,6 +1748,15 @@
             "schema": {
               "$ref": "#/components/schemas/SmartAlbumId"
             }
+          },
+          {
+            "name": "trash",
+            "in": "query",
+            "description": "`true`: the trash (only trashed media) instead of the library.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1699,6 +1781,242 @@
           },
           "404": {
             "description": "Unknown library, or folder not in this library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/trash": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Moves media to the trash: they disappear from every view and album but stay\nin the catalog until the retention period ends. Files are not touched.",
+        "operationId": "trash_assets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/trash/empty": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Removes every medium in the trash from the catalog.",
+        "operationId": "empty_trash",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/trash/purge": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Removes media in the trash from the catalog for good (media outside the\ntrash are ignored). Their files stay in the folder; scans leave them out\nwhile they are unchanged.",
+        "operationId": "purge_assets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/trash/restore": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Brings media back from the trash.",
+        "operationId": "restore_assets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2402,6 +2720,14 @@
             "description": "Optimistic concurrency token; send it back with changes.",
             "minimum": 0
           },
+          "trashed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the medium was moved to the trash; absent outside the trash."
+          },
           "width": {
             "type": [
               "integer",
@@ -2900,6 +3226,7 @@
         "required": [
           "id",
           "name",
+          "trash_retention_days",
           "created_at"
         ],
         "properties": {
@@ -2912,6 +3239,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "trash_retention_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days media stay in the trash before they are removed from the catalog.",
+            "minimum": 0
           }
         }
       },
@@ -3357,6 +3690,37 @@
           }
         }
       },
+      "TrashRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "1 to 5000 media of the library."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TrashResult": {
+        "type": "object",
+        "description": "Outcome of moving media to the trash, restoring or removing them.",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media whose state changed (others were already in the requested state,\nunknown, or, for removal, not in the trash).",
+            "minimum": 0
+          }
+        }
+      },
       "UpdateAlbumRequest": {
         "type": "object",
         "required": [
@@ -3384,6 +3748,21 @@
             "type": "integer",
             "format": "int64",
             "description": "The revision the change is based on.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateLibraryRequest": {
+        "type": "object",
+        "required": [
+          "trash_retention_days"
+        ],
+        "properties": {
+          "trash_retention_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days media stay in the trash, 1 to 3650.",
             "minimum": 0
           }
         },

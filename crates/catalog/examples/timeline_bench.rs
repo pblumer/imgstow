@@ -29,6 +29,7 @@ async fn main() {
     let library = Library {
         id: LibraryId::new(),
         name: "bench".into(),
+        trash_retention_days: 30,
         created_at: OffsetDateTime::now_utc(),
     };
     catalog.create_library(&library).await.unwrap();
@@ -314,6 +315,84 @@ async fn main() {
         })
         .await;
     }
+
+    // Trash (LIB-03.6): 1 % of the media in the trash.
+    let trashed: Vec<_> = cat
+        .list_assets(lib, &TimelineFilter::default(), &PageStart::Beginning, 200)
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .map(|a| a.id)
+        .collect();
+    let mut ids = Vec::new();
+    for day in cat
+        .timeline_days(lib, &TimelineFilter::default())
+        .await
+        .unwrap()
+        .iter()
+        .step_by(5)
+    {
+        let page = cat
+            .list_assets(
+                lib,
+                &TimelineFilter::default(),
+                &PageStart::Day {
+                    day: day.day.clone(),
+                    offset: 0,
+                },
+                20,
+            )
+            .await
+            .unwrap();
+        ids.extend(page.items.iter().map(|a| a.id));
+        if ids.len() as u64 >= n / 100 {
+            break;
+        }
+    }
+    ids.extend(trashed);
+    let started = Instant::now();
+    for chunk in ids.chunks(5000) {
+        cat.set_trashed(lib, chunk, Some(OffsetDateTime::now_utc()))
+            .await
+            .unwrap();
+    }
+    println!(
+        "trashed {} media in {:.0} ms",
+        ids.len(),
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+    let trash = TimelineFilter {
+        trash: true,
+        ..TimelineFilter::default()
+    };
+    measure("with trash: timeline days, whole library", || async {
+        cat.timeline_days(lib, &TimelineFilter::default()).await.unwrap();
+    })
+    .await;
+    measure("with trash: first page (200) + total", || async {
+        cat.list_assets(lib, &TimelineFilter::default(), &PageStart::Beginning, 200)
+            .await
+            .unwrap();
+    })
+    .await;
+    measure("trash view: days", || async {
+        cat.timeline_days(lib, &trash).await.unwrap();
+    })
+    .await;
+    measure("trash view: first page + total", || async {
+        cat.list_assets(lib, &trash, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    let started = Instant::now();
+    for chunk in ids.chunks(1000) {
+        cat.purge_trashed(lib, chunk).await.unwrap();
+    }
+    println!(
+        "purged {} media in {:.0} ms",
+        ids.len(),
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     catalog.close().await;
 }
 

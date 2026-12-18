@@ -26,6 +26,7 @@ import type {
   TagCount,
   Timeline,
   TimelineOrder,
+  TrashResult,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -63,6 +64,8 @@ export interface TimelineQuery {
   tag?: string | null;
   album?: string | null;
   smartAlbum?: string | null;
+  /** The trash instead of the library. */
+  trash?: boolean;
 }
 
 /** Where a page starts: from the beginning, after a cursor, or at day + offset. */
@@ -83,6 +86,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.tag) params.set('tag', query.tag);
   if (query.album) params.set('album', query.album);
   if (query.smartAlbum) params.set('smart_album', query.smartAlbum);
+  if (query.trash) params.set('trash', 'true');
   return params;
 }
 
@@ -181,6 +185,21 @@ export class Api {
   }
   changeAlbumItems(id: string, add: string[], remove: string[]): Promise<AlbumItemsResult> {
     return this.request('POST', `/albums/${encodeURIComponent(id)}/items`, { add, remove });
+  }
+  trash(library: string, ids: string[]): Promise<TrashResult> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash`, { ids });
+  }
+  restore(library: string, ids: string[]): Promise<TrashResult> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/restore`, { ids });
+  }
+  purge(library: string, ids: string[]): Promise<TrashResult> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/purge`, { ids });
+  }
+  emptyTrash(library: string): Promise<TrashResult> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/empty`);
+  }
+  setTrashRetention(library: string, days: number): Promise<Library> {
+    return this.request('PATCH', `/libraries/${encodeURIComponent(library)}`, { trash_retention_days: days });
   }
   smartAlbums(library: string): Promise<SmartAlbum[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/smart-albums`);

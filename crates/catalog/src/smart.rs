@@ -135,7 +135,7 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     // The most frequent make per model (a model name rarely occurs under two makes).
     let cameras: Vec<(String, Option<String>, i64)> = sqlx::query_as(
         "SELECT camera_model, MAX(camera_make), COUNT(*) AS n FROM assets
-          WHERE library_id = ?1 AND camera_model IS NOT NULL
+          WHERE library_id = ?1 AND camera_model IS NOT NULL AND trashed_at IS NULL
           GROUP BY camera_model ORDER BY n DESC, camera_model LIMIT ?2",
     )
     .bind(&library)
@@ -145,7 +145,7 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     .map_err(db_err)?;
     let lenses: Vec<(String, i64)> = sqlx::query_as(
         "SELECT lens_model, COUNT(*) AS n FROM assets
-          WHERE library_id = ?1 AND lens_model IS NOT NULL
+          WHERE library_id = ?1 AND lens_model IS NOT NULL AND trashed_at IS NULL
           GROUP BY lens_model ORDER BY n DESC, lens_model LIMIT ?2",
     )
     .bind(&library)
@@ -154,7 +154,7 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     .await
     .map_err(db_err)?;
     let formats: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT format, COUNT(*) AS n FROM assets WHERE library_id = ?1
+        "SELECT format, COUNT(*) AS n FROM assets WHERE library_id = ?1 AND trashed_at IS NULL
           GROUP BY format ORDER BY n DESC, format LIMIT ?2",
     )
     .bind(&library)

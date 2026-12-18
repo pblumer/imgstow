@@ -87,6 +87,8 @@ impl App {
         if n > 0 {
             tracing::warn!(count = n, "marked jobs of a previous run as interrupted");
         }
+        // Media past their trash retention are removed now and every few hours.
+        self.spawn_trash_expiry();
         Ok(n)
     }
 
@@ -106,6 +108,7 @@ impl App {
         let library = Library {
             id: LibraryId::new(),
             name: name.to_owned(),
+            trash_retention_days: crate::trash::DEFAULT_TRASH_RETENTION_DAYS,
             created_at: OffsetDateTime::now_utc(),
         };
         self.inner.catalog.create_library(&library).await?;

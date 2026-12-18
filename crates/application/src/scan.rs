@@ -243,6 +243,17 @@ async fn process_file(
     let inner = &app.inner;
     let known = inner.catalog.find_location(root.id, &file.path).await?;
 
+    // A file whose medium was removed from the catalog stays out while it is
+    // unchanged; a changed file is a new medium.
+    if known.is_none()
+        && let Some(excluded) = inner.catalog.find_exclusion(root.id, &file.path).await?
+    {
+        if excluded.size_bytes == file.size_bytes && excluded.modified_at == file.modified_at {
+            return Ok(Outcome::Unchanged);
+        }
+        inner.catalog.remove_exclusion(root.id, &file.path).await?;
+    }
+
     let same_stat = known
         .as_ref()
         .is_some_and(|k| k.size_bytes == file.size_bytes && k.modified_at == file.modified_at);

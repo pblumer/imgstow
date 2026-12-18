@@ -174,10 +174,32 @@
       </button>
     {/if}
   </div>
+  <div class="row trash-actions">
+    {#if app.view.kind === 'trash'}
+      <button class="button small" type="button" onclick={() => void app.restoreFromTrash()}>
+        <Icon name="restore" size={14} />{app.t('trash.restore')}
+      </button>
+      <button class="button quiet small danger-text" type="button" onclick={() => app.askPurge()}>
+        {app.t('trash.purge')}
+      </button>
+    {:else}
+      <button class="button quiet small" type="button" onclick={() => app.askTrash()}>
+        <Icon name="trash" size={14} />{app.t('trash.move')}
+      </button>
+    {/if}
+  </div>
   <p class="hint">{app.t('details.shortcuts')}</p>
 </div>
 
 <style>
+  .trash-actions .button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .danger-text {
+    color: var(--danger);
+  }
   .organize {
     display: grid;
     gap: var(--space-3);

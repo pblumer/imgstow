@@ -56,6 +56,14 @@
       app.clearSelection();
       return;
     }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && !modifier(event) && !event.altKey) {
+      if (app.selection.size > 0 || app.selected >= 0) {
+        event.preventDefault();
+        if (app.view.kind === 'trash') app.askPurge();
+        else app.askTrash();
+      }
+      return;
+    }
     if (!modifier(event) && !event.altKey) {
       const change = shortcutChange(event.key, app.targetsAllFavorite());
       if (change && (app.selection.size > 0 || app.selected >= 0)) {
@@ -105,6 +113,11 @@
   <div class="empty" role="status">
     <Icon name="album" size={36} />
     <p>{app.t('album.empty')}</p>
+  </div>
+{:else if count === 0 && app.view.kind === 'trash' && !app.kind && app.minRating === 0 && app.mark === 'all'}
+  <div class="empty" role="status">
+    <Icon name="trash" size={36} />
+    <p>{app.t('trash.isEmpty')}</p>
   </div>
 {:else if count === 0 && app.view.kind === 'smart' && !app.kind && app.minRating === 0 && app.mark === 'all'}
   <div class="empty" role="status">

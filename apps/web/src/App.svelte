@@ -17,6 +17,7 @@
   import ViewHeader from './components/ViewHeader.svelte';
   import AlbumDialog from './components/AlbumDialog.svelte';
   import SmartAlbumDialog from './components/SmartAlbumDialog.svelte';
+  import TrashDialog from './components/TrashDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
   let albumDialog: AlbumDialog | undefined = $state();
@@ -87,6 +88,7 @@
   <AddFolderDialog bind:this={addFolder} />
   <AlbumDialog bind:this={albumDialog} />
   <SmartAlbumDialog bind:this={smartDialog} />
+  <TrashDialog />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />

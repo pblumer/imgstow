@@ -197,8 +197,10 @@ batch changes with revisions and a conflict dialog, rating/mark/tag filters, tag
 `assets` SSE event (ADR 0012, PR #5); albums in nested album folders with revisions,
 safe deletion, add/remove from the details panel, `albums` SSE event (ADR 0013,
 PR #6); smart albums as typed, parameterized rules with facets, live match count and
-revisions (ADR 0014, branch `claude/m1-smart-albums`).
-Next: trash + intent journal, managed import, duplicates by hash,
+revisions (ADR 0014, PR #7); trash at catalog level with retention, restore, removal
+for good and excluded files so rescans leave removed media out (ADR 0015, branch
+`claude/m1-trash`).
+Next: managed import with the intent journal (CAT-05), duplicates by hash,
 metadata export, automated E2E (the CDP scripts used so far live only in the session
 scratchpad), synthetic HEIC fixture.
 

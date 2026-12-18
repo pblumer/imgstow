@@ -68,9 +68,13 @@ Order chosen by risk and dependency:
    availability, storage roots) with a live match count and revisions (LIB-03.2;
    ADR 0014). Open: manual album order and covers, indexes for rating/favourite
    filters at 1M, the smart album criteria "edited" (M2) and "import source" (item 6).
-5. Trash with retention; intent/journal protocol for the first write operations
-   (LIB-03.6, CAT-05).
-6. Managed library with import copy and IMP-01 wizard (LIB-01.2, IMP-01).
+5. DONE — trash at catalog level: move to trash, restore, remove for good, empty,
+   retention per library (default 30 days) with a background purge, excluded files so
+   a rescan leaves removed media out while unchanged; files are never touched
+   (LIB-03.6; ADR 0015). The intent/journal protocol (CAT-05) moves to item 6, with
+   the first operations that write files.
+6. Managed library with import copy and IMP-01 wizard, with the intent/journal
+   protocol for its file writes (LIB-01.2, IMP-01, CAT-05).
 7. Bit-identical duplicates by hash (LIB-03.5, first part).
 8. Catalog export (metadata-only) and XMP sidecars in a protected area (LIB-04.2,
    LIB-04.4).
@@ -106,7 +110,7 @@ Order chosen by risk and dependency:
 | CAT-02 | SHA-256 integrity, path traversal/symlink/collision/reserved-name/Unicode protection | M0 | domain and storage tests | Verified (Unix) |
 | CAT-03 | Reconciliation distinguishes unreachable, missing, changed; no purge after a failed scan; external changes keep provenance | M0 | scan tests | Verified (damaged/archived states planned) |
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
-| CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no write operations yet) |
+| CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Planned (no file writes yet; the trash only changes the catalog; follows with the managed import) |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks, tags and albums; ADR 0012, 0013) |
 | CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
 
@@ -130,7 +134,7 @@ Order chosen by risk and dependency:
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | | Planned |
-| LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | Planned |
+| LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | In Progress: EXIF verified; IPTC/XMP planned |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | | Planned |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |

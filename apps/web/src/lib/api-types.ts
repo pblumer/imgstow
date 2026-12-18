@@ -167,6 +167,10 @@ export type AssetSummary = {
    */
   revision: number;
   /**
+   * When the medium was moved to the trash; absent outside the trash.
+   */
+  trashed_at?: string | null;
+  /**
    * Display dimensions after applying the EXIF orientation.
    */
   width?: number | null;
@@ -383,6 +387,10 @@ export type Library = {
   created_at: string;
   id: LibraryId;
   name: string;
+  /**
+   * Days media stay in the trash before they are removed from the catalog.
+   */
+  trash_retention_days: number;
 };
 
 /**
@@ -574,6 +582,24 @@ export type ToolStatus = {
   version?: string | null;
 };
 
+export type TrashRequest = {
+  /**
+   * 1 to 5000 media of the library.
+   */
+  ids: AssetId[];
+};
+
+/**
+ * Outcome of moving media to the trash, restoring or removing them.
+ */
+export type TrashResult = {
+  /**
+   * Media whose state changed (others were already in the requested state,
+   * unknown, or, for removal, not in the trash).
+   */
+  changed: number;
+};
+
 export type UpdateAlbumRequest = {
   name?: string | null;
   parent_id?: AlbumId | null;
@@ -581,6 +607,13 @@ export type UpdateAlbumRequest = {
    * The revision the change is based on.
    */
   revision: number;
+};
+
+export type UpdateLibraryRequest = {
+  /**
+   * Days media stay in the trash, 1 to 3650.
+   */
+  trash_retention_days: number;
 };
 
 export type UpdateSmartAlbumRequest = {

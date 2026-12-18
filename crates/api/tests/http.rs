@@ -1277,3 +1277,156 @@ async fn job_progress_is_streamed_as_server_sent_events() {
     .await;
     assert!(end.is_ok(), "the stream ends after close_events");
 }
+
+#[tokio::test]
+async fn trash_restore_purge_and_rescan() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json();
+    assert_eq!(library["trash_retention_days"], 30);
+    let library = library["id"].as_str().unwrap().to_owned();
+    let folder = call(
+        Method::POST,
+        format!("/api/v1/libraries/{library}/folders"),
+        Some(json!({ "path": env.media.path().to_str().unwrap() })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scan = || async {
+        let job = call(Method::POST, format!("/api/v1/folders/{folder}/scans"), None)
+            .await
+            .json()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let job = call(Method::GET, format!("/api/v1/jobs/{job}"), None).await.json();
+            if job["status"] != "running" && job["status"] != "queued" {
+                return job;
+            }
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    assert_eq!(scan().await["added"], 3);
+    let total = |query: &'static str| {
+        let library = library.clone();
+        async move {
+            call(
+                Method::GET,
+                format!("/api/v1/libraries/{library}/timeline{query}"),
+                None,
+            )
+            .await
+            .json()["total"]
+                .as_u64()
+                .unwrap()
+        }
+    };
+    let items = call(Method::GET, format!("/api/v1/libraries/{library}/assets"), None)
+        .await
+        .json()["items"]
+        .clone();
+    let id_of = |name: &str| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["file_name"] == name)
+            .unwrap()["id"]
+            .clone()
+    };
+    let a = id_of("a.jpg");
+    let b = id_of("b.png");
+    let trash_uri = format!("/api/v1/libraries/{library}/trash");
+
+    let moved = call(Method::POST, trash_uri.clone(), Some(json!({ "ids": [a, b] }))).await;
+    assert_eq!(moved.status, StatusCode::OK);
+    assert_eq!(moved.json()["changed"], 2);
+    assert_eq!(total("").await, 1);
+    assert_eq!(total("?trash=true").await, 2);
+    let detail = call(Method::GET, format!("/api/v1/assets/{}", a.as_str().unwrap()), None)
+        .await
+        .json();
+    assert!(detail["trashed_at"].is_string());
+    let restored = call(
+        Method::POST,
+        format!("{trash_uri}/restore"),
+        Some(json!({ "ids": [b] })),
+    )
+    .await;
+    assert_eq!(restored.json()["changed"], 1);
+    assert_eq!(total("").await, 2);
+
+    // Only trashed media can be removed for good; the file stays in the folder.
+    let purged = call(
+        Method::POST,
+        format!("{trash_uri}/purge"),
+        Some(json!({ "ids": [a, b] })),
+    )
+    .await;
+    assert_eq!(purged.json()["changed"], 1, "b is not in the trash");
+    assert!(env.media.path().join("a.jpg").exists(), "files are never touched");
+    let gone = call(Method::GET, format!("/api/v1/assets/{}", a.as_str().unwrap()), None).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    // A rescan leaves the unchanged file out ...
+    let job = scan().await;
+    assert_eq!((job["added"].as_u64(), job["missing"].as_u64()), (Some(0), Some(0)));
+    assert_eq!(total("").await, 2);
+    // ... but a changed file is a new medium.
+    std::fs::write(env.media.path().join("a.jpg"), b"first, edited").unwrap();
+    assert_eq!(scan().await["added"], 1);
+    assert_eq!(total("").await, 3);
+
+    // Empty the trash; retention can be changed within limits.
+    call(Method::POST, trash_uri.clone(), Some(json!({ "ids": [b] }))).await;
+    assert_eq!(
+        env.app.purge_expired_trash().await.unwrap(),
+        0,
+        "within the retention period"
+    );
+    let emptied = call(Method::POST, format!("{trash_uri}/empty"), None).await;
+    assert_eq!(emptied.json()["changed"], 1);
+    assert_eq!(total("?trash=true").await, 0);
+    let changed = call(
+        Method::PATCH,
+        format!("/api/v1/libraries/{library}"),
+        Some(json!({ "trash_retention_days": 7 })),
+    )
+    .await;
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(changed.json()["trash_retention_days"], 7);
+    for bad in [
+        json!({ "trash_retention_days": 0 }),
+        json!({ "trash_retention_days": 4000 }),
+    ] {
+        let reply = call(Method::PATCH, format!("/api/v1/libraries/{library}"), Some(bad)).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    }
+    for bad in [json!({ "ids": [] }), json!({ "ids": [a, a] }), json!({ "ids": ["x"] })] {
+        let reply = call(Method::POST, trash_uri.clone(), Some(bad.clone())).await;
+        assert!(
+            reply.status == StatusCode::BAD_REQUEST || reply.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            reply.status
+        );
+    }
+}
