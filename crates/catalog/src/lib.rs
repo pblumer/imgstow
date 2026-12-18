@@ -10,6 +10,7 @@
 mod albums;
 mod convert;
 mod fsguard;
+mod imports;
 mod repo;
 mod smart;
 mod trash;

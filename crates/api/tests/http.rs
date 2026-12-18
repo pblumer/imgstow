@@ -1430,3 +1430,111 @@ async fn trash_restore_purge_and_rescan() {
         );
     }
 }
+
+#[tokio::test]
+async fn managed_folder_and_import_over_http() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let target = env.media.path().parent().unwrap().join(format!(
+        "managed-{}",
+        env.media.path().file_name().unwrap().to_string_lossy()
+    ));
+    let managed = call(
+        Method::POST,
+        format!("/api/v1/libraries/{library}/managed-folders"),
+        Some(json!({ "path": target.to_str().unwrap() })),
+    )
+    .await;
+    assert_eq!(managed.status, StatusCode::CREATED);
+    let managed = managed.json();
+    assert_eq!(managed["access_mode"], "read_write");
+    let managed_id = managed["id"].as_str().unwrap().to_owned();
+    let root = call(Method::GET, format!("/api/v1/folders/{managed_id}/tree"), None).await;
+    assert_eq!(root.status, StatusCode::OK);
+
+    let plan = call(
+        Method::POST,
+        format!("/api/v1/libraries/{library}/imports"),
+        Some(json!({ "source": env.media.path().to_str().unwrap(), "target_root_id": managed_id, "layout": "flat" })),
+    )
+    .await;
+    assert_eq!(plan.status, StatusCode::ACCEPTED, "{:?}", plan.json());
+    let import = plan.json()["id"].as_str().unwrap().to_owned();
+    let wait_for = |status: &'static str| {
+        let import = import.clone();
+        async move {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let current = call(Method::GET, format!("/api/v1/imports/{import}"), None)
+                    .await
+                    .json();
+                if current["status"] == status {
+                    return current;
+                }
+                assert!(Instant::now() < deadline, "{current}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    };
+    let planned = wait_for("planned").await;
+    assert_eq!(planned["summary"]["to_copy"], 3);
+    assert_eq!(planned["summary"]["files"], 3);
+    let items = call(
+        Method::GET,
+        format!("/api/v1/imports/{import}/items?action=copy&limit=2"),
+        None,
+    )
+    .await
+    .json();
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    assert_eq!(items[0]["state"], "planned");
+    let after = items[1]["seq"].as_u64().unwrap();
+    let rest = call(
+        Method::GET,
+        format!("/api/v1/imports/{import}/items?after={after}"),
+        None,
+    )
+    .await
+    .json();
+    assert_eq!(rest.as_array().unwrap().len(), 1);
+
+    let started = call(Method::POST, format!("/api/v1/imports/{import}/start"), None).await;
+    assert_eq!(started.status, StatusCode::ACCEPTED);
+    let done = wait_for("finished").await;
+    assert_eq!(done["summary"]["committed"], 3);
+    assert!(target.join("a.jpg").is_file());
+    let again = call(Method::POST, format!("/api/v1/imports/{import}/start"), None).await;
+    assert_eq!(again.status, StatusCode::CONFLICT);
+    let list = call(Method::GET, format!("/api/v1/libraries/{library}/imports"), None)
+        .await
+        .json();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Bad input: unknown layout, unknown field, referenced target.
+    for bad in [
+        json!({ "source": "/x", "target_root_id": managed_id, "layout": "by_camera" }),
+        json!({ "source": "/x", "target_root_id": managed_id, "delete_source": true }),
+    ] {
+        let reply = call(Method::POST, format!("/api/v1/libraries/{library}/imports"), Some(bad)).await;
+        assert!(reply.status.is_client_error(), "{}", reply.status);
+    }
+    let _ = std::fs::remove_dir_all(&target);
+}

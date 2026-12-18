@@ -302,15 +302,7 @@ async fn process_file(
             .add_job_issue(job, IssueSeverity::Warning, file.path.as_str(), &warning)
             .await?;
     }
-    let capture = metadata
-        .capture_time
-        .or_else(|| {
-            file.modified_at
-                .map(|m| CaptureTime::from_instant(to_local(m), CaptureTimeSource::FileModified))
-        })
-        .unwrap_or_else(|| {
-            CaptureTime::from_instant(to_local(OffsetDateTime::now_utc()), CaptureTimeSource::Cataloged)
-        });
+    let capture = capture_time(&metadata, file.modified_at);
 
     match known {
         Some(known) => {
@@ -381,11 +373,20 @@ async fn process_file(
     }
 }
 
+/// Capture time of a medium: from its metadata, else the file's modification
+/// time, else the moment it is cataloged.
+pub(crate) fn capture_time(metadata: &ExtractedMetadata, modified_at: Option<OffsetDateTime>) -> CaptureTime {
+    metadata
+        .capture_time
+        .or_else(|| modified_at.map(|m| CaptureTime::from_instant(to_local(m), CaptureTimeSource::FileModified)))
+        .unwrap_or_else(|| CaptureTime::from_instant(to_local(OffsetDateTime::now_utc()), CaptureTimeSource::Cataloged))
+}
+
 /// Renders the thumbnail in the background when a render slot is free, so that
 /// the first images become visible while the scan is still running. The scan
 /// never waits for thumbnails: when all slots are busy the thumbnail is rendered
 /// later, on demand, when it becomes visible.
-fn prewarm_thumbnail(app: &App, asset: AssetId) {
+pub(crate) fn prewarm_thumbnail(app: &App, asset: AssetId) {
     let Ok(permit) = app.inner.thumbnail_slots.clone().try_acquire_owned() else {
         return;
     };

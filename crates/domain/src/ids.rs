@@ -70,6 +70,7 @@ id_type!(JobId, "Identifier of a durable background job.");
 id_type!(TagId, "Identifier of a tag within a library.");
 id_type!(AlbumId, "Identifier of an album or album folder.");
 id_type!(SmartAlbumId, "Identifier of a smart album (a saved rule).");
+id_type!(ImportId, "Identifier of an import (plan and copy of a source folder).");
 
 #[cfg(test)]
 mod tests {

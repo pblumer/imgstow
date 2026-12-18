@@ -87,6 +87,13 @@ impl App {
         if n > 0 {
             tracing::warn!(count = n, "marked jobs of a previous run as interrupted");
         }
+        // Imports: drop interrupted plans, bring interrupted copies to a
+        // consistent state (journal, CAT-05).
+        match self.recover_imports().await {
+            Ok(0) => {}
+            Ok(count) => tracing::warn!(count, "recovered interrupted imports"),
+            Err(err) => tracing::error!(error = %err, "import recovery failed"),
+        }
         // Media past their trash retention are removed now and every few hours.
         self.spawn_trash_expiry();
         Ok(n)
@@ -143,20 +150,7 @@ impl App {
         self.require_library(library).await?;
         let canonical = self.inner.storage.resolve_folder(location).await?;
         self.check_folder_policy(&canonical)?;
-
-        let existing = self.inner.catalog.list_storage_roots(library).await?;
-        for root in &existing {
-            let other = Path::new(&root.location);
-            if other == canonical {
-                return Err(AppError::Conflict("this folder is already part of the library".into()));
-            }
-            if canonical.starts_with(other) || other.starts_with(&canonical) {
-                return Err(AppError::Conflict(format!(
-                    "folder overlaps with the existing folder '{}'; nested folders would catalog files twice",
-                    root.display_name
-                )));
-            }
-        }
+        self.check_no_overlap(library, &canonical).await?;
 
         let location = canonical
             .to_str()
@@ -190,7 +184,25 @@ impl App {
         Ok(root)
     }
 
-    fn check_folder_policy(&self, canonical: &Path) -> AppResult<()> {
+    /// A new storage root must not be, contain or lie inside an existing one.
+    pub(crate) async fn check_no_overlap(&self, library: LibraryId, canonical: &Path) -> AppResult<()> {
+        let existing = self.inner.catalog.list_storage_roots(library).await?;
+        for root in &existing {
+            let other = Path::new(&root.location);
+            if other == canonical {
+                return Err(AppError::Conflict("this folder is already part of the library".into()));
+            }
+            if canonical.starts_with(other) || other.starts_with(canonical) {
+                return Err(AppError::Conflict(format!(
+                    "folder overlaps with the existing folder '{}'; nested folders would catalog files twice",
+                    root.display_name
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_folder_policy(&self, canonical: &Path) -> AppResult<()> {
         match &self.inner.config.folder_policy {
             FolderPolicy::AnyLocalFolder => Ok(()),
             FolderPolicy::AllowList(allowed) => {

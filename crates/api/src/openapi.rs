@@ -9,8 +9,8 @@ use imgstow_application::model::{
     ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
 use imgstow_application::model::{
-    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult,
-    ValueCount,
+    CameraCount, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout, ImportStatus,
+    ImportSummary, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, TrashResult, ValueCount,
 };
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -33,6 +33,13 @@ use utoipa::{Modify, OpenApi};
         routes::create_library,
         routes::list_folders,
         routes::add_folder,
+        routes::add_managed_folder,
+        routes::create_import,
+        routes::list_imports,
+        routes::get_import,
+        routes::import_items,
+        routes::start_import,
+        routes::discard_import,
         routes::folder_tree,
         routes::start_scan,
         routes::list_jobs,
@@ -72,15 +79,17 @@ use utoipa::{Modify, OpenApi};
         SmartAlbum, SmartRule, LocationRule, OnlineRule, RuleMatch, CreateSmartAlbumRequest, UpdateSmartAlbumRequest,
         Facets, CameraCount, ValueCount, FormatCount, MediaFormat,
         TrashRequest, TrashResult, UpdateLibraryRequest,
+        CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
     )),
     modifiers(&SessionCookie),
     tags(
         (name = "system", description = "Health, version and media tools"),
         (name = "session", description = "Sign-in with the access key"),
-        (name = "libraries", description = "Libraries and referenced folders"),
+        (name = "libraries", description = "Libraries, referenced and managed folders"),
         (name = "jobs", description = "Scans and other background jobs"),
         (name = "assets", description = "Timeline, details and thumbnails"),
         (name = "albums", description = "Albums, album folders and smart albums"),
+        (name = "imports", description = "Imports into managed folders (plan, copy, journal)"),
     )
 )]
 pub struct ApiDoc;

@@ -1,8 +1,9 @@
 //! Records exchanged between the application layer, its ports and hosts.
 
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
-    LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId, StorageRootId, TagPath,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, ImportId, JobId,
+    JobStatus, LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId, StorageRootId,
+    TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -390,6 +391,253 @@ pub struct ExcludedFile {
     pub modified_at: Option<OffsetDateTime>,
 }
 
+// ----- managed import (LIB-01.2, IMP-01, CAT-05) ----------------------------------
+
+/// How imported files are organized in the managed folder (by local capture
+/// time, then the original file name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportLayout {
+    /// `2024/03/IMG_0001.jpg`
+    #[default]
+    YearMonth,
+    /// `2024/03/17/IMG_0001.jpg`
+    YearMonthDay,
+    /// `2024/IMG_0001.jpg`
+    Year,
+    /// `IMG_0001.jpg`
+    Flat,
+}
+
+impl ImportLayout {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::YearMonth => "year_month",
+            Self::YearMonthDay => "year_month_day",
+            Self::Year => "year",
+            Self::Flat => "flat",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "year_month" => Some(Self::YearMonth),
+            "year_month_day" => Some(Self::YearMonthDay),
+            "year" => Some(Self::Year),
+            "flat" => Some(Self::Flat),
+            _ => None,
+        }
+    }
+    /// Folder for a local capture time `YYYY-MM-DDTHH:MM:SS` (empty for flat).
+    pub fn folder(self, capture_local: &str) -> String {
+        let (y, m, d) = (
+            capture_local.get(0..4).unwrap_or("0000"),
+            capture_local.get(5..7).unwrap_or("00"),
+            capture_local.get(8..10).unwrap_or("00"),
+        );
+        match self {
+            Self::YearMonth => format!("{y}/{m}"),
+            Self::YearMonthDay => format!("{y}/{m}/{d}"),
+            Self::Year => y.to_owned(),
+            Self::Flat => String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportStatus {
+    /// The plan job walks and hashes the source.
+    Planning,
+    /// The plan is ready for review; nothing was copied yet (or a copy was
+    /// cancelled or interrupted and can be resumed).
+    Planned,
+    Copying,
+    Finished,
+    /// Planning failed; the import can only be discarded.
+    Failed,
+    Discarded,
+}
+
+impl ImportStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Planning => "planning",
+            Self::Planned => "planned",
+            Self::Copying => "copying",
+            Self::Finished => "finished",
+            Self::Failed => "failed",
+            Self::Discarded => "discarded",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "planning" => Some(Self::Planning),
+            "planned" => Some(Self::Planned),
+            "copying" => Some(Self::Copying),
+            "finished" => Some(Self::Finished),
+            "failed" => Some(Self::Failed),
+            "discarded" => Some(Self::Discarded),
+            _ => None,
+        }
+    }
+}
+
+/// What the plan intends for a source file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportAction {
+    Copy,
+    /// The same content is already in the library (or earlier in this import).
+    Duplicate,
+    /// The file could not be read while planning.
+    Error,
+}
+
+impl ImportAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Duplicate => "duplicate",
+            Self::Error => "error",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "copy" => Some(Self::Copy),
+            "duplicate" => Some(Self::Duplicate),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+/// Journal state of one file (CAT-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportItemState {
+    Planned,
+    /// Copied into the staging area and verified against the planned checksum.
+    Staged,
+    /// Visible at its target path; the catalog entry is not written yet.
+    Published,
+    /// In the catalog; done.
+    Committed,
+    /// Not copied (duplicate or planning error).
+    Skipped,
+    Failed,
+}
+
+impl ImportItemState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Staged => "staged",
+            Self::Published => "published",
+            Self::Committed => "committed",
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "planned" => Some(Self::Planned),
+            "staged" => Some(Self::Staged),
+            "published" => Some(Self::Published),
+            "committed" => Some(Self::Committed),
+            "skipped" => Some(Self::Skipped),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+
+/// Counts of an import plan and its progress.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ImportSummary {
+    pub files: u64,
+    pub bytes: u64,
+    pub photos: u64,
+    pub raws: u64,
+    pub videos: u64,
+    /// Files to copy and their size.
+    pub to_copy: u64,
+    pub copy_bytes: u64,
+    pub duplicates: u64,
+    /// Files to copy under a changed name because the name was taken.
+    pub renamed: u64,
+    /// Files that could not be read while planning.
+    pub unreadable: u64,
+    pub committed: u64,
+    pub failed: u64,
+    /// File formats with their counts, most frequent first.
+    pub formats: Vec<FormatCount>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Import {
+    pub id: ImportId,
+    pub library_id: LibraryId,
+    pub target_root_id: StorageRootId,
+    pub source: String,
+    pub layout: ImportLayout,
+    pub status: ImportStatus,
+    pub plan_job_id: Option<JobId>,
+    pub copy_job_id: Option<JobId>,
+    pub message: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+    pub summary: ImportSummary,
+}
+
+/// One file of an import, as planned and as far as it got.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ImportItem {
+    pub seq: u64,
+    pub source_path: String,
+    pub format: MediaFormat,
+    pub size_bytes: u64,
+    pub capture_local: Option<String>,
+    pub action: ImportAction,
+    pub duplicate_of: Option<AssetId>,
+    pub target_path: Option<String>,
+    pub renamed: bool,
+    pub state: ImportItemState,
+    pub message: Option<String>,
+    pub asset_id: Option<AssetId>,
+}
+
+/// A planned file before it is stored (written by the plan job).
+#[derive(Debug, Clone)]
+pub struct NewImportItem {
+    pub seq: u64,
+    pub id: uuid::Uuid,
+    pub source_path: RelativeMediaPath,
+    pub format: MediaFormat,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
+    pub sha256: Option<String>,
+    pub capture_local: Option<String>,
+    pub action: ImportAction,
+    pub duplicate_of: Option<AssetId>,
+    pub target_path: Option<RelativeMediaPath>,
+    pub renamed: bool,
+    pub message: Option<String>,
+}
+
+/// An item the copy job works on, with what the journal needs.
+#[derive(Debug, Clone)]
+pub struct JournalItem {
+    pub seq: u64,
+    pub id: uuid::Uuid,
+    pub source_path: RelativeMediaPath,
+    pub format: MediaFormat,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub target_path: RelativeMediaPath,
+    pub state: ImportItemState,
+}
+
 /// A tag with the number of assets carrying it directly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct TagCount {
@@ -440,17 +688,25 @@ pub struct Timeline {
 #[serde(rename_all = "snake_case")]
 pub enum JobKind {
     Scan,
+    /// Dry run of an import: walks and hashes the source, plans every operation.
+    ImportPlan,
+    /// Copy of a planned import into a managed folder.
+    Import,
 }
 
 impl JobKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Scan => "scan",
+            Self::ImportPlan => "import_plan",
+            Self::Import => "import",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "scan" => Some(Self::Scan),
+            "import_plan" => Some(Self::ImportPlan),
+            "import" => Some(Self::Import),
             _ => None,
         }
     }

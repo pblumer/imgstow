@@ -95,6 +95,18 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             patch(routes::update_smart_album).delete(routes::delete_smart_album),
         )
         .route("/folders/{folder_id}/scans", post(routes::start_scan))
+        .route(
+            "/libraries/{library_id}/managed-folders",
+            post(routes::add_managed_folder),
+        )
+        .route(
+            "/libraries/{library_id}/imports",
+            get(routes::list_imports).post(routes::create_import),
+        )
+        .route("/imports/{import_id}", get(routes::get_import))
+        .route("/imports/{import_id}/items", get(routes::import_items))
+        .route("/imports/{import_id}/start", post(routes::start_import))
+        .route("/imports/{import_id}/discard", post(routes::discard_import))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))
         .route("/jobs/{job_id}/cancel", post(routes::cancel_job))

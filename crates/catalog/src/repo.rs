@@ -7,8 +7,8 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
-    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
-    LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
+    AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, ImportId, JobId,
+    JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId,
     StorageRootId, TagId, TagPath,
 };
 use sqlx::sqlite::SqliteRow;
@@ -514,64 +514,8 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn insert_asset_with_location(&self, asset: &NewAsset, location: &NewLocation, job: JobId) -> AppResult<()> {
-        if location.asset_id != asset.id {
-            return Err(AppError::InvalidInput("location belongs to a different asset".into()));
-        }
-        let now = now();
-        let m = &asset.metadata;
-        let (lat, lon) = gps(m);
         let mut tx = self.pool.begin().await.map_err(db_err)?;
-        sqlx::query(
-            "INSERT INTO assets
-               (id, library_id, kind, format, capture_local, capture_offset, capture_source, capture_sort,
-                width, height, orientation, duration_ms, camera_make, camera_model, lens_model,
-                gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)",
-        )
-        .bind(asset.id.to_string())
-        .bind(asset.library_id.to_string())
-        .bind(asset.kind.as_str())
-        .bind(asset.format.as_str())
-        .bind(asset.capture_time.local_string())
-        .bind(asset.capture_time.offset_string())
-        .bind(asset.capture_time.source.as_str())
-        .bind(asset.capture_time.sort_key())
-        .bind(m.width.filter(|w| *w > 0).map(i64::from))
-        .bind(m.height.filter(|h| *h > 0).map(i64::from))
-        .bind(m.orientation.filter(|o| (1..=8).contains(o)).map(i64::from))
-        .bind(m.duration_ms.map(count))
-        .bind(&m.camera_make)
-        .bind(&m.camera_model)
-        .bind(&m.lens_model)
-        .bind(lat)
-        .bind(lon)
-        .bind(&m.video_codec)
-        .bind(&m.audio_codec)
-        .bind(&now)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-        sqlx::query(
-            "INSERT INTO asset_locations
-               (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
-                content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12)",
-        )
-        .bind(location.id.to_string())
-        .bind(location.asset_id.to_string())
-        .bind(location.storage_root_id.to_string())
-        .bind(location.relative_path.as_str())
-        .bind(location.relative_path.collision_key())
-        .bind(count(location.size_bytes))
-        .bind(mtime_ns(location.modified_at))
-        .bind(&location.content_sha256)
-        .bind(job.to_string())
-        .bind(&now)
-        .bind(location.relative_path.parent())
-        .bind(i64::from(location.metadata_version))
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
+        insert_asset_rows(&mut tx, asset, location, job).await?;
         tx.commit().await.map_err(db_err)?;
         Ok(())
     }
@@ -953,6 +897,86 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()> {
         crate::trash::remove_exclusion(&self.pool, root, path).await
+    }
+
+    async fn insert_import(&self, import: &Import) -> AppResult<()> {
+        crate::imports::insert(&self.pool, import).await
+    }
+    async fn get_import(&self, id: ImportId) -> AppResult<Option<Import>> {
+        crate::imports::get_import(&self.pool, id).await
+    }
+    async fn list_imports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Import>> {
+        crate::imports::list(&self.pool, library, limit).await
+    }
+    async fn imports_with_status(&self, status: &[ImportStatus]) -> AppResult<Vec<Import>> {
+        crate::imports::with_status(&self.pool, status).await
+    }
+    async fn set_import_status(
+        &self,
+        id: ImportId,
+        status: ImportStatus,
+        plan_job: Option<JobId>,
+        copy_job: Option<JobId>,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        crate::imports::set_status(&self.pool, id, status, plan_job, copy_job, message).await
+    }
+    async fn clear_import_items(&self, id: ImportId) -> AppResult<()> {
+        crate::imports::clear_items(&self.pool, id).await
+    }
+    async fn insert_import_items(&self, id: ImportId, items: &[NewImportItem]) -> AppResult<()> {
+        crate::imports::insert_items(&self.pool, id, items).await
+    }
+    async fn list_import_items(
+        &self,
+        id: ImportId,
+        action: Option<ImportAction>,
+        after: Option<u64>,
+        limit: u32,
+    ) -> AppResult<Vec<ImportItem>> {
+        crate::imports::list_items(&self.pool, id, action, after, limit).await
+    }
+    async fn pending_import_items(&self, id: ImportId, after: Option<u64>, limit: u32) -> AppResult<Vec<JournalItem>> {
+        crate::imports::pending_items(&self.pool, id, after, limit).await
+    }
+    async fn set_import_item_state(
+        &self,
+        id: ImportId,
+        seq: u64,
+        state: ImportItemState,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        crate::imports::set_item_state(&self.pool, id, seq, state, message).await
+    }
+    async fn retarget_import_item(&self, id: ImportId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
+        crate::imports::retarget(&self.pool, id, seq, target).await
+    }
+    async fn skip_import_item(&self, id: ImportId, seq: u64, duplicate_of: AssetId) -> AppResult<()> {
+        crate::imports::skip(&self.pool, id, seq, duplicate_of).await
+    }
+    async fn commit_import_item(
+        &self,
+        id: ImportId,
+        seq: u64,
+        asset: &NewAsset,
+        location: &NewLocation,
+        job: JobId,
+    ) -> AppResult<()> {
+        crate::imports::commit_item(&self.pool, id, seq, asset, location, job).await
+    }
+    async fn import_summary(&self, id: ImportId) -> AppResult<ImportSummary> {
+        crate::imports::summary(&self.pool, id).await
+    }
+    async fn asset_with_content(&self, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>> {
+        crate::imports::asset_with_content(&self.pool, library, sha256).await
+    }
+    async fn target_taken(
+        &self,
+        root: StorageRootId,
+        path: &RelativeMediaPath,
+        except: Option<ImportId>,
+    ) -> AppResult<bool> {
+        crate::imports::target_taken(&self.pool, root, path, except).await
     }
 
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
@@ -1406,6 +1430,73 @@ impl SqliteCatalog {
             })
             .collect()
     }
+}
+
+/// Inserts a new asset with its first location inside a transaction.
+pub(crate) async fn insert_asset_rows(
+    tx: &mut sqlx::SqliteConnection,
+    asset: &NewAsset,
+    location: &NewLocation,
+    job: JobId,
+) -> AppResult<()> {
+    if location.asset_id != asset.id {
+        return Err(AppError::InvalidInput("location belongs to a different asset".into()));
+    }
+    let now = now();
+    let m = &asset.metadata;
+    let (lat, lon) = gps(m);
+    sqlx::query(
+        "INSERT INTO assets
+           (id, library_id, kind, format, capture_local, capture_offset, capture_source, capture_sort,
+            width, height, orientation, duration_ms, camera_make, camera_model, lens_model,
+            gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20)",
+    )
+    .bind(asset.id.to_string())
+    .bind(asset.library_id.to_string())
+    .bind(asset.kind.as_str())
+    .bind(asset.format.as_str())
+    .bind(asset.capture_time.local_string())
+    .bind(asset.capture_time.offset_string())
+    .bind(asset.capture_time.source.as_str())
+    .bind(asset.capture_time.sort_key())
+    .bind(m.width.filter(|w| *w > 0).map(i64::from))
+    .bind(m.height.filter(|h| *h > 0).map(i64::from))
+    .bind(m.orientation.filter(|o| (1..=8).contains(o)).map(i64::from))
+    .bind(m.duration_ms.map(count))
+    .bind(&m.camera_make)
+    .bind(&m.camera_model)
+    .bind(&m.lens_model)
+    .bind(lat)
+    .bind(lon)
+    .bind(&m.video_codec)
+    .bind(&m.audio_codec)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "INSERT INTO asset_locations
+           (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
+            content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12)",
+    )
+    .bind(location.id.to_string())
+    .bind(location.asset_id.to_string())
+    .bind(location.storage_root_id.to_string())
+    .bind(location.relative_path.as_str())
+    .bind(location.relative_path.collision_key())
+    .bind(count(location.size_bytes))
+    .bind(mtime_ns(location.modified_at))
+    .bind(&location.content_sha256)
+    .bind(job.to_string())
+    .bind(&now)
+    .bind(location.relative_path.parent())
+    .bind(i64::from(location.metadata_version))
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+    Ok(())
 }
 
 #[cfg(test)]
