@@ -78,6 +78,9 @@ function readStoredSettings(): Settings {
   }
 }
 
+/** Pause after typing before the timeline follows the search field. */
+const SEARCH_DELAY_MS = 250;
+
 export class AppState {
   readonly api = new Api();
 
@@ -108,6 +111,9 @@ export class AppState {
   /** Minimum stars (0 = any) and mark filter; per session like the kind filter. */
   minRating = $state(0);
   mark = $state<MarkFilter>('all');
+  /** Text in the search field, and the search the timeline shows (debounced). */
+  searchInput = $state('');
+  search = $state('');
   tags = $state.raw<TagCount[]>([]);
   albums = $state.raw<Album[]>([]);
   smartAlbums = $state.raw<SmartAlbum[]>([]);
@@ -120,6 +126,7 @@ export class AppState {
   /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
   notice = $state<string | null>(null);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Album folders collapsed in the sidebar (expanded by default). */
   readonly collapsedAlbums = new SvelteSet<string>();
   /** Selected media by id, with the revision a change will be based on. */
@@ -472,7 +479,31 @@ export class AppState {
       album: view.kind === 'album' ? view.album : null,
       smartAlbum: view.kind === 'smart' ? view.smart : null,
       trash: view.kind === 'trash',
+      search: this.search || null,
     };
+  }
+
+  /** True when any filter or a search narrows the current view. */
+  get filtering(): boolean {
+    return this.kind !== null || this.minRating > 0 || this.mark !== 'all' || this.search !== '';
+  }
+
+  /** Typing in the search field: the timeline follows after a short pause. */
+  setSearchInput(text: string): void {
+    this.searchInput = text;
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => void this.applySearch(), SEARCH_DELAY_MS);
+  }
+
+  /** Applies the search field now (Enter, or after the pause). */
+  async applySearch(): Promise<void> {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = null;
+    const next = this.searchInput.trim().replace(/\s+/g, ' ');
+    if (next === this.search) return;
+    this.search = next;
+    this.resetTimeline();
+    await this.reloadAssets();
   }
 
   async setMinRating(value: number): Promise<void> {
@@ -501,6 +532,8 @@ export class AppState {
     this.kind = null;
     this.minRating = 0;
     this.mark = 'all';
+    this.searchInput = '';
+    this.search = '';
     this.resetTimeline();
     await this.reloadAssets();
   }

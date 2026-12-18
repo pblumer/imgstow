@@ -206,9 +206,14 @@ PR #10); metadata-only export with manifest, JSON/CSV and XMP sidecars, atomic a
 recoverable (ADR 0018, PR #11); browser E2E suite with Playwright in `tests/e2e` and CI,
 decode limits (pixels, bytes, FFmpeg max_pixels, libvips untrusted loaders blocked
 except for RAW) and two client fixes for jobs that finish before their start response
-(ADR 0019, branch `claude/m1-e2e`).
-Next: applying an export to a library (roundtrip), full export, desktop E2E, synthetic
-HEIC fixture.
+(ADR 0019, PR #12); text search with an FTS5 trigram index over names, folders, tags,
+albums, cameras and lenses (ADR 0020), benchmarks with 100'000 real files in
+`tests/benchmarks` (scan 106 s, rescan 8.4 s, 43 MiB, warm start ~20 ms, search p95
+≤ 124 ms, scrolling 16.7 ms p95 with thumbnails), fix for the quadratic first scan
+(collision check query plan), M1 exit report `docs/planning/m1-exit-report.md`
+(branch `claude/m1-exit`). **M1 gate met on Linux.**
+Next: M2 (photo editing) per the development program, or the open M1 items in the exit
+report (export roundtrip, desktop E2E, real camera files at scale).
 
 ## Environment notes
 

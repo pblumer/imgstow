@@ -7,12 +7,14 @@ pub mod ids;
 pub mod media;
 pub mod organize;
 pub mod path;
+pub mod search;
 pub mod time;
 
 pub use ids::{AlbumId, AssetId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId};
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};
 pub use path::{RelativeMediaPath, RelativePathError};
+pub use search::{SearchError, SearchTerms};
 pub use time::{CaptureTime, CaptureTimeSource};
 
 use serde::{Deserialize, Serialize};

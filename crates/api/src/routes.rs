@@ -21,7 +21,7 @@ use imgstow_application::model::{
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_domain::{
-    AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, SmartAlbumId, StorageRootId, TagPath,
+    AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, SearchTerms, SmartAlbumId, StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
@@ -577,6 +577,10 @@ pub struct TimelineQuery {
     pub smart_album: Option<SmartAlbumId>,
     /// `true`: the trash (only trashed media) instead of the library.
     pub trash: Option<bool>,
+    /// Text search, up to 8 whitespace-separated terms (200 characters); each
+    /// must occur in a file path, tag, album name, camera, lens or format,
+    /// ignoring case and accents. Empty or blank: no search.
+    pub q: Option<String>,
 }
 
 impl TimelineQuery {
@@ -602,7 +606,15 @@ impl TimelineQuery {
             .map(TagPath::new)
             .transpose()
             .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()))?;
+        let search = match self.q.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(text) => Some(
+                SearchTerms::parse(text)
+                    .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()))?,
+            ),
+        };
         Ok(TimelineFilter {
+            search,
             folder,
             kind: self.kind,
             order: self.order.unwrap_or_default(),

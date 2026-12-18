@@ -75,6 +75,8 @@ export interface TimelineQuery {
   smartAlbum?: string | null;
   /** The trash instead of the library. */
   trash?: boolean;
+  /** Text search: whitespace-separated terms, all must match. */
+  search?: string | null;
 }
 
 /** Where a page starts: from the beginning, after a cursor, or at day + offset. */
@@ -96,6 +98,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.album) params.set('album', query.album);
   if (query.smartAlbum) params.set('smart_album', query.smartAlbum);
   if (query.trash) params.set('trash', 'true');
+  if (query.search?.trim()) params.set('q', query.search.trim());
   return params;
 }
 

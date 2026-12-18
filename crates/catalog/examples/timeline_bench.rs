@@ -246,6 +246,30 @@ async fn main() {
     })
     .await;
 
+    // Text search (LIB-03.3): a rare file name, a common folder, a term that
+    // matches everything plus a short one, and the tag/album name.
+    for (name, text) in [
+        ("search 'IMG_4711' (rare)", "IMG_4711"),
+        ("search '2017' (1/15)", "2017"),
+        ("search 'bench' (tag + album, 5000)", "bench"),
+        ("search 'lens 2019'", "lens 2019"),
+        ("search 'cam 3' (all + short term)", "cam 3"),
+        ("search 'maker' (all)", "maker"),
+    ] {
+        let filter = TimelineFilter {
+            search: Some(imgstow_domain::SearchTerms::parse(text).unwrap()),
+            ..TimelineFilter::default()
+        };
+        measure(&format!("{name}: days"), || async {
+            cat.timeline_days(lib, &filter).await.unwrap();
+        })
+        .await;
+        measure(&format!("{name}: first page + total"), || async {
+            cat.list_assets(lib, &filter, &PageStart::Beginning, 200).await.unwrap();
+        })
+        .await;
+    }
+
     // Smart album rules (LIB-03.2) and the facets offered for them.
     measure("facets (cameras, lenses, formats)", || async {
         cat.facets(lib, 500).await.unwrap();

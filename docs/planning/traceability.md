@@ -19,6 +19,8 @@ Recorded evidence runs:
 - **E2** browser E2E suite `tests/e2e` (Playwright 1.66.1, Chromium headless shell 161)
   against `imgstow-server`: 24 steps in 6 spec files, five consecutive green runs of
   about 9 s each, 2026-12-18.
+- **B1** benchmarks `tests/benchmarks` with 100'000 generated JPEGs against a release
+  `imgstow-server` on the reference laptop (poc-results), 2026-12-18.
 - **D1** desktop, Arch Linux, WebKitGTK 2.54.5: window starts, signs in by itself, native
   folder dialog works (confirmed by the user), real folders scanned, 2026-12-17.
 
@@ -71,7 +73,8 @@ Recorded evidence runs:
 | OPS-01.3 | `crates/catalog/src/lib.rs` (`integrity_check`), `scan.rs` | `reopening_applies_migrations_once_and_db_is_consistent` | L1, CI | In Progress |
 | LIB-02.3 (job history) | `apps/web/src/components/JobHistoryDialog.svelte`, `IssuesDialog.svelte`, `apps/web/src/lib/jobs.ts` | `web: jobs.test.ts`; browser check (history lists every scan with duration and counts, problems open per scan) | L1 | Implemented |
 | LIB-02.1, LIB-02.4 (timeline) | `migrations/sqlite/0003_timeline_local_order.sql`, `crates/catalog/src/repo.rs` (`list_assets`, `timeline_days`, `library_days`), `crates/api/src/routes.rs` (`timeline`), `apps/web/src/lib/{timeline,grid}.ts`, `AssetGrid.svelte` | `timeline_groups_by_local_day_with_filters_and_random_access`, `library_day_counts_follow_inserts_and_changed_capture_days`, HTTP timeline checks in `media_slice_over_http`, `web: timeline.test.ts, grid.test.ts`; browser check with 100k records | L1 | Implemented |
-| PERF-01, PERF-03, PERF-04 | `crates/catalog/examples/timeline_bench.rs` | benchmark runs 100k and 1M (poc-results 2026-12-18); UI scale run (scratchpad CDP script) | L1 | Measured |
+| PERF-01, PERF-02, PERF-03, PERF-04 | `crates/catalog/examples/timeline_bench.rs`, `tests/benchmarks/real-files.mjs`, `tests/benchmarks/scroll.mjs`, `repo.rs` (`COLLIDING_PATH`) | benchmark runs 100k and 1M synthetic, 100k real files (scan, rescan, memory, warm start, search, scrolling with thumbnails; poc-results 2026-12-18), `collision_check_uses_the_collision_index` | B1 | Verified |
+| LIB-03.3 | `crates/domain/src/search.rs`, `migrations/sqlite/0011_search.sql`, `repo.rs` (`push_search`), `routes.rs` (`q`), `ViewHeader.svelte`, `state.svelte.ts` (search), `AssetGrid.svelte` | domain `search` unit tests, `text_search_finds_paths_tags_albums_and_cameras_and_stays_current`, `e2e: 02-organize` (search), benchmark B1 | L1, E2, B1 | Verified |
 | API-02 | `crates/application/src/events.rs`, `crates/api/src/routes.rs` (`library_events`), `apps/web/src/lib/state.svelte.ts` (`connectEvents`) | `job_progress_is_streamed_as_server_sent_events` (auth, 404, event order, sign-out and shutdown end the stream), `web: api.test.ts` (job events), browser check (no `/jobs` polling while a scan runs) | L1 | Implemented |
 | API-01 | `crates/api/src/openapi.rs`, `docs/api/openapi.json`, `apps/web/scripts/gen-api-types.mjs` | `committed_openapi_document_matches_the_code`, security-declaration test (`crates/api/tests/openapi.rs`), `npm run check:api`, `web: api.test.ts` | L1, CI | Verified |
 | API-03 | `apps/desktop/src/main.rs` (`select_folder`), `apps/web/src/lib/platform.ts` | — (manual) | D1 | Implemented |

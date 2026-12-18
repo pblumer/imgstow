@@ -26,6 +26,7 @@ corrections are fine.
 | [0017](0017-bit-identical-duplicates.md) | Bit-identical duplicates by content hash | Accepted |
 | [0018](0018-metadata-export-and-xmp-sidecars.md) | Metadata export with XMP sidecars in the export | Accepted |
 | [0019](0019-browser-e2e-and-decode-limits.md) | Browser end-to-end tests with Playwright, and decode limits | Accepted |
+| [0020](0020-text-search-with-fts5-trigrams.md) | Text search with an FTS5 trigram index | Accepted |
 
 Template:
 

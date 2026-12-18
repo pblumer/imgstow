@@ -6,7 +6,7 @@ requirements with stable IDs, dependencies, acceptance criteria and status. Code
 test evidence per requirement: [traceability.md](traceability.md). Session handover
 notes: [HANDOFF.md](HANDOFF.md).
 
-Last update: 2026-12-17 (end of M0 foundation documents).
+Last update: 2026-12-18 (M1 exit).
 
 ## Status values
 
@@ -33,7 +33,7 @@ Last update: 2026-12-17 (end of M0 foundation documents).
 | Phase | Gate (from the specification) | Status |
 | --- | --- | --- |
 | M0 Foundation | media slice and real decode/preview demo on the target platforms as far as runners exist; deviations documented; license inventory; PoC results; tracking | **Gate met on Linux** (2026-12-17): slice verified on Arch Linux locally and in CI; macOS/Windows build and test in CI without media tools; installers and native tool bundles open (see [poc-results.md](poc-results.md)) |
-| M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | Next; folder tree (LIB-02.2) pulled forward |
+| M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | Planned |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | Planned |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
@@ -94,6 +94,12 @@ Order chosen by risk and dependency:
    untrusted media: pixel and byte limits before decoding, FFmpeg `-max_pixels`,
    libvips untrusted loaders blocked except for RAW, two decoder threads (SEC-01.3;
    ADR 0019). Open: desktop E2E, per-process memory caps, fuzzing (QA-06).
+10. DONE — M1 exit: text search over file and folder names, tags, albums, cameras
+   and lenses with an FTS5 trigram index, combinable with every filter and view
+   (LIB-03.3, PERF-03; ADR 0020); benchmarks with 100'000 real files for scan,
+   rescan, memory, warm start, search and scrolling with real thumbnails
+   (`tests/benchmarks`, PERF-01/02/04); the quadratic first scan they exposed was
+   fixed (collision check query plan). Exit report: [m1-exit-report.md](m1-exit-report.md).
 
 ## Requirements
 
@@ -146,7 +152,7 @@ Order chosen by risk and dependency:
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | In Progress (albums and folders; manual order and covers open) |
 | LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done except the smart album criteria "edited" and "import source", which need M2 edits and the managed import) |
-| LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
+| LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Verified (ADR 0020; names, folders, tags, albums, cameras, lenses; IPTC/XMP descriptions inside files open) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
@@ -230,10 +236,10 @@ Order chosen by risk and dependency:
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| PERF-01 | 100k catalog test; 1M synthetic records scaling test | M1 | Measured: `crates/catalog/examples/timeline_bench.rs` (poc-results); UI checked with 100k |
-| PERF-02 | Warm start < 2 s to usable library (documented hardware) | M1 | Planned (first numbers in poc-results) |
-| PERF-03 | Search p95 < 200 ms on 100k | M1 | Timeline queries and filters p95 ≤ 67 ms on 100k (poc-results); text search open |
-| PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | First measurement: 100k grid, p95 frame 16.7 ms (headless Chromium, placeholders, not real thumbnails) |
+| PERF-01 | 100k catalog test; 1M synthetic records scaling test | M1 | Verified: 100'000 real files scanned in 106 s, rescan 8.4 s, 43 MiB peak (`tests/benchmarks/real-files.mjs`); 1M synthetic records (`timeline_bench`); see poc-results |
+| PERF-02 | Warm start < 2 s to usable library (documented hardware) | M1 | Verified on the reference laptop: 19–24 ms to the first timeline page with 100'000 media (41–51 ms under load); desktop window start not measured separately |
+| PERF-03 | Search p95 < 200 ms on 100k | M1 | Verified: text search p95 36–124 ms over HTTP on 100'000 real files, filters ≤ 67 ms; under heavy machine load a term that matches every medium reached 279 ms (poc-results) |
+| PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | Verified in headless Chromium: 100k grid with real cached thumbnails, p95 frame 16.7–16.8 ms, no frame over 25 ms (`tests/benchmarks/scroll.mjs`); a reference device with GPU and the desktop WebViews open |
 | PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | In Progress |
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
@@ -248,7 +254,7 @@ Order chosen by risk and dependency:
 | --- | --- | --- | --- |
 | LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md)) |
 | LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | Blocked: owner decision on codecs and product license |
-| PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Planned |
+| PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Planned. Packaging note (2026-12-18): the server is already one file (UI and SQLite embedded); only libvips/FFmpeg are separate. Preferred: one package per platform with the tools next to the binary (`tools_dir`, as the desktop host does), so nothing else is installed. Alternative for a portable "single file": tools embedded and unpacked to the cache on first start (~60–120 MB). Static linking into the binary is not planned (subprocess isolation, ADR 0003; LGPL relinking). Both depend on LEG-02 |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
 | DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |
 | DOC-02 | User manual DE/EN, test report, release notes | M7 | Planned |
