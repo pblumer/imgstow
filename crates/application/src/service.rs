@@ -331,8 +331,78 @@ impl App {
         })
     }
 
+    /// Changes ratings, favourites, flags and tags of several assets in one
+    /// transaction. Each item carries the revision the client saw; assets
+    /// changed since then are reported as conflicts and left untouched.
+    pub async fn update_assets(
+        &self,
+        library: LibraryId,
+        items: Vec<AssetVersion>,
+        changes: AssetChanges,
+    ) -> AppResult<BatchUpdateResult> {
+        self.require_library(library).await?;
+        if items.is_empty() || items.len() > MAX_BATCH_ITEMS {
+            return Err(AppError::InvalidInput(format!(
+                "a change applies to 1 to {MAX_BATCH_ITEMS} media at a time"
+            )));
+        }
+        let mut seen = std::collections::HashSet::with_capacity(items.len());
+        if !items.iter().all(|i| seen.insert(i.id)) {
+            return Err(AppError::InvalidInput("each medium may appear only once".into()));
+        }
+        if changes.is_empty() {
+            return Err(AppError::InvalidInput("nothing to change".into()));
+        }
+        if changes.rating.is_some_and(|r| r > imgstow_domain::MAX_RATING) {
+            return Err(AppError::InvalidInput("rating must be 0 to 5".into()));
+        }
+        if changes.add_tags.len() + changes.remove_tags.len() > MAX_BATCH_TAGS {
+            return Err(AppError::InvalidInput(format!(
+                "at most {MAX_BATCH_TAGS} tags per change"
+            )));
+        }
+        let added: std::collections::HashSet<String> = changes.add_tags.iter().map(|t| t.key()).collect();
+        if changes.remove_tags.iter().any(|t| added.contains(&t.key())) {
+            return Err(AppError::InvalidInput(
+                "a tag cannot be added and removed at once".into(),
+            ));
+        }
+        let result = self.inner.catalog.update_assets(library, &items, &changes).await?;
+        if !result.updated.is_empty() {
+            self.inner
+                .catalog
+                .append_audit(
+                    "assets.update",
+                    &library.to_string(),
+                    json!({
+                        "count": result.updated.len(),
+                        "conflicts": result.conflicts.len(),
+                        "rating": changes.rating,
+                        "favorite": changes.favorite,
+                        "flag": changes.flag.map(imgstow_domain::Flag::as_str),
+                        "add_tags": changes.add_tags.len(),
+                        "remove_tags": changes.remove_tags.len(),
+                    }),
+                )
+                .await?;
+            self.publish_assets(library, result.updated.iter().map(|v| v.id).collect());
+        }
+        Ok(result)
+    }
+
+    pub async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>> {
+        self.require_library(library).await?;
+        self.inner.catalog.list_tags(library).await
+    }
+
     async fn check_timeline_filter(&self, library: LibraryId, mut filter: TimelineFilter) -> AppResult<TimelineFilter> {
         self.require_library(library).await?;
+        if filter
+            .min_rating
+            .is_some_and(|r| r == 0 || r > imgstow_domain::MAX_RATING)
+        {
+            return Err(AppError::InvalidInput("min_rating must be 1 to 5".into()));
+        }
         if let Some(folder) = &mut filter.folder {
             let root = self.require_root(folder.root).await?;
             if root.library_id != library {
@@ -418,6 +488,11 @@ pub(crate) fn build_folder_tree(root_name: &str, counts: &[FolderCount]) -> Vec<
         })
         .collect()
 }
+
+/// Most media one batch change may address (one transaction, a few ms per 100).
+pub const MAX_BATCH_ITEMS: usize = 5000;
+/// Most tags one batch change may add and remove together.
+pub const MAX_BATCH_TAGS: usize = 50;
 
 /// `YYYY-MM-DD` with digits only (the value is used as a key bound, not parsed
 /// as a calendar date: a day without media simply starts at the next one).

@@ -22,6 +22,8 @@ pub use security::{AccessKey, SecurityConfig, Sessions};
 
 /// Largest accepted JSON request body.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Largest batch change body (5000 media with revisions, tags).
+pub const MAX_BATCH_BODY_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone)]
 pub struct ApiState {
@@ -48,6 +50,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/libraries/{library_id}/events", get(routes::library_events))
         .route("/libraries/{library_id}/assets", get(routes::list_assets))
         .route("/libraries/{library_id}/timeline", get(routes::timeline))
+        .route(
+            "/libraries/{library_id}/assets/changes",
+            post(routes::change_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
+        .route("/libraries/{library_id}/tags", get(routes::list_tags))
         .route("/folders/{folder_id}/scans", post(routes::start_scan))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))

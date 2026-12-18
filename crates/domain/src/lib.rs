@@ -5,11 +5,13 @@
 
 pub mod ids;
 pub mod media;
+pub mod organize;
 pub mod path;
 pub mod time;
 
-pub use ids::{AssetId, JobId, LibraryId, LocationId, StorageRootId};
+pub use ids::{AssetId, JobId, LibraryId, LocationId, StorageRootId, TagId};
 pub use media::{MediaFormat, MediaKind};
+pub use organize::{Flag, MAX_RATING, TagError, TagPath};
 pub use path::{RelativeMediaPath, RelativePathError};
 pub use time::{CaptureTime, CaptureTimeSource};
 

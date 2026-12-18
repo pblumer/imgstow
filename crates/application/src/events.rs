@@ -5,7 +5,7 @@
 use crate::AppResult;
 use crate::model::Job;
 use crate::service::App;
-use imgstow_domain::{JobId, LibraryId};
+use imgstow_domain::{AssetId, JobId, LibraryId};
 use serde::Serialize;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -18,12 +18,15 @@ pub(crate) const EVENT_BUFFER: usize = 256;
 pub enum AppEvent {
     /// A job was created, made progress or finished.
     Job { job: Job },
+    /// Ratings, flags or tags of these assets changed.
+    Assets { library_id: LibraryId, ids: Vec<AssetId> },
 }
 
 impl AppEvent {
     pub fn library(&self) -> LibraryId {
         match self {
             AppEvent::Job { job } => job.library_id,
+            AppEvent::Assets { library_id, .. } => *library_id,
         }
     }
 }
@@ -76,6 +79,16 @@ impl App {
     /// Ends all event streams; called by the host before a graceful shutdown.
     pub fn close_events(&self) {
         self.inner.events_closed.cancel();
+    }
+
+    /// Announces changed assets (organisation fields); clients reload what they show.
+    pub(crate) fn publish_assets(&self, library: LibraryId, ids: Vec<AssetId>) {
+        if self.inner.events.receiver_count() > 0 {
+            let _ = self.inner.events.send(AppEvent::Assets {
+                library_id: library,
+                ids,
+            });
+        }
     }
 
     /// Publishes the current state of a job. Failures to read it are logged

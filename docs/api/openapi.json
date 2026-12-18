@@ -542,6 +542,44 @@
             }
           },
           {
+            "name": "min_rating",
+            "in": "query",
+            "description": "At least this many stars (1 to 5).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "description": "Only favourites (`true`).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "description": "Only picks, rejects or unflagged media.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Flag"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "This tag and every tag below it, e.g. `Travel/Italy`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` of the previous page.",
@@ -620,6 +658,71 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/assets/changes": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Sets ratings, favourites, flags and tags of several media in one transaction.\nMedia changed since the given revision are listed as conflicts and left\nunchanged; nothing is overwritten silently.",
+        "operationId": "change_assets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchUpdateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large batch, invalid rating or tag, duplicate media",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/events": {
       "get": {
         "tags": [
@@ -638,7 +741,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
+            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -849,6 +952,53 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/tags": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Tags of a library with the number of media carrying each one directly.",
+        "operationId": "list_tags",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TagCount"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/timeline": {
       "get": {
         "tags": [
@@ -908,6 +1058,44 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TimelineOrder"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "description": "At least this many stars (1 to 5).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "description": "Only favourites (`true`).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "description": "Only picks, rejects or unflagged media.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Flag"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "This tag and every tag below it, e.g. `Travel/Italy`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1080,6 +1268,61 @@
           }
         }
       },
+      "AssetChangeRequest": {
+        "type": "object",
+        "description": "Changes for several media at once. Absent fields stay unchanged.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "add_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag paths to add, e.g. `Travel/Italy`; created on first use."
+          },
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "flag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Flag"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetVersion"
+            },
+            "description": "Media with the revision the change is based on (1 to 5000)."
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Stars 0 (clear) to 5.",
+            "minimum": 0
+          },
+          "remove_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AssetDetail": {
         "allOf": [
           {
@@ -1089,7 +1332,8 @@
             "type": "object",
             "required": [
               "library_id",
-              "locations"
+              "locations",
+              "tags"
             ],
             "properties": {
               "audio_codec": {
@@ -1146,6 +1390,13 @@
                 ],
                 "format": "int32",
                 "minimum": 0
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Tag paths, sorted."
               },
               "video_codec": {
                 "type": [
@@ -1246,7 +1497,11 @@
           "file_name",
           "capture_local",
           "capture_source",
-          "available"
+          "available",
+          "rating",
+          "favorite",
+          "flag",
+          "revision"
         ],
         "properties": {
           "available": {
@@ -1275,8 +1530,14 @@
             "format": "int64",
             "minimum": 0
           },
+          "favorite": {
+            "type": "boolean"
+          },
           "file_name": {
             "type": "string"
+          },
+          "flag": {
+            "$ref": "#/components/schemas/Flag"
           },
           "format": {
             "$ref": "#/components/schemas/MediaFormat"
@@ -1295,6 +1556,18 @@
           "kind": {
             "$ref": "#/components/schemas/MediaKind"
           },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stars 0 (unrated) to 5.",
+            "minimum": 0
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Optimistic concurrency token; send it back with changes.",
+            "minimum": 0
+          },
           "width": {
             "type": [
               "integer",
@@ -1302,6 +1575,24 @@
             ],
             "format": "int32",
             "description": "Display dimensions after applying the EXIF orientation.",
+            "minimum": 0
+          }
+        }
+      },
+      "AssetVersion": {
+        "type": "object",
+        "description": "An asset and the revision a change is based on (or its new revision).",
+        "required": [
+          "id",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
             "minimum": 0
           }
         }
@@ -1314,6 +1605,38 @@
           "online",
           "offline"
         ]
+      },
+      "BatchUpdateResult": {
+        "type": "object",
+        "description": "Outcome of a batch change: every requested asset is in exactly one list.",
+        "required": [
+          "updated",
+          "conflicts",
+          "missing"
+        ],
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetVersion"
+            },
+            "description": "Assets changed elsewhere since the given revision (current revision);\nnothing was applied to them."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "Assets not found in this library."
+          },
+          "updated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetVersion"
+            },
+            "description": "Changed assets with their new revision."
+          }
+        }
       },
       "CaptureTimeSource": {
         "type": "string",
@@ -1383,6 +1706,15 @@
             "description": "Human-readable English message. Never contains secrets."
           }
         }
+      },
+      "Flag": {
+        "type": "string",
+        "description": "Pick/reject decision while culling.",
+        "enum": [
+          "none",
+          "pick",
+          "reject"
+        ]
       },
       "FolderNode": {
         "type": "object",
@@ -1801,6 +2133,24 @@
             "description": "External media tools and whether they were found."
           },
           "version": {
+            "type": "string"
+          }
+        }
+      },
+      "TagCount": {
+        "type": "object",
+        "description": "A tag with the number of assets carrying it directly.",
+        "required": [
+          "path",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "path": {
             "type": "string"
           }
         }

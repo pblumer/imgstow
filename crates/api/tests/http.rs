@@ -608,6 +608,70 @@ async fn media_slice_over_http() {
         assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{bad}");
     }
 
+    // Batch changes with revisions; conflicts are reported, not overwritten.
+    let change_uri = format!("/api/v1/libraries/{library_id}/assets/changes");
+    let post = |body: Value| {
+        let cookie = cookie.clone();
+        let uri = change_uri.clone();
+        async move { send(r, Method::POST, &uri, Req::spa().cookie(&cookie).json(body)).await }
+    };
+    let version = |item: &Value| json!({ "id": item["id"], "revision": item["revision"] });
+    let reply = post(json!({
+        "items": [version(&newest[0]), version(&newest[1])],
+        "rating": 5,
+        "flag": "pick",
+        "add_tags": [" Reisen / Rom "],
+    }))
+    .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{:?}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let result = reply.json();
+    assert_eq!(result["updated"].as_array().unwrap().len(), 2);
+    let stale = post(json!({ "items": [version(&newest[0])], "favorite": true }))
+        .await
+        .json();
+    assert_eq!(stale["conflicts"][0]["id"], newest[0]["id"]);
+    assert_eq!(stale["conflicts"][0]["revision"], result["updated"][0]["revision"]);
+    let detail = get(format!("/api/v1/assets/{}", newest[0]["id"].as_str().unwrap()))
+        .await
+        .json();
+    assert_eq!(
+        (detail["rating"].as_u64(), detail["flag"].as_str()),
+        (Some(5), Some("pick"))
+    );
+    assert_eq!(detail["favorite"], false, "the stale change was not applied");
+    assert_eq!(detail["tags"], json!(["Reisen/Rom"]));
+    let tags = get(format!("/api/v1/libraries/{library_id}/tags")).await.json();
+    assert_eq!(tags, json!([{ "path": "Reisen/Rom", "count": 2 }]));
+    let rated = get(format!(
+        "/api/v1/libraries/{library_id}/timeline?min_rating=5&tag=reisen"
+    ))
+    .await
+    .json();
+    assert_eq!(rated["total"], 2);
+    for bad in [
+        json!({ "items": [], "rating": 1 }),
+        json!({ "items": [version(&newest[1])] }),
+        json!({ "items": [version(&newest[1])], "rating": 6 }),
+        json!({ "items": [version(&newest[1])], "add_tags": ["a//b"] }),
+        json!({ "items": [version(&newest[1])], "add_tags": ["x"], "remove_tags": ["X"] }),
+        json!({ "items": [version(&newest[1]), version(&newest[1])], "rating": 1 }),
+        json!({ "items": [version(&newest[1])], "rating": 1, "path": "/etc" }),
+    ] {
+        let reply = post(bad.clone()).await;
+        assert!(
+            reply.status == StatusCode::BAD_REQUEST || reply.status == StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            reply.status
+        );
+    }
+    let reply = get(format!("/api/v1/libraries/{library_id}/assets?min_rating=0")).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+
     let mut items: Vec<Value> = page["items"].as_array().unwrap().clone();
     items.extend(rest["items"].as_array().unwrap().iter().cloned());
     let id_of = |name: &str| {

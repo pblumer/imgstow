@@ -7,8 +7,8 @@ use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
-    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId,
+    AccessMode, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus, LibraryId, LocationId,
+    MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagId,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
@@ -40,6 +40,31 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
         Some(KindFilter::Videos) => {
             query.push(" AND a.kind = 'video'");
         }
+    }
+    if let Some(min) = filter.min_rating {
+        query.push(" AND a.rating >= ");
+        query.push_bind(i64::from(min));
+    }
+    if filter.favorite {
+        query.push(" AND a.favorite = 1");
+    }
+    if let Some(flag) = filter.flag {
+        query.push(" AND a.flag = ");
+        query.push_bind(flag.as_str());
+    }
+    if let Some(tag) = &filter.tag {
+        // The tag or any tag below it (`key/...`), as an index range on the key.
+        let key = tag.key();
+        query.push(
+            " AND a.id IN (SELECT at.asset_id FROM asset_tags at JOIN tags t ON t.id = at.tag_id
+                WHERE t.key = ",
+        );
+        query.push_bind(key.clone());
+        query.push(" OR (t.key >= ");
+        query.push_bind(format!("{key}/"));
+        query.push(" AND t.key < ");
+        query.push_bind(format!("{key}0"));
+        query.push("))");
     }
     if let Some(folder) = &filter.folder {
         query.push(
@@ -143,6 +168,10 @@ fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
         height,
         duration_ms: get_u64(row, "duration_ms")?,
         available: get::<bool>(row, "available")?,
+        rating: get_u32(row, "rating")?.unwrap_or(0).min(u32::from(MAX_RATING)) as u8,
+        favorite: get::<bool>(row, "favorite")?,
+        flag: get_enum(row, "flag", Flag::parse)?,
+        revision: get_u64(row, "revision")?.unwrap_or(0),
     })
 }
 
@@ -573,7 +602,7 @@ impl CatalogRepository for SqliteCatalog {
         };
         let items = page.iter().map(summary_from_row).collect::<AppResult<Vec<_>>>()?;
         let total = match start {
-            PageStart::Beginning if filter.folder.is_none() => {
+            PageStart::Beginning if filter.is_plain() => {
                 Some(self.library_days(library, filter).await?.iter().map(|d| d.count).sum())
             }
             PageStart::Beginning => {
@@ -592,8 +621,141 @@ impl CatalogRepository for SqliteCatalog {
         })
     }
 
+    async fn update_assets(
+        &self,
+        library: LibraryId,
+        items: &[AssetVersion],
+        changes: &AssetChanges,
+    ) -> AppResult<BatchUpdateResult> {
+        let now = now();
+        let library_id = library.to_string();
+        let mut result = BatchUpdateResult::default();
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        // Tags to add exist once per library; created on first use.
+        let mut add_ids = Vec::with_capacity(changes.add_tags.len());
+        for tag in &changes.add_tags {
+            sqlx::query(
+                "INSERT INTO tags (id, library_id, path, key, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (library_id, key) DO NOTHING",
+            )
+            .bind(TagId::new().to_string())
+            .bind(&library_id)
+            .bind(tag.as_str())
+            .bind(tag.key())
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            let id: String = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = ?1 AND key = ?2")
+                .bind(&library_id)
+                .bind(tag.key())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            add_ids.push(id);
+        }
+        let mut remove_ids = Vec::with_capacity(changes.remove_tags.len());
+        for tag in &changes.remove_tags {
+            let id: Option<String> = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = ?1 AND key = ?2")
+                .bind(&library_id)
+                .bind(tag.key())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            remove_ids.extend(id);
+        }
+        for item in items {
+            let id = item.id.to_string();
+            // Compare-and-set on the revision: nothing is applied to an asset
+            // that changed since the client read it (CAT-06).
+            let updated = sqlx::query(
+                "UPDATE assets
+                    SET rating = COALESCE(?1, rating), favorite = COALESCE(?2, favorite),
+                        flag = COALESCE(?3, flag), revision = revision + 1, updated_at = ?4
+                  WHERE id = ?5 AND library_id = ?6 AND revision = ?7",
+            )
+            .bind(changes.rating.map(i64::from))
+            .bind(changes.favorite)
+            .bind(changes.flag.map(Flag::as_str))
+            .bind(&now)
+            .bind(&id)
+            .bind(&library_id)
+            .bind(count(item.revision))
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+            let current: Option<i64> =
+                sqlx::query_scalar("SELECT revision FROM assets WHERE id = ?1 AND library_id = ?2")
+                    .bind(&id)
+                    .bind(&library_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+            let Some(current) = current else {
+                result.missing.push(item.id);
+                continue;
+            };
+            let version = AssetVersion {
+                id: item.id,
+                revision: ucount("revision", current)?,
+            };
+            if updated == 0 {
+                result.conflicts.push(version);
+                continue;
+            }
+            for tag in &add_ids {
+                sqlx::query("INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?1, ?2)")
+                    .bind(&id)
+                    .bind(tag)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+            }
+            for tag in &remove_ids {
+                sqlx::query("DELETE FROM asset_tags WHERE asset_id = ?1 AND tag_id = ?2")
+                    .bind(&id)
+                    .bind(tag)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+            }
+            result.updated.push(version);
+        }
+        // Tags nobody carries any more disappear (their spelling is not kept).
+        for tag in remove_ids.iter().chain(&add_ids) {
+            sqlx::query("DELETE FROM tags WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = ?1)")
+                .bind(tag)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+        tx.commit().await.map_err(db_err)?;
+        Ok(result)
+    }
+
+    async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>> {
+        let rows = sqlx::query(
+            "SELECT t.path, COUNT(at.asset_id) AS n FROM tags t
+               LEFT JOIN asset_tags at ON at.tag_id = t.id
+              WHERE t.library_id = ?1 GROUP BY t.id ORDER BY t.key",
+        )
+        .bind(library.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(TagCount {
+                    path: get(row, "path")?,
+                    count: ucount("n", get(row, "n")?)?,
+                })
+            })
+            .collect()
+    }
+
     async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
-        if filter.folder.is_none() {
+        if filter.is_plain() {
             return self.library_days(library, filter).await;
         }
         let mut query = QueryBuilder::<Sqlite>::new(
@@ -672,6 +834,14 @@ impl CatalogRepository for SqliteCatalog {
                 })
             })
             .collect::<AppResult<Vec<_>>>()?;
+        let tags: Vec<String> = sqlx::query_scalar(
+            "SELECT t.path FROM asset_tags at JOIN tags t ON t.id = at.tag_id
+              WHERE at.asset_id = ?1 ORDER BY t.key",
+        )
+        .bind(id.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
         Ok(Some(AssetDetail {
             summary,
             library_id: get_id(&row, "library_id")?,
@@ -684,6 +854,7 @@ impl CatalogRepository for SqliteCatalog {
             video_codec: get(&row, "video_codec")?,
             audio_codec: get(&row, "audio_codec")?,
             locations,
+            tags,
         }))
     }
 
