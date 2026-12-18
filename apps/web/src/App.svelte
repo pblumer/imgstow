@@ -16,9 +16,11 @@
   import TopBar from './components/TopBar.svelte';
   import ViewHeader from './components/ViewHeader.svelte';
   import AlbumDialog from './components/AlbumDialog.svelte';
+  import SmartAlbumDialog from './components/SmartAlbumDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
   let albumDialog: AlbumDialog | undefined = $state();
+  let smartDialog: SmartAlbumDialog | undefined = $state();
   let settings: SettingsDialog | undefined = $state();
   let issues: IssuesDialog | undefined = $state();
   let history: JobHistoryDialog | undefined = $state();
@@ -64,9 +66,14 @@
         onAddFolder={() => addFolder?.open()}
         onNewAlbum={(kind, parent) => albumDialog?.create(kind, parent)}
         onEditAlbum={(album) => albumDialog?.edit(album)}
+        onNewSmartAlbum={() => smartDialog?.create()}
+        onEditSmartAlbum={(smart) => smartDialog?.edit(smart)}
       />
       <main class="content">
-        <ViewHeader onEditAlbum={(album) => albumDialog?.edit(album)} />
+        <ViewHeader
+          onEditAlbum={(album) => albumDialog?.edit(album)}
+          onEditSmartAlbum={(smart) => smartDialog?.edit(smart)}
+        />
         <div class="grid-area">
           <AssetGrid onAddFolder={() => addFolder?.open()} />
         </div>
@@ -79,6 +86,7 @@
   </div>
   <AddFolderDialog bind:this={addFolder} />
   <AlbumDialog bind:this={albumDialog} />
+  <SmartAlbumDialog bind:this={smartDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />

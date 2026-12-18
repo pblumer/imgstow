@@ -1141,3 +1141,358 @@ async fn album_folders_are_nested_at_most_twenty_levels() {
         .await;
     assert!(matches!(deeper, Err(AppError::InvalidInput(_))), "{deeper:?}");
 }
+
+/// Inserts an asset with the given camera, lens and location on `root`.
+#[allow(clippy::too_many_arguments)]
+async fn add_shot(
+    f: &Fixture,
+    job: JobId,
+    root: StorageRootId,
+    path: &str,
+    exif: &str,
+    format: MediaFormat,
+    n: u32,
+    camera: Option<&str>,
+    lens: Option<&str>,
+    gps: Option<(f64, f64)>,
+) -> AssetId {
+    let metadata = ExtractedMetadata {
+        camera_make: camera.map(|_| "Maker".to_owned()),
+        camera_model: camera.map(str::to_owned),
+        lens_model: lens.map(str::to_owned),
+        gps,
+        ..ExtractedMetadata::default()
+    };
+    let asset = NewAsset {
+        id: AssetId::new(),
+        library_id: f.library,
+        kind: format.kind(),
+        format,
+        metadata,
+        capture_time: CaptureTime::from_exif(exif, None, CaptureTimeSource::ExifOriginal).unwrap(),
+    };
+    let location = NewLocation {
+        id: LocationId::new(),
+        asset_id: asset.id,
+        storage_root_id: root,
+        relative_path: RelativeMediaPath::new(path).unwrap(),
+        size_bytes: 1000,
+        modified_at: mtime(1_700_000_000),
+        content_sha256: sha(n),
+        metadata_version: 1,
+    };
+    f.catalog
+        .insert_asset_with_location(&asset, &location, job)
+        .await
+        .unwrap();
+    asset.id
+}
+
+#[tokio::test]
+async fn smart_rules_combine_criteria_with_bound_values() {
+    let f = fixture().await;
+    let cat = &f.catalog;
+    let job = scan_job(&f).await;
+    let drive = StorageRoot {
+        id: StorageRootId::new(),
+        location: "/drive".into(),
+        display_name: "drive".into(),
+        ..f.root.clone()
+    };
+    cat.insert_storage_root(&drive).await.unwrap();
+    let here = f.root.id;
+    let zurich = Some((47.37, 8.54));
+    let a = add_shot(
+        &f,
+        job,
+        here,
+        "a.jpg",
+        "2024:01:01 10:00:00",
+        MediaFormat::Jpeg,
+        1,
+        Some("X100V"),
+        Some("23mm F2"),
+        zurich,
+    )
+    .await;
+    let b = add_shot(
+        &f,
+        job,
+        here,
+        "b.heic",
+        "2024:06:01 10:00:00",
+        MediaFormat::Heif,
+        2,
+        Some("iPhone 15"),
+        None,
+        None,
+    )
+    .await;
+    let c = add_shot(
+        &f,
+        job,
+        here,
+        "c.mp4",
+        "2023:12:31 23:59:59",
+        MediaFormat::Mp4,
+        3,
+        None,
+        None,
+        None,
+    )
+    .await;
+    let d = add_shot(
+        &f,
+        job,
+        drive.id,
+        "d.jpg",
+        "2024:03:01 23:59:59",
+        MediaFormat::Jpeg,
+        4,
+        Some("X100V"),
+        None,
+        None,
+    )
+    .await;
+    cat.set_root_availability(drive.id, Availability::Offline)
+        .await
+        .unwrap();
+    let version = |id: AssetId| async move {
+        let r = cat.get_asset(id).await.unwrap().unwrap().summary.revision;
+        AssetVersion { id, revision: r }
+    };
+    let changes = |rating: u8, favorite: bool, tags: &[&str]| AssetChanges {
+        rating: Some(rating),
+        favorite: Some(favorite),
+        add_tags: tags.iter().map(|t| tag(t)).collect(),
+        ..AssetChanges::default()
+    };
+    cat.update_assets(f.library, &[version(a).await], &changes(5, true, &["Reisen/Italien"]))
+        .await
+        .unwrap();
+    cat.update_assets(f.library, &[version(b).await], &changes(3, false, &["Reisen"]))
+        .await
+        .unwrap();
+
+    let matches = |rule: SmartRule| async move {
+        let filter = TimelineFilter {
+            rule: Some(rule),
+            ..TimelineFilter::default()
+        };
+        let page = cat
+            .list_assets(f.library, &filter, &PageStart::Beginning, 50)
+            .await
+            .unwrap();
+        let days = cat.timeline_days(f.library, &filter).await.unwrap();
+        let total: u64 = days.iter().map(|d| d.count).sum();
+        assert_eq!(page.total, Some(total), "page total and day counts agree");
+        page.items.iter().map(|i| i.id).collect::<HashSet<_>>()
+    };
+    let set = |ids: &[AssetId]| ids.iter().copied().collect::<HashSet<_>>();
+    let rule = SmartRule::default;
+
+    assert_eq!(
+        matches(SmartRule {
+            cameras: vec!["X100V".into()],
+            ..rule()
+        })
+        .await,
+        set(&[a, d])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            formats: vec![MediaFormat::Heif, MediaFormat::Mp4],
+            ..rule()
+        })
+        .await,
+        set(&[b, c])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            lenses: vec!["23mm F2".into()],
+            ..rule()
+        })
+        .await,
+        set(&[a])
+    );
+    // Whole local days, both ends inclusive.
+    assert_eq!(
+        matches(SmartRule {
+            captured_from: Some("2024-01-01".into()),
+            captured_to: Some("2024-03-01".into()),
+            ..rule()
+        })
+        .await,
+        set(&[a, d])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            captured_to: Some("2023-12-31".into()),
+            ..rule()
+        })
+        .await,
+        set(&[c])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            location: Some(LocationRule::Known),
+            ..rule()
+        })
+        .await,
+        set(&[a])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            location: Some(LocationRule::Unknown),
+            ..rule()
+        })
+        .await,
+        set(&[b, c, d])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            kind: Some(KindFilter::Videos),
+            ..rule()
+        })
+        .await,
+        set(&[c])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            min_rating: Some(3),
+            ..rule()
+        })
+        .await,
+        set(&[a, b])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            favorite: true,
+            ..rule()
+        })
+        .await,
+        set(&[a])
+    );
+    // Tags include the tags below them; several tags must all be present.
+    assert_eq!(
+        matches(SmartRule {
+            tags: vec!["reisen".into()],
+            ..rule()
+        })
+        .await,
+        set(&[a, b])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            tags: vec!["Reisen".into(), "Reisen/Italien".into()],
+            ..rule()
+        })
+        .await,
+        set(&[a])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            availability: Some(OnlineRule::Offline),
+            ..rule()
+        })
+        .await,
+        set(&[d])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            availability: Some(OnlineRule::Online),
+            ..rule()
+        })
+        .await,
+        set(&[a, b, c])
+    );
+    assert_eq!(
+        matches(SmartRule {
+            storage_roots: vec![drive.id],
+            ..rule()
+        })
+        .await,
+        set(&[d])
+    );
+    // Criteria combine with AND.
+    assert_eq!(
+        matches(SmartRule {
+            cameras: vec!["X100V".into()],
+            availability: Some(OnlineRule::Online),
+            ..rule()
+        })
+        .await,
+        set(&[a])
+    );
+    // Values are bound, never spliced into SQL.
+    assert!(
+        matches(SmartRule {
+            cameras: vec!["x' OR 1=1 --".into()],
+            ..rule()
+        })
+        .await
+        .is_empty()
+    );
+
+    // Facets: most frequent first.
+    let facets = cat.facets(f.library, 10).await.unwrap();
+    assert_eq!(
+        facets
+            .cameras
+            .first()
+            .map(|c| (c.model.as_str(), c.make.as_deref(), c.count)),
+        Some(("X100V", Some("Maker"), 2))
+    );
+    assert_eq!(facets.lenses.len(), 1);
+    assert_eq!(
+        facets.formats.first().map(|c| (c.format, c.count)),
+        Some((MediaFormat::Jpeg, 2))
+    );
+}
+
+#[tokio::test]
+async fn smart_albums_change_only_with_the_current_revision() {
+    let f = fixture().await;
+    let cat = &f.catalog;
+    let name = |n: &str| AlbumName::new(n).unwrap();
+    let favourites = SmartRule {
+        favorite: true,
+        ..SmartRule::default()
+    };
+    let id = cat
+        .insert_smart_album(f.library, &name("Beste Bilder"), &favourites)
+        .await
+        .unwrap();
+    let dup = cat
+        .insert_smart_album(f.library, &name("BESTE bilder"), &favourites)
+        .await;
+    assert!(matches!(dup, Err(AppError::Conflict(_))), "{dup:?}");
+    let stored = cat.get_smart_album(id).await.unwrap().unwrap();
+    assert_eq!((stored.revision, &stored.rule), (1, &favourites));
+
+    let videos = SmartRule {
+        kind: Some(KindFilter::Videos),
+        ..SmartRule::default()
+    };
+    let update = SmartAlbumUpdate {
+        revision: 1,
+        name: Some(name("Videos")),
+        rule: Some(videos.clone()),
+    };
+    cat.update_smart_album(id, &update).await.unwrap();
+    let stale = cat.update_smart_album(id, &update).await;
+    assert!(matches!(stale, Err(AppError::Conflict(_))), "{stale:?}");
+    let stored = cat.get_smart_album(id).await.unwrap().unwrap();
+    assert_eq!(
+        (stored.revision, stored.name.as_str(), &stored.rule),
+        (2, "Videos", &videos)
+    );
+    assert_eq!(cat.list_smart_albums(f.library).await.unwrap().len(), 1);
+
+    let stale = cat.delete_smart_album(id, 1).await;
+    assert!(matches!(stale, Err(AppError::Conflict(_))), "{stale:?}");
+    cat.delete_smart_album(id, 2).await.unwrap();
+    assert!(cat.get_smart_album(id).await.unwrap().is_none());
+    let gone = cat.delete_smart_album(id, 2).await;
+    assert!(matches!(gone, Err(AppError::NotFound(_))), "{gone:?}");
+}

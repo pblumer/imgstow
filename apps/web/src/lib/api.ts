@@ -8,6 +8,7 @@ import type {
   AssetDetail,
   AssetPage,
   BatchUpdateResult,
+  Facets,
   Flag,
   ErrorBody,
   FolderNode,
@@ -16,7 +17,10 @@ import type {
   JobItemIssue,
   KindFilter,
   Library,
+  RuleMatch,
   SessionState,
+  SmartAlbum,
+  SmartRule,
   StorageRoot,
   SystemInfo,
   TagCount,
@@ -58,6 +62,7 @@ export interface TimelineQuery {
   flag?: Flag | null;
   tag?: string | null;
   album?: string | null;
+  smartAlbum?: string | null;
 }
 
 /** Where a page starts: from the beginning, after a cursor, or at day + offset. */
@@ -77,6 +82,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.flag) params.set('flag', query.flag);
   if (query.tag) params.set('tag', query.tag);
   if (query.album) params.set('album', query.album);
+  if (query.smartAlbum) params.set('smart_album', query.smartAlbum);
   return params;
 }
 
@@ -175,6 +181,29 @@ export class Api {
   }
   changeAlbumItems(id: string, add: string[], remove: string[]): Promise<AlbumItemsResult> {
     return this.request('POST', `/albums/${encodeURIComponent(id)}/items`, { add, remove });
+  }
+  smartAlbums(library: string): Promise<SmartAlbum[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/smart-albums`);
+  }
+  createSmartAlbum(library: string, name: string, rule: SmartRule): Promise<SmartAlbum> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/smart-albums`, { name, rule });
+  }
+  /** Omitted `name` or `rule` stay as they are. */
+  updateSmartAlbum(id: string, revision: number, name?: string, rule?: SmartRule): Promise<SmartAlbum> {
+    return this.request('PATCH', `/smart-albums/${encodeURIComponent(id)}`, {
+      revision,
+      ...(name !== undefined ? { name } : {}),
+      ...(rule !== undefined ? { rule } : {}),
+    });
+  }
+  deleteSmartAlbum(id: string, revision: number): Promise<void> {
+    return this.request('DELETE', `/smart-albums/${encodeURIComponent(id)}?revision=${revision}`);
+  }
+  previewRule(library: string, rule: SmartRule): Promise<RuleMatch> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/smart-albums/preview`, rule);
+  }
+  facets(library: string): Promise<Facets> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/facets`);
   }
   tags(library: string): Promise<TagCount[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/tags`);

@@ -2,10 +2,15 @@
 
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, Flag, JobId, JobStatus,
-    LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, StorageRootId, TagPath,
+    LibraryId, LocationId, MediaFormat, MediaKind, Presence, RelativeMediaPath, SmartAlbumId, StorageRootId, TagPath,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+
+pub use crate::smart::{
+    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartAlbumUpdate, SmartRule,
+    ValueCount,
+};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -235,6 +240,10 @@ pub struct TimelineFilter {
     pub tag: Option<TagPath>,
     /// Only media in this album.
     pub album: Option<AlbumId>,
+    /// Only media matching this smart album's rule (resolved into `rule`).
+    pub smart_album: Option<SmartAlbumId>,
+    /// Only media matching this rule (checked by the service).
+    pub rule: Option<SmartRule>,
 }
 
 impl TimelineFilter {
@@ -247,6 +256,8 @@ impl TimelineFilter {
             && self.flag.is_none()
             && self.tag.is_none()
             && self.album.is_none()
+            && self.smart_album.is_none()
+            && self.rule.is_none()
     }
 }
 

@@ -11,6 +11,9 @@ import type {
   Album,
   AlbumKind,
   AssetVersion,
+  Facets,
+  SmartAlbum,
+  SmartRule,
   KindFilter,
   Library,
   TagCount,
@@ -23,6 +26,7 @@ import { detectLocale, translate, translatePlural, type Params, type PluralKey }
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
 import { albumConflict } from './albums';
+import { smartConflict } from './smart';
 import { markQuery, type Change, type MarkFilter } from './organize';
 import { dayStarts, locate, type GroupBy } from './timeline';
 import { ancestors } from './tree';
@@ -32,7 +36,8 @@ export type View =
   | { kind: 'all' }
   | { kind: 'folder'; folder: string; path: string }
   | { kind: 'tag'; tag: string }
-  | { kind: 'album'; album: string };
+  | { kind: 'album'; album: string }
+  | { kind: 'smart'; smart: string };
 
 /** Most media one change may address (the server's limit). */
 export const MAX_SELECTION = 5000;
@@ -96,6 +101,7 @@ export class AppState {
   mark = $state<MarkFilter>('all');
   tags = $state.raw<TagCount[]>([]);
   albums = $state.raw<Album[]>([]);
+  smartAlbums = $state.raw<SmartAlbum[]>([]);
   /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
   notice = $state<string | null>(null);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -258,7 +264,7 @@ export class AppState {
     this.jobs = jobs;
     for (const folder of folders) this.expanded.add(`${folder.id}:`);
     this.connectEvents(id);
-    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums()]);
+    await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
   }
 
@@ -341,6 +347,7 @@ export class AppState {
       ...markQuery(this.mark),
       tag: view.kind === 'tag' ? view.tag : null,
       album: view.kind === 'album' ? view.album : null,
+      smartAlbum: view.kind === 'smart' ? view.smart : null,
     };
   }
 
@@ -388,6 +395,98 @@ export class AppState {
     } catch (err) {
       this.error = this.describeError(err);
     }
+  }
+
+  // ----- smart albums ----------------------------------------------------------
+
+  async loadSmartAlbums(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      const smart = await this.api.smartAlbums(library);
+      if (library !== this.libraryId) return;
+      this.smartAlbums = smart;
+      const view = this.view;
+      if (view.kind === 'smart' && !smart.some((s) => s.id === view.smart)) await this.showAll();
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  smartAlbum(id: string | null | undefined): SmartAlbum | undefined {
+    return id ? this.smartAlbums.find((s) => s.id === id) : undefined;
+  }
+
+  async showSmartAlbum(smart: string): Promise<void> {
+    this.view = { kind: 'smart', smart };
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
+  private smartError(err: unknown): string {
+    if (err instanceof ApiError && err.status === 409) return this.t(`smart.conflict.${smartConflict(err.message)}`);
+    return this.describeError(err);
+  }
+
+  private async smartFailure(err: unknown): Promise<string> {
+    if (err instanceof ApiError && (err.status === 409 || err.status === 404)) await this.loadSmartAlbums();
+    return this.smartError(err);
+  }
+
+  /** Creates a smart album and shows it; returns an error message or null. */
+  async createSmartAlbum(name: string, rule: SmartRule): Promise<string | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const smart = await this.api.createSmartAlbum(library, name, rule);
+      await this.loadSmartAlbums();
+      await this.showSmartAlbum(smart.id);
+      return null;
+    } catch (err) {
+      return this.smartError(err);
+    }
+  }
+
+  /** Renames and/or changes the rule; undefined keeps a part as it is. */
+  async updateSmartAlbum(smart: SmartAlbum, name: string | undefined, rule: SmartRule | undefined): Promise<string | null> {
+    try {
+      await this.api.updateSmartAlbum(smart.id, smart.revision, name, rule);
+      await this.loadSmartAlbums();
+      if (rule && this.view.kind === 'smart' && this.view.smart === smart.id) {
+        this.resetTimeline();
+        await this.reloadAssets();
+      }
+      return null;
+    } catch (err) {
+      return this.smartFailure(err);
+    }
+  }
+
+  async deleteSmartAlbum(smart: SmartAlbum): Promise<string | null> {
+    try {
+      await this.api.deleteSmartAlbum(smart.id, smart.revision);
+      await this.loadSmartAlbums();
+      return null;
+    } catch (err) {
+      return this.smartFailure(err);
+    }
+  }
+
+  /** Media a rule matches now, or null when the rule cannot be checked. */
+  async previewRule(rule: SmartRule): Promise<number | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      return (await this.api.previewRule(library, rule)).count;
+    } catch {
+      return null;
+    }
+  }
+
+  async facets(): Promise<Facets> {
+    const library = this.libraryId;
+    if (!library) return { cameras: [], lenses: [], formats: [] };
+    return this.api.facets(library);
   }
 
   album(id: string | null | undefined): Album | undefined {
@@ -492,8 +591,8 @@ export class AppState {
 
   private async afterAlbumsChanged(): Promise<void> {
     const focusedId = this.detail?.id;
-    const reload = this.view.kind === 'album' ? this.reloadAssets() : Promise.resolve();
-    await Promise.all([this.loadAlbums(), reload]);
+    const reload = this.view.kind === 'album' || this.view.kind === 'smart' ? this.reloadAssets() : Promise.resolve();
+    await Promise.all([this.loadAlbums(), this.loadSmartAlbums(), reload]);
     if (focusedId) await this.refreshDetail(focusedId);
   }
 

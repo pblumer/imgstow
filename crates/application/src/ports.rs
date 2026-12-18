@@ -5,7 +5,7 @@ use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, JobId, JobStatus, LibraryId, LocationId, MediaFormat,
-    RelativeMediaPath, StorageRootId,
+    RelativeMediaPath, SmartAlbumId, StorageRootId,
 };
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -77,6 +77,22 @@ pub trait CatalogRepository: Send + Sync {
     ) -> AppResult<BatchUpdateResult>;
     /// Tags of a library with their asset counts, sorted by path.
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>>;
+
+    /// Smart albums of a library, sorted by name.
+    async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>>;
+    async fn get_smart_album(&self, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>>;
+    /// `Conflict` if another smart album of the library has the same name.
+    async fn insert_smart_album(
+        &self,
+        library: LibraryId,
+        name: &AlbumName,
+        rule: &SmartRule,
+    ) -> AppResult<SmartAlbumId>;
+    /// `Conflict` on a stale revision or a taken name.
+    async fn update_smart_album(&self, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()>;
+    async fn delete_smart_album(&self, id: SmartAlbumId, revision: u64) -> AppResult<()>;
+    /// Cameras, lenses and formats of a library, most frequent first.
+    async fn facets(&self, library: LibraryId, limit: u32) -> AppResult<Facets>;
 
     /// Albums and album folders of a library, sorted by name.
     async fn list_albums(&self, library: LibraryId) -> AppResult<Vec<Album>>;

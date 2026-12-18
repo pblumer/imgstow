@@ -8,7 +8,10 @@ use imgstow_application::model::{
     BatchUpdateResult, DayCount, FolderNode, IssueSeverity, Job, JobItemIssue, JobKind, KindFilter, Library,
     ProviderKind, StorageRoot, TagCount, Timeline, TimelineOrder, ToolStatus,
 };
-use imgstow_domain::Flag;
+use imgstow_application::model::{
+    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule, ValueCount,
+};
+use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
@@ -45,6 +48,12 @@ use utoipa::{Modify, OpenApi};
         routes::update_album,
         routes::delete_album,
         routes::change_album_items,
+        routes::list_smart_albums,
+        routes::create_smart_album,
+        routes::update_smart_album,
+        routes::delete_smart_album,
+        routes::preview_smart_rule,
+        routes::facets,
         routes::get_asset,
         routes::thumbnail,
     ),
@@ -54,6 +63,8 @@ use utoipa::{Modify, OpenApi};
         AssetPage, AssetSummary, AssetDetail, AssetLocationView, Timeline, DayCount, TimelineOrder, KindFilter,
         AssetChangeRequest, AssetVersion, BatchUpdateResult, TagCount, Flag,
         Album, AlbumKind, AlbumItemsResult, CreateAlbumRequest, UpdateAlbumRequest, AlbumItemsRequest,
+        SmartAlbum, SmartRule, LocationRule, OnlineRule, RuleMatch, CreateSmartAlbumRequest, UpdateSmartAlbumRequest,
+        Facets, CameraCount, ValueCount, FormatCount, MediaFormat,
     )),
     modifiers(&SessionCookie),
     tags(
@@ -62,7 +73,7 @@ use utoipa::{Modify, OpenApi};
         (name = "libraries", description = "Libraries and referenced folders"),
         (name = "jobs", description = "Scans and other background jobs"),
         (name = "assets", description = "Timeline, details and thumbnails"),
-        (name = "albums", description = "Albums and album folders"),
+        (name = "albums", description = "Albums, album folders and smart albums"),
     )
 )]
 pub struct ApiDoc;

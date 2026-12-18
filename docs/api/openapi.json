@@ -902,6 +902,15 @@
             }
           },
           {
+            "name": "smart_album",
+            "in": "query",
+            "description": "Only media matching this smart album's rule.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SmartAlbumId"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` of the previous page.",
@@ -1068,6 +1077,50 @@
               "text/event-stream": {
                 "schema": {
                   "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/facets": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Cameras, lenses and formats present in a library, most frequent first, for\nchoosing smart album criteria.",
+        "operationId": "facets",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facets"
                 }
               }
             }
@@ -1274,6 +1327,191 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/smart-albums": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Smart albums of a library, sorted by name.",
+        "operationId": "list_smart_albums",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SmartAlbum"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Creates a smart album from a rule.",
+        "operationId": "create_smart_album",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSmartAlbumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library or storage root",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/smart-albums/preview": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Counts the media a rule matches now, without saving it.",
+        "operationId": "preview_smart_rule",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleMatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library or storage root",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/tags": {
       "get": {
         "tags": [
@@ -1428,6 +1666,15 @@
             "schema": {
               "$ref": "#/components/schemas/AlbumId"
             }
+          },
+          {
+            "name": "smart_album",
+            "in": "query",
+            "description": "Only media matching this smart album's rule.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SmartAlbumId"
+            }
           }
         ],
         "responses": {
@@ -1540,6 +1787,135 @@
             "description": "Signed out"
           }
         }
+      }
+    },
+    "/api/v1/smart-albums/{smart_album_id}": {
+      "delete": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Deletes a smart album. Media are not affected.",
+        "operationId": "delete_smart_album",
+        "parameters": [
+          {
+            "name": "smart_album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SmartAlbumId"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "The revision the deletion is based on.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere (stale revision)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Renames a smart album and/or replaces its rule.",
+        "operationId": "update_smart_album",
+        "parameters": [
+          {
+            "name": "smart_album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SmartAlbumId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSmartAlbumRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or rule, nothing to change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere (stale revision) or name taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/api/v1/system": {
@@ -2096,6 +2472,30 @@
           }
         }
       },
+      "CameraCount": {
+        "type": "object",
+        "description": "A camera model with its make and the number of media taken with it.",
+        "required": [
+          "model",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "make": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
       "CaptureTimeSource": {
         "type": "string",
         "enum": [
@@ -2144,6 +2544,22 @@
           }
         }
       },
+      "CreateSmartAlbumRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "rule"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SmartRule"
+          }
+        },
+        "additionalProperties": false
+      },
       "DayCount": {
         "type": "object",
         "description": "Media per local capture day, in the timeline order.",
@@ -2189,6 +2605,35 @@
           "message": {
             "type": "string",
             "description": "Human-readable English message. Never contains secrets."
+          }
+        }
+      },
+      "Facets": {
+        "type": "object",
+        "description": "Values present in a library, for choosing rule criteria. Each list is sorted\nby frequency and holds at most [`MAX_FACET_VALUES`] entries.",
+        "required": [
+          "cameras",
+          "lenses",
+          "formats"
+        ],
+        "properties": {
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CameraCount"
+            }
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormatCount"
+            }
+          },
+          "lenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValueCount"
+            }
           }
         }
       },
@@ -2246,6 +2691,23 @@
           "any_local_folder",
           "allow_list"
         ]
+      },
+      "FormatCount": {
+        "type": "object",
+        "required": [
+          "format",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "format": {
+            "$ref": "#/components/schemas/MediaFormat"
+          }
+        }
       },
       "Health": {
         "type": "object",
@@ -2463,6 +2925,14 @@
         "format": "uuid",
         "description": "Identifier of one physical copy (file or object) of an asset."
       },
+      "LocationRule": {
+        "type": "string",
+        "description": "Whether a medium has a capture location (GPS coordinates).",
+        "enum": [
+          "known",
+          "unknown"
+        ]
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -2509,6 +2979,14 @@
           "video"
         ]
       },
+      "OnlineRule": {
+        "type": "string",
+        "description": "Whether an original can be read now.",
+        "enum": [
+          "online",
+          "offline"
+        ]
+      },
       "Presence": {
         "type": "string",
         "description": "Presence of one physical copy (location) of an asset.",
@@ -2523,6 +3001,20 @@
           "filesystem"
         ]
       },
+      "RuleMatch": {
+        "type": "object",
+        "description": "Number of media a rule currently matches.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "SessionState": {
         "type": "object",
         "required": [
@@ -2533,6 +3025,174 @@
             "type": "boolean"
           }
         }
+      },
+      "SmartAlbum": {
+        "type": "object",
+        "description": "A smart album: a named rule whose media are found anew on every view.",
+        "required": [
+          "id",
+          "library_id",
+          "name",
+          "rule",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SmartAlbumId"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Incremented by every change; sent back with changes (CAT-06).",
+            "minimum": 0
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SmartRule"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SmartAlbumId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a smart album (a saved rule)."
+      },
+      "SmartRule": {
+        "type": "object",
+        "description": "The rule of a smart album. Every criterion that is set must hold; a list\nmatches any of its values, except `tags`, which must all be present (each\nincluding the tags below it). Absent fields and empty lists do not restrict.",
+        "properties": {
+          "availability": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnlineRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Camera models as reported by the camera, any of.",
+            "default": []
+          },
+          "captured_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First local capture day `YYYY-MM-DD`, inclusive.",
+            "default": null
+          },
+          "captured_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last local capture day `YYYY-MM-DD`, inclusive.",
+            "default": null
+          },
+          "favorite": {
+            "type": "boolean",
+            "description": "Only favourites.",
+            "default": false
+          },
+          "flag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaFormat"
+            },
+            "description": "File formats, any of.",
+            "default": []
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KindFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "lenses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lens models, any of.",
+            "default": []
+          },
+          "location": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocationRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "min_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "At least this many stars (1 to 5).",
+            "default": null,
+            "minimum": 0
+          },
+          "storage_roots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageRootId"
+            },
+            "description": "Storage roots (sources) holding a present copy, any of.",
+            "default": []
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tag paths, all of.",
+            "default": []
+          }
+        },
+        "additionalProperties": false
       },
       "StorageRoot": {
         "type": "object",
@@ -2728,6 +3388,55 @@
           }
         },
         "additionalProperties": false
+      },
+      "UpdateSmartAlbumRequest": {
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The revision the change is based on.",
+            "minimum": 0
+          },
+          "rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SmartRule",
+                "description": "Replaces the whole rule."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ValueCount": {
+        "type": "object",
+        "required": [
+          "value",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "value": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -2761,7 +3470,7 @@
     },
     {
       "name": "albums",
-      "description": "Albums and album folders"
+      "description": "Albums, album folders and smart albums"
     }
   ]
 }

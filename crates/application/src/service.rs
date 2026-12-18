@@ -412,7 +412,7 @@ impl App {
             .ok_or_else(|| AppError::NotFound(format!("album {id}")))
     }
 
-    fn album_name(name: &str) -> AppResult<AlbumName> {
+    pub(crate) fn album_name(name: &str) -> AppResult<AlbumName> {
         AlbumName::new(name).map_err(|e| AppError::InvalidInput(e.to_string()))
     }
 
@@ -524,6 +524,7 @@ impl App {
 
     async fn check_timeline_filter(&self, library: LibraryId, mut filter: TimelineFilter) -> AppResult<TimelineFilter> {
         self.require_library(library).await?;
+        self.resolve_rule(library, &mut filter).await?;
         if filter
             .min_rating
             .is_some_and(|r| r == 0 || r > imgstow_domain::MAX_RATING)

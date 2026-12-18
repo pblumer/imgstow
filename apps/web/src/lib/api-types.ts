@@ -204,6 +204,15 @@ export type BatchUpdateResult = {
   updated: AssetVersion[];
 };
 
+/**
+ * A camera model with its make and the number of media taken with it.
+ */
+export type CameraCount = {
+  count: number;
+  make?: string | null;
+  model: string;
+};
+
 export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged";
 
 export type CreateAlbumRequest = {
@@ -214,6 +223,11 @@ export type CreateAlbumRequest = {
 
 export type CreateLibrary = {
   name: string;
+};
+
+export type CreateSmartAlbumRequest = {
+  name: string;
+  rule: SmartRule;
 };
 
 /**
@@ -244,6 +258,16 @@ export type ErrorDetail = {
    * Human-readable English message. Never contains secrets.
    */
   message: string;
+};
+
+/**
+ * Values present in a library, for choosing rule criteria. Each list is sorted
+ * by frequency and holds at most [`MAX_FACET_VALUES`] entries.
+ */
+export type Facets = {
+  cameras: CameraCount[];
+  formats: FormatCount[];
+  lenses: ValueCount[];
 };
 
 /**
@@ -279,6 +303,11 @@ export type FolderNode = {
 };
 
 export type FolderPolicyKind = "any_local_folder" | "allow_list";
+
+export type FormatCount = {
+  count: number;
+  format: MediaFormat;
+};
 
 export type Health = {
   /**
@@ -366,6 +395,11 @@ export type LibraryId = string;
  */
 export type LocationId = string;
 
+/**
+ * Whether a medium has a capture location (GPS coordinates).
+ */
+export type LocationRule = "known" | "unknown";
+
 export type LoginRequest = {
   /**
    * The access key printed by the server or handed over by the desktop host.
@@ -382,14 +416,95 @@ export type MediaFormat = "jpeg" | "png" | "webp" | "tiff" | "heif" | "avif" | "
 export type MediaKind = "image" | "raw" | "video";
 
 /**
+ * Whether an original can be read now.
+ */
+export type OnlineRule = "online" | "offline";
+
+/**
  * Presence of one physical copy (location) of an asset.
  */
 export type Presence = "present" | "missing";
 
 export type ProviderKind = "filesystem";
 
+/**
+ * Number of media a rule currently matches.
+ */
+export type RuleMatch = {
+  count: number;
+};
+
 export type SessionState = {
   authenticated: boolean;
+};
+
+/**
+ * A smart album: a named rule whose media are found anew on every view.
+ */
+export type SmartAlbum = {
+  created_at: string;
+  id: SmartAlbumId;
+  library_id: LibraryId;
+  name: string;
+  /**
+   * Incremented by every change; sent back with changes (CAT-06).
+   */
+  revision: number;
+  rule: SmartRule;
+  updated_at: string;
+};
+
+/**
+ * Identifier of a smart album (a saved rule).
+ */
+export type SmartAlbumId = string;
+
+/**
+ * The rule of a smart album. Every criterion that is set must hold; a list
+ * matches any of its values, except `tags`, which must all be present (each
+ * including the tags below it). Absent fields and empty lists do not restrict.
+ */
+export type SmartRule = {
+  availability?: OnlineRule | null;
+  /**
+   * Camera models as reported by the camera, any of.
+   */
+  cameras?: string[] | null;
+  /**
+   * First local capture day `YYYY-MM-DD`, inclusive.
+   */
+  captured_from?: string | null;
+  /**
+   * Last local capture day `YYYY-MM-DD`, inclusive.
+   */
+  captured_to?: string | null;
+  /**
+   * Only favourites.
+   */
+  favorite?: boolean | null;
+  flag?: Flag | null;
+  /**
+   * File formats, any of.
+   */
+  formats?: MediaFormat[] | null;
+  kind?: KindFilter | null;
+  /**
+   * Lens models, any of.
+   */
+  lenses?: string[] | null;
+  location?: LocationRule | null;
+  /**
+   * At least this many stars (1 to 5).
+   */
+  min_rating?: number | null;
+  /**
+   * Storage roots (sources) holding a present copy, any of.
+   */
+  storage_roots?: StorageRootId[] | null;
+  /**
+   * Tag paths, all of.
+   */
+  tags?: string[] | null;
 };
 
 export type StorageRoot = {
@@ -466,4 +581,18 @@ export type UpdateAlbumRequest = {
    * The revision the change is based on.
    */
   revision: number;
+};
+
+export type UpdateSmartAlbumRequest = {
+  name?: string | null;
+  /**
+   * The revision the change is based on.
+   */
+  revision: number;
+  rule?: SmartRule | null;
+};
+
+export type ValueCount = {
+  count: number;
+  value: string;
 };

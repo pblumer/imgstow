@@ -20,6 +20,7 @@ corrections are fine.
 | [0011](0011-timeline-by-local-day-with-random-access.md) | Timeline by local capture day, day counts and random access | Accepted |
 | [0012](0012-ratings-flags-tags-and-optimistic-concurrency.md) | Ratings, flags, tags and optimistic batch changes | Accepted |
 | [0013](0013-albums-and-album-folders.md) | Albums and album folders | Accepted |
+| [0014](0014-smart-albums-as-parameterized-rules.md) | Smart albums as parameterized rules | Accepted |
 
 Template:
 

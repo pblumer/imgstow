@@ -1,6 +1,6 @@
 <script lang="ts">
   import { albumTree } from '../lib/albums';
-  import type { Album, AlbumKind } from '../lib/api-types';
+  import type { Album, AlbumKind, SmartAlbum } from '../lib/api-types';
   import { tagTree } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import FolderTree from './FolderTree.svelte';
@@ -10,10 +10,14 @@
     onAddFolder,
     onNewAlbum,
     onEditAlbum,
+    onNewSmartAlbum,
+    onEditSmartAlbum,
   }: {
     onAddFolder: () => void;
     onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
     onEditAlbum: (album: Album) => void;
+    onNewSmartAlbum: () => void;
+    onEditSmartAlbum: (smart: SmartAlbum) => void;
   } = $props();
 
   const busyFolders = $derived(new Set(app.activeJobs.map((j) => j.storage_root_id)));
@@ -121,6 +125,50 @@
               title={app.t('album.edit', { name: album.name })}
               aria-label={app.t('album.edit', { name: album.name })}
               onclick={() => onEditAlbum(album)}
+            >
+              <Icon name="more" size={15} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+  <section>
+    <div class="heading">
+      <h2>{app.t('sidebar.smartAlbums')}</h2>
+      <button
+        class="icon-button small"
+        type="button"
+        title={app.t('smart.new')}
+        aria-label={app.t('smart.new')}
+        onclick={onNewSmartAlbum}
+      >
+        <Icon name="plus" size={15} />
+      </button>
+    </div>
+    {#if app.smartAlbums.length === 0}
+      <p class="hint">{app.t('sidebar.noSmartAlbums')}</p>
+    {:else}
+      <ul class="albums">
+        {#each app.smartAlbums as smart (smart.id)}
+          {@const current = app.view.kind === 'smart' && app.view.smart === smart.id}
+          <li class="row">
+            <button
+              class="item"
+              class:current
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              onclick={() => void app.showSmartAlbum(smart.id)}
+            >
+              <Icon name="smart" size={15} />
+              <span class="name">{smart.name}</span>
+            </button>
+            <button
+              class="icon-button small more"
+              type="button"
+              title={app.t('album.edit', { name: smart.name })}
+              aria-label={app.t('album.edit', { name: smart.name })}
+              onclick={() => onEditSmartAlbum(smart)}
             >
               <Icon name="more" size={15} />
             </button>

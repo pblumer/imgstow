@@ -67,6 +67,19 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/albums/{album_id}/items",
             post(routes::change_album_items).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
+        .route(
+            "/libraries/{library_id}/smart-albums",
+            get(routes::list_smart_albums).post(routes::create_smart_album),
+        )
+        .route(
+            "/libraries/{library_id}/smart-albums/preview",
+            post(routes::preview_smart_rule),
+        )
+        .route("/libraries/{library_id}/facets", get(routes::facets))
+        .route(
+            "/smart-albums/{smart_album_id}",
+            patch(routes::update_smart_album).delete(routes::delete_smart_album),
+        )
         .route("/folders/{folder_id}/scans", post(routes::start_scan))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))

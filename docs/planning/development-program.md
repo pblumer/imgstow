@@ -63,8 +63,11 @@ Order chosen by risk and dependency:
    transaction with revisions and visible conflicts, confirmation above 20 media,
    filters and a tag tree (LIB-03.2, LIB-03.4, CAT-06; ADR 0012). Albums in nested
    album folders, media in several albums, revisions for rename/move/delete, safe
-   deletion (LIB-03.1; ADR 0013). Open: smart albums, manual album order and covers,
-   indexes for rating/favourite filters at 1M.
+   deletion (LIB-03.1; ADR 0013). Smart albums as typed, parameterized rules (kind,
+   formats, capture period, cameras, lenses, location, rating, favourite, flag, tags,
+   availability, storage roots) with a live match count and revisions (LIB-03.2;
+   ADR 0014). Open: manual album order and covers, indexes for rating/favourite
+   filters at 1M, the smart album criteria "edited" (M2) and "import source" (item 6).
 5. Trash with retention; intent/journal protocol for the first write operations
    (LIB-03.6, CAT-05).
 6. Managed library with import copy and IMP-01 wizard (LIB-01.2, IMP-01).
@@ -123,7 +126,7 @@ Order chosen by risk and dependency:
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | In Progress (albums and folders; manual order and covers open) |
-| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all but smart albums) |
+| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done except the smart album criteria "edited" and "import source", which need M2 edits and the managed import) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Planned (keyset paging exists) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | | Planned |

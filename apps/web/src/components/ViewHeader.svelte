@@ -7,10 +7,26 @@
   import { GROUP_BY, type GroupBy } from '../lib/timeline';
   import { crumbs } from '../lib/tree';
   import { albumPath } from '../lib/albums';
-  import type { Album } from '../lib/api-types';
+  import type { Album, SmartAlbum } from '../lib/api-types';
+  import { describeRule } from '../lib/smart';
+  import { formatCapture } from '../lib/format';
   import Icon from './Icon.svelte';
 
-  let { onEditAlbum }: { onEditAlbum: (album: Album) => void } = $props();
+  let {
+    onEditAlbum,
+    onEditSmartAlbum,
+  }: { onEditAlbum: (album: Album) => void; onEditSmartAlbum: (smart: SmartAlbum) => void } = $props();
+  const smart = $derived(app.view.kind === 'smart' ? app.smartAlbum(app.view.smart) : undefined);
+  const ruleText = $derived(
+    smart
+      ? describeRule(
+          app,
+          smart.rule,
+          (day) => formatCapture(app.locale, `${day}T00:00:00`, 'short'),
+          (id) => app.folderName(id),
+        ).join(' · ')
+      : '',
+  );
   const album = $derived(app.view.kind === 'album' ? app.album(app.view.album) : undefined);
   const albumFolders = $derived(album ? albumPath(app.albums, album.id).slice(0, -1) : []);
 
@@ -36,6 +52,18 @@
     >
       <Icon name="more" size={16} />
     </button>
+  {:else if smart}
+    <h1>{smart.name}</h1>
+    <button
+      class="icon-button"
+      type="button"
+      title={app.t('album.edit', { name: smart.name })}
+      aria-label={app.t('album.edit', { name: smart.name })}
+      onclick={() => onEditSmartAlbum(smart)}
+    >
+      <Icon name="more" size={16} />
+    </button>
+    <span class="rule" title={ruleText}>{ruleText}</span>
   {:else if app.view.kind === 'tag'}
     <h1><span class="muted">{app.t('sidebar.tags')}:</span> {app.view.tag}</h1>
   {:else if app.view.kind === 'all' || !folder}
@@ -131,6 +159,15 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .rule {
+    flex-shrink: 0;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 12.5px;
   }
   .album-title {
     display: inline-flex;

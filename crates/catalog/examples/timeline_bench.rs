@@ -244,6 +244,76 @@ async fn main() {
         cat.list_albums(lib).await.unwrap();
     })
     .await;
+
+    // Smart album rules (LIB-03.2) and the facets offered for them.
+    measure("facets (cameras, lenses, formats)", || async {
+        cat.facets(lib, 500).await.unwrap();
+    })
+    .await;
+    let rules = [
+        (
+            "smart: one camera (1/8)",
+            SmartRule {
+                cameras: vec!["Cam 3".into()],
+                ..SmartRule::default()
+            },
+        ),
+        (
+            "smart: 2017, photos, 4+ stars",
+            SmartRule {
+                kind: Some(KindFilter::Photos),
+                captured_from: Some("2017-01-01".into()),
+                captured_to: Some("2017-12-31".into()),
+                min_rating: Some(4),
+                ..SmartRule::default()
+            },
+        ),
+        (
+            "smart: camera + lens + location",
+            SmartRule {
+                cameras: vec!["Cam 0".into(), "Cam 4".into()],
+                lenses: vec!["Lens 0".into()],
+                location: Some(LocationRule::Known),
+                ..SmartRule::default()
+            },
+        ),
+        (
+            "smart: storage root (all match)",
+            SmartRule {
+                storage_roots: vec![root.id],
+                ..SmartRule::default()
+            },
+        ),
+        (
+            "smart: available (all match)",
+            SmartRule {
+                availability: Some(OnlineRule::Online),
+                ..SmartRule::default()
+            },
+        ),
+        (
+            "smart: offline (none match)",
+            SmartRule {
+                availability: Some(OnlineRule::Offline),
+                ..SmartRule::default()
+            },
+        ),
+    ];
+    for (name, rule) in rules {
+        let filter = TimelineFilter {
+            rule: Some(rule),
+            ..TimelineFilter::default()
+        };
+        let filter = &filter;
+        measure(&format!("{name}: days"), || async {
+            cat.timeline_days(lib, filter).await.unwrap();
+        })
+        .await;
+        measure(&format!("{name}: first page + total"), || async {
+            cat.list_assets(lib, filter, &PageStart::Beginning, 200).await.unwrap();
+        })
+        .await;
+    }
     catalog.close().await;
 }
 
@@ -324,11 +394,19 @@ async fn generate(data_dir: &std::path::Path, library: LibraryId, root: StorageR
     .execute(&pool)
     .await
     .expect("locations");
-    sqlx::query("ANALYZE").execute(&pool).await.expect("analyze");
     // Organisation marks: ratings spread over 0..5, every 20th a favourite.
-    sqlx::query("UPDATE assets SET rating = (rowid * 7) % 6, favorite = (rowid % 20 = 0)")
-        .execute(&pool)
-        .await
-        .expect("marks");
+    // Camera metadata: 8 camera models, a lens on every third, a location on
+    // every fourth medium.
+    sqlx::query(
+        "UPDATE assets SET rating = (rowid * 7) % 6, favorite = (rowid % 20 = 0),
+            camera_make = 'Maker', camera_model = 'Cam ' || (rowid % 8),
+            lens_model = CASE WHEN rowid % 3 = 0 THEN 'Lens ' || (rowid % 5) END,
+            gps_latitude = CASE WHEN rowid % 4 = 0 THEN 47.0 END,
+            gps_longitude = CASE WHEN rowid % 4 = 0 THEN 8.5 END",
+    )
+    .execute(&pool)
+    .await
+    .expect("marks");
+    sqlx::query("ANALYZE").execute(&pool).await.expect("analyze");
     pool.close().await;
 }

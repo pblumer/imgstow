@@ -111,6 +111,29 @@ page requests; continuous scrolling 3 s at 30 px per frame: p95 frame time 16.7 
 no frame over 25 ms. Not yet measured with real cached thumbnails or on a 60 Hz
 reference device.
 
+## Update 2026-12-18 (M1, smart albums)
+
+Same benchmark, extended with synthetic camera metadata (8 camera models, a lens on
+every third and a location on every fourth record); values in ms (p50 / p95).
+
+| Query (summary of days · first page + total) | 100'000 | 1'000'000 |
+| --- | --- | --- |
+| Facets (cameras, lenses, formats) | 34 / 45 | 315 / 327 |
+| One camera (1/8 of the library) | 31 / 37 · 9 / 12 | 253 / 292 · 24 / 28 |
+| One year, photos, 4+ stars | 18 / 22 · 22 / 30 | 216 / 251 · 212 / 239 |
+| Two cameras + lens + location | 19 / 22 · 51 / 62 | 129 / 156 · 153 / 189 |
+| Available (all match) | 61 / 78 · 19 / 23 | 553 / 612 · 171 / 204 |
+| Offline (none match, all drives connected) | 0.3 / 0.9 · 0.8 / 1.3 | 0.4 / 1.0 · 0.6 / 1.2 |
+| One storage root (all match) | 158 / 180 · 204 / 272 | 1517 / 1679 · 2089 / 2401 |
+
+At 100k every rule stays below the 200 ms target. At 1M, rules that match a large
+part of the library count live and exceed it, the storage root criterion most (it
+scales with the matched media, like a recursive folder view of a whole root). The
+first availability check joined locations and roots per medium (400–800 ms at 100k);
+probing only media with an unavailable copy brought "offline" below 2 ms. Indexes on
+camera (with make), lens and format reduced the facets from 169 to 45 ms at 100k.
+Open: maintained counts or a search index (LIB-03.3) for large libraries.
+
 ## Deviations from the M0 gate
 
 - macOS and Windows: core tests run in CI, but no media tools, no app run, no
