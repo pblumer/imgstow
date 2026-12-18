@@ -134,6 +134,23 @@ probing only media with an unavailable copy brought "offline" below 2 ms. Indexe
 camera (with make), lens and format reduced the facets from 169 to 45 ms at 100k.
 Open: maintained counts or a search index (LIB-03.3) for large libraries.
 
+## Update 2026-12-18 (M1, trash)
+
+Same benchmark with 1 % of the records moved to the trash (1'200 and 10'200); values in
+ms (p50 / p95).
+
+| Query (summary of days · first page + total) | 100'000 | 1'000'000 |
+| --- | --- | --- |
+| Whole library with trashed media hidden | 11 / 14 · 16 / 20 | 10 / 11 · 16 / 17 |
+| Trash view | 5 / 7 · 13 / 15 | 21 / 24 · 33 / 36 |
+| Facets (partial indexes outside the trash) | 37 / 41 | 329 / 343 |
+| Move to trash (batches of 5000) | 71 ms for 1'200 | 1.4 s for 10'200 |
+| Remove for good (chunks of 1000, with exclusions) | 0.5 s for 1'200 | 2.5 s for 10'200 |
+
+The library summary stays a lookup in the maintained day counts, which now skip
+trashed media. Hiding the trash first made the facets miss their covering indexes
+(45 → 242 ms at 100k); partial indexes `WHERE trashed_at IS NULL` restored them.
+
 ## Deviations from the M0 gate
 
 - macOS and Windows: core tests run in CI, but no media tools, no app run, no
