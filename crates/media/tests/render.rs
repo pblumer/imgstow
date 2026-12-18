@@ -168,8 +168,11 @@ async fn broken_content_is_unsupported() {
 async fn missing_tools_are_unavailable_not_content_failures() {
     let r = MediaRenderer::detect(RenderTools {
         vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
+        vipsheader: "imgstow-missing-vipsheader".into(),
         ffmpeg: "imgstow-missing-ffmpeg".into(),
         timeout: std::time::Duration::from_secs(5),
+        max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
+        max_image_bytes: imgstow_metadata::limits::MAX_IMAGE_BYTES,
     })
     .await;
     assert!(r.generator().contains("vips-missing") && r.generator().contains("ffmpeg-missing"));
@@ -185,4 +188,127 @@ async fn missing_tools_are_unavailable_not_content_failures() {
         .unwrap_err();
     assert!(matches!(err, AppError::InvalidInput(_)));
     assert!(r.tools().await.iter().all(|t| !t.available));
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// A PNG that claims 60'000 × 60'000 pixels in a file of a few dozen bytes.
+fn png_bomb(path: &Path) {
+    let mut ihdr = b"IHDR".to_vec();
+    ihdr.extend(60_000u32.to_be_bytes());
+    ihdr.extend(60_000u32.to_be_bytes());
+    ihdr.extend([8, 0, 0, 0, 0]); // 8-bit greyscale
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(13u32.to_be_bytes());
+    png.extend(&ihdr);
+    png.extend(crc32(&ihdr).to_be_bytes());
+    png.extend(0u32.to_be_bytes());
+    png.extend(b"IEND");
+    png.extend(crc32(b"IEND").to_be_bytes());
+    std::fs::write(path, png).unwrap();
+}
+
+/// SEC-01.3: oversized rasters and files are refused before any decoder runs.
+/// The tools are deliberately missing: a decode attempt would report them as
+/// unavailable, so a content refusal proves that nothing was started.
+#[tokio::test]
+async fn decompression_bombs_and_huge_files_are_refused_before_decoding() {
+    let tools = RenderTools {
+        vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
+        vipsheader: "imgstow-missing-vipsheader".into(),
+        ffmpeg: "imgstow-missing-ffmpeg".into(),
+        timeout: std::time::Duration::from_secs(5),
+        max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
+        max_image_bytes: imgstow_metadata::limits::MAX_IMAGE_BYTES,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let bomb = dir.path().join("bomb.png");
+    png_bomb(&bomb);
+    let r = MediaRenderer::detect(tools.clone()).await;
+    let err = r
+        .render(&bomb, MediaFormat::Png, 320, &dir.path().join("x.jpg"))
+        .await
+        .unwrap_err();
+    match err {
+        AppError::Unsupported(reason) => assert!(reason.contains("3600 MP"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!dir.path().join("x.jpg").exists());
+
+    let small = MediaRenderer::detect(RenderTools {
+        max_image_bytes: 16,
+        ..tools
+    })
+    .await;
+    let err = small
+        .render(
+            &fixture("no-exif.png"),
+            MediaFormat::Png,
+            320,
+            &dir.path().join("y.jpg"),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AppError::Unsupported(r) if r.contains("too large")),
+        "{err:?}"
+    );
+}
+
+/// With libvips installed, the bomb is still refused (the check comes first)
+/// and a normal image within the limits renders.
+#[tokio::test]
+async fn limits_leave_normal_images_alone() {
+    if !have("vipsthumbnail") {
+        return;
+    }
+    let r = MediaRenderer::detect(RenderTools::discover(None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let bomb = dir.path().join("bomb.png");
+    png_bomb(&bomb);
+    assert!(matches!(
+        r.render(&bomb, MediaFormat::Png, 320, &dir.path().join("b.jpg")).await,
+        Err(AppError::Unsupported(_))
+    ));
+    r.render(
+        &fixture("no-exif.png"),
+        MediaFormat::Png,
+        64,
+        &dir.path().join("ok.jpg"),
+    )
+    .await
+    .unwrap();
+}
+
+/// SEC-01.3: content that only an untrusted libvips loader can read (here
+/// SVG behind a .jpg name) is not decoded for a non-RAW format.
+#[tokio::test]
+async fn untrusted_loaders_are_not_used_for_disguised_files() {
+    if !have("vipsthumbnail") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("fake.jpg");
+    std::fs::write(
+        &fake,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>"#,
+    )
+    .unwrap();
+    let r = MediaRenderer::detect(RenderTools::discover(None)).await;
+    let out = dir.path().join("x.jpg");
+    assert!(r.render(&fake, MediaFormat::Jpeg, 64, &out).await.is_err());
+    assert!(!out.exists() || std::fs::metadata(&out).unwrap().len() == 0);
 }

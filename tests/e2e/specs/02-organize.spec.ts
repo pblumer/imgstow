@@ -1,0 +1,90 @@
+// Rating, favourite, tags, albums, filters and smart albums (QA-04: search,
+// album, rating). Everything is catalog data; originals stay untouched.
+import { expect, test, type Page } from '@playwright/test';
+import { count, setUpLibrary, snapshot, startServer, type Server } from '../support/server';
+
+test.describe.configure({ mode: 'serial' });
+
+let server: Server;
+let page: Page;
+let before: Record<string, string>;
+
+test.beforeAll(async ({ browser }) => {
+  server = await startServer();
+  before = snapshot(server.media);
+  page = await browser.newPage();
+  await setUpLibrary(page, server);
+});
+
+test.afterAll(async () => {
+  await page.close();
+  await server.stop();
+});
+
+const details = () => page.getByRole('complementary', { name: 'Details' });
+
+test('rating, favourite and a tag are saved', async () => {
+  await page.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await details().getByRole('button', { name: '4 stars' }).click();
+  await details().getByRole('button', { name: 'Favourite' }).click();
+  await expect(details().getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true');
+  await details().getByRole('combobox', { name: 'Add tag' }).fill('Holiday/Rome');
+  await details().getByRole('button', { name: 'Add tag' }).click();
+  await expect(details()).toContainText('Holiday/Rome');
+
+  // Survives a reload: it is stored, not just shown.
+  await page.reload();
+  await page.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await expect(details().getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('filters narrow the view', async () => {
+  await page.getByRole('combobox', { name: 'Rating' }).selectOption('3');
+  await expect(count(page)).toHaveText('1 item');
+  await page.getByRole('combobox', { name: 'Rating' }).selectOption('0');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('videos');
+  await expect(count(page)).toHaveText('1 item');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('all');
+  await expect(count(page)).toHaveText('8 items');
+
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: /^Favourites/ }).click();
+  await expect(count(page)).toHaveText('1 item');
+  await nav.getByRole('button', { name: /^Holiday/ }).click();
+  await expect(count(page)).toHaveText('1 item');
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  await expect(count(page)).toHaveText('8 items');
+});
+
+test('an album is created and filled', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'New album', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New album' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Best of');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  // A new album opens at once, empty.
+  await expect(count(page)).toHaveText('0 items');
+
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  await page.getByRole('option', { name: /^photo\.avif/ }).click();
+  await details().getByRole('combobox', { name: 'Add to album' }).selectOption({ label: 'Best of' });
+  await details().getByRole('button', { name: 'Add to album' }).click();
+  await nav.getByRole('button', { name: /^Best of/ }).click();
+  await expect(count(page)).toHaveText('1 item');
+  await expect(page.getByRole('option', { name: /^photo\.avif/ })).toBeVisible();
+});
+
+test('a smart album follows its rule', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'New smart album' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New smart album' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Only videos');
+  await dialog.getByRole('combobox', { name: 'Media type' }).selectOption('videos');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await nav.getByRole('button', { name: /^Only videos/ }).click();
+  await expect(count(page)).toHaveText('1 item');
+});
+
+test('originals are never changed', async () => {
+  expect(snapshot(server.media)).toEqual(before);
+});

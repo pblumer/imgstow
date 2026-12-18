@@ -19,6 +19,8 @@ use imgstow_application::model::ToolStatus;
 use imgstow_application::ports::ThumbnailRenderer;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{MediaFormat, MediaKind};
+use imgstow_metadata::limits;
+use imgstow_metadata::probe;
 use imgstow_metadata::process::{self, VipsPath};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -30,8 +32,13 @@ pub const EDGE_RANGE: std::ops::RangeInclusive<u32> = 16..=4096;
 #[derive(Debug, Clone)]
 pub struct RenderTools {
     pub vipsthumbnail: PathBuf,
+    /// Reads image headers when the size is not known in-process.
+    pub vipsheader: PathBuf,
     pub ffmpeg: PathBuf,
     pub timeout: Duration,
+    /// Decode limits (SEC-01.3); see [`imgstow_metadata::limits`].
+    pub max_image_pixels: u64,
+    pub max_image_bytes: u64,
 }
 
 impl RenderTools {
@@ -39,8 +46,11 @@ impl RenderTools {
     pub fn discover(bundled_dir: Option<&Path>) -> Self {
         Self {
             vipsthumbnail: process::find_tool("vipsthumbnail", bundled_dir),
+            vipsheader: process::find_tool("vipsheader", bundled_dir),
             ffmpeg: process::find_tool("ffmpeg", bundled_dir),
             timeout: Duration::from_secs(60),
+            max_image_pixels: limits::MAX_IMAGE_PIXELS,
+            max_image_bytes: limits::MAX_IMAGE_BYTES,
         }
     }
 }
@@ -68,8 +78,38 @@ impl MediaRenderer {
         Self { tools, generator }
     }
 
-    async fn render_image(&self, file: &Path, max_edge: u32, output: &Path) -> AppResult<()> {
+    /// Refuses images beyond the decode limits before any pixel is decoded:
+    /// the size comes from the header (in-process, or `vipsheader`, which
+    /// reads the header only).
+    async fn check_image_limits(&self, file: &Path, format: MediaFormat, input: &VipsPath) -> AppResult<()> {
+        let bytes = tokio::fs::metadata(file).await.map_err(AppError::internal)?.len();
+        let path = file.to_path_buf();
+        let mut dimensions = tokio::task::spawn_blocking(move || limits::header_dimensions(&path))
+            .await
+            .map_err(AppError::internal)?;
+        if dimensions.is_none() && bytes <= self.tools.max_image_bytes {
+            let args: Vec<OsString> = vec!["-a".into(), input.path().as_os_str().to_owned()];
+            // A header that libvips cannot read fails the thumbnail below anyway.
+            let env = limits::vips_env(format);
+            if let Ok(out) = process::run_with_env(&self.tools.vipsheader, &args, env, self.tools.timeout).await {
+                let header = probe::parse_vipsheader(&String::from_utf8_lossy(&out.stdout));
+                dimensions = header.width.zip(header.height);
+            }
+        }
+        match limits::image_refusal(
+            bytes,
+            dimensions,
+            self.tools.max_image_pixels,
+            self.tools.max_image_bytes,
+        ) {
+            Some(reason) => Err(AppError::Unsupported(reason)),
+            None => Ok(()),
+        }
+    }
+
+    async fn render_image(&self, file: &Path, format: MediaFormat, max_edge: u32, output: &Path) -> AppResult<()> {
         let input = VipsPath::new(file)?;
+        self.check_image_limits(file, format, &input).await?;
         let mut target = output.as_os_str().to_owned();
         target.push("[Q=82,strip]");
         let args: Vec<OsString> = vec![
@@ -80,7 +120,8 @@ impl MediaRenderer {
             "-o".into(),
             target,
         ];
-        process::run(&self.tools.vipsthumbnail, &args, self.tools.timeout).await?;
+        let env = limits::vips_env(format);
+        process::run_with_env(&self.tools.vipsthumbnail, &args, env, self.tools.timeout).await?;
         Ok(())
     }
 
@@ -90,36 +131,46 @@ impl MediaRenderer {
         let filter = format!(
             "thumbnail=n=60,scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
         );
-        let args: Vec<OsString> = ["-nostdin", "-v", "error", "-threads", "2", "-i"]
+        let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
+        let args: Vec<OsString> = [
+            "-nostdin",
+            "-v",
+            "error",
+            "-threads",
+            "2",
+            "-max_pixels",
+            &max_pixels,
+            "-i",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .chain([input])
+        .chain(
+            [
+                "-map",
+                "0:v:0",
+                "-an",
+                "-sn",
+                "-dn",
+                "-vf",
+                &filter,
+                "-frames:v",
+                "1",
+                "-update",
+                "1",
+                "-c:v",
+                "mjpeg",
+                "-q:v",
+                "3",
+                "-f",
+                "image2",
+                "-y",
+            ]
             .into_iter()
-            .map(OsString::from)
-            .chain([input])
-            .chain(
-                [
-                    "-map",
-                    "0:v:0",
-                    "-an",
-                    "-sn",
-                    "-dn",
-                    "-vf",
-                    &filter,
-                    "-frames:v",
-                    "1",
-                    "-update",
-                    "1",
-                    "-c:v",
-                    "mjpeg",
-                    "-q:v",
-                    "3",
-                    "-f",
-                    "image2",
-                    "-y",
-                ]
-                .into_iter()
-                .map(OsString::from),
-            )
-            .chain([output.as_os_str().to_owned()])
-            .collect();
+            .map(OsString::from),
+        )
+        .chain([output.as_os_str().to_owned()])
+        .collect();
         process::run(&self.tools.ffmpeg, &args, self.tools.timeout).await?;
         Ok(())
     }
@@ -138,7 +189,7 @@ impl ThumbnailRenderer for MediaRenderer {
             )));
         }
         match format.kind() {
-            MediaKind::Image | MediaKind::Raw => self.render_image(file, max_edge, output).await?,
+            MediaKind::Image | MediaKind::Raw => self.render_image(file, format, max_edge, output).await?,
             MediaKind::Video => self.render_video(file, max_edge, output).await?,
         }
         // A tool that exits successfully without producing output is a content failure.

@@ -203,9 +203,12 @@ PR #8); managed folders and imports with plan (dry run), per-file journal, recov
 and resume (ADR 0016, PR #9); bit-identical duplicates with comparison, suggestion,
 keep-and-trash with merged organisation and "intended" groups (ADR 0017, branch
 PR #10); metadata-only export with manifest, JSON/CSV and XMP sidecars, atomic and
-recoverable (ADR 0018, branch `claude/m1-export`).
-Next: applying an export to a library (roundtrip), full export, automated E2E (the CDP scripts used so far live only in the session
-scratchpad), synthetic HEIC fixture.
+recoverable (ADR 0018, PR #11); browser E2E suite with Playwright in `tests/e2e` and CI,
+decode limits (pixels, bytes, FFmpeg max_pixels, libvips untrusted loaders blocked
+except for RAW) and two client fixes for jobs that finish before their start response
+(ADR 0019, branch `claude/m1-e2e`).
+Next: applying an export to a library (roundtrip), full export, desktop E2E, synthetic
+HEIC fixture.
 
 ## Environment notes
 

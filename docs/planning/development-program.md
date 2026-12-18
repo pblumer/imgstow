@@ -89,7 +89,11 @@ Order chosen by risk and dependency:
    ADR 0018, `docs/formats/export-v1.md`). Open: applying an export to a library
    (roundtrip into a catalog), full export with originals, sidecars next to managed
    files with merge (LIB-04.3).
-9. Automated E2E suite (QA-04), decode limits for untrusted media (SEC-01.3).
+9. DONE — automated browser E2E suite with Playwright in `tests/e2e`, run in CI
+   against the real server and reproducible media (QA-04); decode limits for
+   untrusted media: pixel and byte limits before decoding, FFmpeg `-max_pixels`,
+   libvips untrusted loaders blocked except for RAW, two decoder threads (SEC-01.3;
+   ADR 0019). Open: desktop E2E, per-process memory caps, fuzzing (QA-06).
 
 ## Requirements
 
@@ -193,7 +197,7 @@ Order chosen by risk and dependency:
 | IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |
-| SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation and timeouts; explicit limits and sandboxing planned |
+| SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation, timeouts, pixel/byte limits, untrusted libvips loaders blocked (ADR 0019); per-process memory caps and sandboxing planned |
 | SEC-01.4 | Log redaction, default offline, documented outbound connections, no telemetry | M0 | | Implemented |
 | SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | In Progress: threat model, cargo-deny, npm audit; SBOM/notices M7 |
 | OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | In Progress: consistent catalog snapshot (`backup_to`) verified |
@@ -234,7 +238,7 @@ Order chosen by risk and dependency:
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
 | QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |
-| QA-04 | Web and desktop E2E with reproducible media | M1 | In Progress: manual CDP runs |
+| QA-04 | Web and desktop E2E with reproducible media | M1 | In Progress: web suite with Playwright in CI (`tests/e2e`, ADR 0019); desktop E2E open |
 | QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
 | QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Planned |
 

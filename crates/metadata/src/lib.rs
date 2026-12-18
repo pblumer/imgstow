@@ -11,6 +11,7 @@
 //! Decoders for untrusted media run out of process; see [`process`].
 
 pub mod exif;
+pub mod limits;
 pub mod probe;
 pub mod process;
 
@@ -96,7 +97,8 @@ impl MediaMetadataReader {
             None => {
                 let vips_path = process::VipsPath::new(file)?;
                 let args: Vec<OsString> = vec!["-a".into(), vips_path.path().as_os_str().to_owned()];
-                match process::run(&self.tools.vipsheader, &args, self.tools.timeout).await {
+                let env = limits::vips_env(format);
+                match process::run_with_env(&self.tools.vipsheader, &args, env, self.tools.timeout).await {
                     Ok(out) => Some(probe::parse_vipsheader(&String::from_utf8_lossy(&out.stdout))),
                     Err(e) => {
                         metadata

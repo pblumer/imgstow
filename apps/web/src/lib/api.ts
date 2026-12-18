@@ -349,6 +349,10 @@ export function eventsUrl(library: string): string {
 export function upsertJob(jobs: readonly Job[], job: Job): Job[] {
   const index = jobs.findIndex((j) => j.id === job.id);
   if (index < 0) return [job, ...jobs];
+  // A finished job never runs again: an older "running" snapshot (e.g. the
+  // response to the start request arriving after the job's final event) must
+  // not replace the final state.
+  if (!isActive(jobs[index]!) && isActive(job)) return [...jobs];
   const next = [...jobs];
   next[index] = job;
   return next;
