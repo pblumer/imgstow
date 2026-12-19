@@ -44,6 +44,10 @@ import type {
   DuplicateResolution,
   DuplicateSummary,
   Export,
+  EditRecipe,
+  EditRevision,
+  EditStep,
+  EditVariant,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -351,6 +355,55 @@ export class Api {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/uploads`, { target_root_id: target });
   }
   /** Sends one file; its bytes are streamed as the request body. */
+  editVariants(asset: string): Promise<EditVariant[]> {
+    return this.request('GET', `/assets/${encodeURIComponent(asset)}/edits`);
+  }
+  createEditVariant(asset: string, name: string, recipe?: EditRecipe): Promise<EditVariant> {
+    return this.request('POST', `/assets/${encodeURIComponent(asset)}/edits`, recipe ? { name, recipe } : { name });
+  }
+  saveEdit(variant: string, revision: number, recipe: EditRecipe): Promise<EditVariant> {
+    return this.request('PUT', `/edits/${encodeURIComponent(variant)}/recipe`, { revision, recipe });
+  }
+  stepEdit(variant: string, revision: number, step: EditStep): Promise<EditVariant> {
+    return this.request('POST', `/edits/${encodeURIComponent(variant)}/steps`, { revision, step });
+  }
+  renameEditVariant(variant: string, revision: number, name: string): Promise<EditVariant> {
+    return this.request('PATCH', `/edits/${encodeURIComponent(variant)}`, { revision, name });
+  }
+  deleteEditVariant(variant: string, revision: number): Promise<void> {
+    return this.request('DELETE', `/edits/${encodeURIComponent(variant)}?revision=${revision}`);
+  }
+  editHistory(variant: string): Promise<EditRevision[]> {
+    return this.request('GET', `/edits/${encodeURIComponent(variant)}/history`);
+  }
+  /** The photo with a recipe applied, as a JPEG; abort it when a newer one is wanted. */
+  async editPreview(asset: string, recipe: EditRecipe, maxEdge: number, signal?: AbortSignal): Promise<Blob> {
+    let response: Response;
+    try {
+      response = await this.fetcher(`${API_BASE}/assets/${encodeURIComponent(asset)}/edit-preview`, {
+        method: 'POST',
+        headers: { Accept: 'image/jpeg', 'Content-Type': 'application/json', [REQUEST_HEADER]: '1' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ recipe, max_edge: maxEdge }),
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new ApiError(0, 'network', 'the imgstow service cannot be reached');
+    }
+    if (!response.ok) {
+      if (response.status === 401) this.onUnauthenticated();
+      let payload: unknown = null;
+      try {
+        payload = await response.json();
+      } catch {
+        // not JSON
+      }
+      if (isErrorBody(payload)) throw new ApiError(response.status, payload.error.code, payload.error.message);
+      throw new ApiError(response.status, 'http', `request failed with status ${response.status}`);
+    }
+    return response.blob();
+  }
   uploadFile(upload: string, file: Blob, name: string, signal?: AbortSignal): Promise<UploadedFile> {
     const path = `/uploads/${encodeURIComponent(upload)}/files/${encodeURIComponent(name)}`;
     return this.request('PUT', path, undefined, { body: file, signal });
