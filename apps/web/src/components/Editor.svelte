@@ -4,6 +4,7 @@
   // aspect ratios, tone curves, a live histogram, before/after, classic auto
   // tone, undo/redo and variants. Every committed change is a saved revision;
   // the original is never touched.
+  import { tick } from 'svelte';
   import { ApiError, previewUrl } from '../lib/api';
   import type { CropRect, EditVariant } from '../lib/api-types';
   import { centredCrop, dragCrop, FULL, isFull, tidy, type Handle } from '../lib/crop';
@@ -26,6 +27,7 @@
   } from '../lib/recipe';
   import type { MessageKey } from '../lib/messages';
   import { app } from '../lib/state.svelte';
+  import EditorPresets from './EditorPresets.svelte';
   import Icon from './Icon.svelte';
 
   /** Longer edge of the live preview (ADR 0033: rendering time grows with the pixels). */
@@ -94,6 +96,7 @@
     draft = normalize(variant?.recipe);
     cropping = false;
     render();
+    keepFocus();
   }
 
   function render() {
@@ -161,6 +164,16 @@
   function replace(saved: EditVariant) {
     variants = variants.map((v) => (v.id === saved.id ? saved : v));
     if (variant?.id === saved.id) variant = saved;
+    keepFocus();
+  }
+
+  /** A button that disables itself (undo at the start, reset) drops the focus:
+   * take it back so the keyboard (Escape, Ctrl+Z) keeps working. */
+  function keepFocus() {
+    void tick().then(() => {
+      const active = document.activeElement as HTMLButtonElement | null;
+      if (root && (!root.contains(active) || active?.disabled)) root.focus({ preventScroll: true });
+    });
   }
 
   async function failed(err: unknown, id: string) {
@@ -531,6 +544,8 @@
             <p class="muted">{app.t('editor.revision', { head: variant.head, latest: variant.latest })}</p>
           {/if}
         </section>
+
+        <EditorPresets {draft} onapply={commit} />
 
         <section aria-label={app.t('editor.histogram')}>
           <svg class="histogram" viewBox="0 0 256 80" role="img" aria-label={app.t('editor.histogram')}>

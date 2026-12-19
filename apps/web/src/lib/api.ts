@@ -49,6 +49,9 @@ import type {
   EditRevision,
   EditStep,
   EditVariant,
+  EditPreset,
+  PresetFile,
+  PresetUpdate,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -380,6 +383,32 @@ export class Api {
   }
   editHistory(variant: string): Promise<EditRevision[]> {
     return this.request('GET', `/edits/${encodeURIComponent(variant)}/history`);
+  }
+  editPresets(): Promise<EditPreset[]> {
+    return this.request('GET', '/edit-presets');
+  }
+  createEditPreset(name: string, recipe: EditRecipe): Promise<EditPreset> {
+    return this.request('POST', '/edit-presets', { name, recipe });
+  }
+  updateEditPreset(id: string, update: PresetUpdate): Promise<EditPreset> {
+    return this.request('PATCH', `/edit-presets/${encodeURIComponent(id)}`, update);
+  }
+  deleteEditPreset(id: string, revision: number): Promise<void> {
+    return this.request('DELETE', `/edit-presets/${encodeURIComponent(id)}?revision=${revision}`);
+  }
+  /** The preset as a file to share. */
+  exportEditPreset(id: string): Promise<PresetFile> {
+    return this.request('GET', `/edit-presets/${encodeURIComponent(id)}/file`);
+  }
+  importEditPreset(file: unknown): Promise<EditPreset> {
+    return this.request('POST', '/edit-presets/import', file);
+  }
+  applyEditPreset(library: string, preset: string, assets: string[], variantName: string): Promise<Job> {
+    return this.request(
+      'POST',
+      `/libraries/${encodeURIComponent(library)}/edit-presets/${encodeURIComponent(preset)}/apply`,
+      { assets, variant_name: variantName },
+    );
   }
   /** The photo with a recipe applied, as a JPEG; abort it when a newer one is wanted. */
   async editPreview(asset: string, recipe: EditRecipe, maxEdge: number, signal?: AbortSignal): Promise<Blob> {

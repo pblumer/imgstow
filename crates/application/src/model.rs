@@ -1142,6 +1142,8 @@ pub enum JobKind {
     Integrity,
     /// Export of rendered photos with their edits (ADR 0035).
     PhotoExport,
+    /// An edit preset applied to many photos (ADR 0037).
+    ApplyPreset,
 }
 
 impl JobKind {
@@ -1154,6 +1156,7 @@ impl JobKind {
             Self::ApplyExport => "apply_export",
             Self::Integrity => "integrity",
             Self::PhotoExport => "photo_export",
+            Self::ApplyPreset => "apply_preset",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1165,6 +1168,7 @@ impl JobKind {
             "apply_export" => Some(Self::ApplyExport),
             "integrity" => Some(Self::Integrity),
             "photo_export" => Some(Self::PhotoExport),
+            "apply_preset" => Some(Self::ApplyPreset),
             _ => None,
         }
     }

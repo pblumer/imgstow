@@ -6,6 +6,7 @@ import type {
   AssetDetail,
   AssetSummary,
   PhotoExportItem,
+  EditPreset,
   FolderNode,
   Job,
   JobItemIssue,
@@ -1093,6 +1094,43 @@ export class AppState {
         .filter((t) => this.loadedAsset(t.id)?.kind !== 'video')
         .map((t) => ({ asset: t.id }));
     if (chosen.length > 0) this.photoExport = chosen;
+  }
+
+  /** Edit presets (EDIT-01), sorted by name; loaded when the editor or the apply dialog opens. */
+  presets = $state.raw<EditPreset[]>([]);
+
+  async loadPresets(): Promise<void> {
+    try {
+      this.presets = await this.api.editPresets();
+    } catch (err) {
+      this.showNotice(this.describeError(err));
+    }
+  }
+
+  /** Photos waiting for the apply-preset dialog; the dialog takes them. */
+  presetTargets = $state.raw<string[] | null>(null);
+
+  /** Opens the apply-preset dialog for the selection (videos left out). */
+  choosePreset(): void {
+    const chosen = this.targets()
+      .filter((t) => this.loadedAsset(t.id)?.kind !== 'video')
+      .map((t) => t.id);
+    if (chosen.length > 0) this.presetTargets = chosen;
+  }
+
+  /** Applies a preset to photos as a job; returns false when it could not start. */
+  async applyPreset(preset: string, assets: string[]): Promise<boolean> {
+    const library = this.libraryId;
+    if (!library) return false;
+    try {
+      const job = await this.api.applyEditPreset(library, preset, assets, this.t('editor.defaultName'));
+      this.jobs = upsertJob(this.jobs, job);
+      this.schedulePollWithoutEvents();
+      return true;
+    } catch (err) {
+      this.showNotice(this.describeError(err));
+      return false;
+    }
   }
 
   private loadedAsset(id: string): AssetSummary | undefined {

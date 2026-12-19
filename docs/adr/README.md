@@ -43,6 +43,7 @@ corrections are fine.
 | [0034](0034-edit-variants-and-revisions.md) | Edit variants and revisions | Accepted |
 | [0035](0035-photo-export.md) | Export of edited photos | Accepted |
 | [0036](0036-edited-thumbnails.md) | Edited photos in the grid and the viewer | Accepted |
+| [0037](0037-edit-presets.md) | Edit presets | Accepted |
 
 Template:
 

@@ -56,6 +56,17 @@ export function normalize(recipe: EditRecipe | null | undefined): FullRecipe {
   return out;
 }
 
+/** `current` with the look of a preset: the geometry stays, everything else is replaced (ADR 0037). */
+export function withLook(current: FullRecipe, look: EditRecipe): FullRecipe {
+  return { ...normalize(look), version: current.version, geometry: clone(current.geometry) };
+}
+
+/** The file name of a downloaded preset. */
+export function presetFileName(name: string): string {
+  const stem = name.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${stem || 'preset'}.imgstow-preset.json`;
+}
+
 export function sameRecipe(a: FullRecipe, b: FullRecipe): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }

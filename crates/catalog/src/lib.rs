@@ -15,6 +15,7 @@ mod exports;
 mod fsguard;
 mod imports;
 mod integrity;
+mod presets;
 mod repo;
 mod smart;
 mod trash;

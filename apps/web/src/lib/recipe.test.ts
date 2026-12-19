@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoTone, flip, neutralRecipe, normalize, rotate, SLIDERS, withSlider } from './recipe';
+import { autoTone, flip, neutralRecipe, normalize, presetFileName, rotate, SLIDERS, withLook, withSlider } from './recipe';
 
 describe('recipes in the editor', () => {
   it('fill every section from a sparse server recipe', () => {
@@ -50,5 +50,26 @@ describe('recipes in the editor', () => {
     const r = autoTone(neutralRecipe(), lum);
     expect(r.light.blacks).toBe(Math.round((-8 / 63 / 0.15) * 100));
     expect(r.light.whites).toBe(Math.round(((1 - 55 / 63) / 0.15) * 100));
+  });
+});
+
+describe('presets', () => {
+  it('replace the look and keep the photo’s geometry', () => {
+    const photo = neutralRecipe();
+    photo.geometry.quarter_turns = 1;
+    photo.geometry.crop = { x: 0, y: 0, width: 0.5, height: 1 };
+    photo.light.contrast = 40;
+    const look = { version: 1, light: { exposure: 1 }, color: { black_and_white: true } } as never;
+    const next = withLook(photo, look);
+    expect(next.geometry).toEqual(photo.geometry);
+    expect(next.geometry).not.toBe(photo.geometry);
+    expect(next.light.exposure).toBe(1);
+    expect(next.light.contrast).toBe(0);
+    expect(next.color.black_and_white).toBe(true);
+  });
+
+  it('get safe file names', () => {
+    expect(presetFileName('Warm & soft')).toBe('Warm-soft.imgstow-preset.json');
+    expect(presetFileName('«»')).toBe('preset.imgstow-preset.json');
   });
 });

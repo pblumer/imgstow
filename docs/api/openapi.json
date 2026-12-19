@@ -764,6 +764,316 @@
         ]
       }
     },
+    "/api/v1/edit-presets": {
+      "get": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "All presets, sorted by name.",
+        "operationId": "list_presets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EditPreset"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Saves a look as a preset; crop and rotation are not part of it.",
+        "operationId": "create_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEditPreset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditPreset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or recipe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken or too many presets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edit-presets/import": {
+      "post": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Adds a preset from a preset file; a taken name gets a number.",
+        "operationId": "import_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditPreset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a preset file, or made by a newer version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many presets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edit-presets/{preset_id}": {
+      "delete": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Deletes a preset; photos it was applied to keep their edits.",
+        "operationId": "delete_preset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditPresetId"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "The revision the deletion is based on.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere in the meantime",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Renames a preset or replaces its look.",
+        "operationId": "update_preset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditPresetId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditPreset"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken or changed elsewhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edit-presets/{preset_id}/file": {
+      "get": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "A preset as a JSON file to share (download).",
+        "operationId": "export_preset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditPresetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetFile"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/edits/{variant_id}": {
       "delete": {
         "tags": [
@@ -2742,6 +3052,77 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DuplicateSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/edit-presets/{preset_id}/apply": {
+      "post": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Applies a preset to photos of a library as a job. Each photo keeps its\ncrop and rotation and gets a new revision it can undo; videos are skipped.",
+        "operationId": "apply_preset",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditPresetId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyPresetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -5423,6 +5804,27 @@
           "export_wins"
         ]
       },
+      "ApplyPresetRequest": {
+        "type": "object",
+        "description": "Photos to apply a preset to.",
+        "required": [
+          "assets",
+          "variant_name"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          "variant_name": {
+            "type": "string",
+            "description": "Name of the variant created for photos that have none yet."
+          }
+        },
+        "additionalProperties": false
+      },
       "AssetChangeRequest": {
         "type": "object",
         "description": "Changes for several media at once. Absent fields stay unchanged.",
@@ -6005,6 +6407,23 @@
         },
         "additionalProperties": false
       },
+      "CreateEditPreset": {
+        "type": "object",
+        "required": [
+          "name",
+          "recipe"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe",
+            "description": "The look to save; its geometry (crop, rotation) is dropped."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateEditVariant": {
         "type": "object",
         "required": [
@@ -6379,6 +6798,49 @@
             "minimum": 0
           }
         }
+      },
+      "EditPreset": {
+        "type": "object",
+        "description": "A named look that can be applied to many photos (EDIT-01).",
+        "required": [
+          "id",
+          "name",
+          "recipe",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/EditPresetId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe",
+            "description": "The look; its geometry is always neutral."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Concurrency token (CAT-06): send it back with every change.",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EditPresetId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of an edit preset."
       },
       "EditPreviewRequest": {
         "type": "object",
@@ -7472,7 +7934,8 @@
           "export",
           "apply_export",
           "integrity",
-          "photo_export"
+          "photo_export",
+          "apply_preset"
         ]
       },
       "JobStatus": {
@@ -7807,6 +8270,66 @@
           "present",
           "missing"
         ]
+      },
+      "PresetFile": {
+        "type": "object",
+        "description": "A preset as a portable JSON file.",
+        "required": [
+          "format",
+          "version",
+          "name",
+          "recipe"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "Always `imgstow.edit-preset`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "File version; see [`PRESET_FILE_VERSION`].",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PresetUpdate": {
+        "type": "object",
+        "description": "A change of a preset: a new name, a new look, or both.",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipe": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "PreviewApplyExport": {
         "type": "object",
@@ -8697,7 +9220,7 @@
     },
     {
       "name": "edits",
-      "description": "Edit variants of photos with undo and redo (EDIT-01)"
+      "description": "Edit variants of photos with undo and redo, and edit presets (EDIT-01)"
     },
     {
       "name": "imports",

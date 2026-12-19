@@ -17,6 +17,7 @@ pub mod metrics;
 pub mod model;
 pub mod photo_export;
 pub mod ports;
+pub mod preset;
 pub mod scan;
 pub mod service;
 pub mod smart;

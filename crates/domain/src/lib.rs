@@ -15,8 +15,8 @@ pub mod time;
 pub use edit::{EditRecipe, RECIPE_VERSION, RecipeError};
 pub use filter::{FilterError, ScanFilter};
 pub use ids::{
-    AlbumId, AssetId, EditVariantId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId,
-    TagId, UploadId,
+    AlbumId, AssetId, EditPresetId, EditVariantId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId,
+    StorageRootId, TagId, UploadId,
 };
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};

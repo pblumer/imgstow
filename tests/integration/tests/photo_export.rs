@@ -4,10 +4,12 @@
 //! never replaces a file. Skips with a notice when libvips is missing, unless
 //! IMGSTOW_REQUIRE_MEDIA_TOOLS=1.
 
+use imgstow_application::edit::EditStep;
 use imgstow_application::model::{
     AssetChanges, AssetVersion, ExportKind, ExportStatus, Job, PageStart, TimelineFilter,
 };
 use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
+use imgstow_application::preset::{ApplyPresetRequest, PRESET_FILE_FORMAT, PresetUpdate};
 use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, EditRecipe, JobId, JobStatus, LibraryId, TagPath};
@@ -383,4 +385,151 @@ async fn thumbnails_and_previews_show_the_edit() {
         .unwrap();
     assert_eq!(token(app, s.photo).await, None);
     assert_eq!(app.thumbnail(s.photo, false).await.unwrap(), plain);
+}
+
+#[tokio::test]
+async fn presets_are_saved_shared_and_applied_to_many_photos() {
+    if !tools_present() {
+        return;
+    }
+    let s = setup().await;
+    let app = &s.app;
+    let before = snapshot(s.media.path());
+
+    // Saving keeps the look and drops the geometry.
+    let mut look = EditRecipe::default();
+    look.color.black_and_white = true;
+    look.light.exposure = 0.5;
+    look.geometry.quarter_turns = 2;
+    let preset = app.create_edit_preset("  Mono  ", &look).await.unwrap();
+    assert_eq!(preset.name, "Mono");
+    assert_eq!(preset.recipe.geometry, EditRecipe::default().geometry);
+    assert!(matches!(
+        app.create_edit_preset("MONO", &look).await,
+        Err(AppError::Conflict(_))
+    ));
+    let mut bad = EditRecipe::default();
+    bad.light.exposure = 9.0;
+    assert!(matches!(
+        app.create_edit_preset("Bad", &bad).await,
+        Err(AppError::InvalidInput(_))
+    ));
+
+    // A file round trip: the import gets a free name.
+    let file = app.export_edit_preset(preset.id).await.unwrap();
+    assert_eq!(file.format, PRESET_FILE_FORMAT);
+    let json = serde_json::to_string(&file).unwrap();
+    let copy = app
+        .import_edit_preset(&serde_json::from_str(&json).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(copy.name, "Mono 2");
+    assert_eq!(copy.recipe, preset.recipe);
+    let mut newer = file.clone();
+    newer.version = 2;
+    assert!(matches!(
+        app.import_edit_preset(&newer).await,
+        Err(AppError::InvalidInput(_))
+    ));
+    let renamed = app
+        .update_edit_preset(
+            copy.id,
+            &PresetUpdate {
+                revision: copy.revision,
+                name: Some("Mono soft".into()),
+                recipe: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        app.delete_edit_preset(renamed.id, copy.revision).await,
+        Err(AppError::Conflict(_))
+    ));
+    app.delete_edit_preset(renamed.id, renamed.revision).await.unwrap();
+    assert_eq!(app.edit_presets().await.unwrap().len(), 1);
+
+    // The twin already has a crop: it stays, the look is replaced.
+    let mut cropped = EditRecipe::default();
+    cropped.geometry.crop = Some(imgstow_domain::edit::CropRect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.5,
+        height: 1.0,
+    });
+    cropped.light.contrast = 40.0;
+    let twin_variant = app.create_edit_variant(s.twin, "Mine", Some(&cropped)).await.unwrap();
+
+    let job = app
+        .apply_edit_preset(
+            s.library,
+            preset.id,
+            ApplyPresetRequest {
+                assets: vec![s.photo, s.twin, s.video],
+                variant_name: "Edit".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let done = wait(app, job.id).await;
+    assert_eq!(done.status, JobStatus::CompletedWithErrors);
+    assert_eq!((done.updated, done.unchanged, done.warning_count), (2, 0, 1));
+    let issues = app.job_issues(job.id, 10).await.unwrap();
+    assert!(issues[0].message.contains("video"), "{issues:?}");
+
+    let photo = app.edit_variants(s.photo).await.unwrap();
+    assert_eq!(photo.len(), 1);
+    assert_eq!(photo[0].name, "Edit");
+    assert_eq!(photo[0].recipe, preset.recipe);
+    let twin = app.edit_variants(s.twin).await.unwrap();
+    assert_eq!(twin.len(), 1);
+    assert_eq!(twin[0].head, 2);
+    assert_eq!(twin[0].recipe.geometry, cropped.geometry);
+    assert!(twin[0].recipe.color.black_and_white);
+    assert_eq!(twin[0].recipe.light.contrast, 0.0);
+    // Each photo can be undone on its own.
+    let undone = app
+        .step_edit(twin[0].id, twin[0].revision, EditStep::Undo)
+        .await
+        .unwrap();
+    assert_eq!(undone.recipe, cropped);
+    assert_ne!(undone.revision, twin_variant.revision);
+    // The grid shows the edit.
+    let page = app
+        .list_assets(s.library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    assert!(page.items.iter().find(|a| a.id == s.photo).unwrap().edit.is_some());
+
+    // Applying again changes nothing where the look is already there.
+    let again = app
+        .apply_edit_preset(
+            s.library,
+            preset.id,
+            ApplyPresetRequest {
+                assets: vec![s.photo],
+                variant_name: "Edit".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let again = wait(app, again.id).await;
+    assert_eq!(
+        (again.status, again.updated, again.unchanged),
+        (JobStatus::Succeeded, 0, 1)
+    );
+    assert!(matches!(
+        app.apply_edit_preset(
+            s.library,
+            preset.id,
+            ApplyPresetRequest {
+                assets: vec![],
+                variant_name: "Edit".into()
+            }
+        )
+        .await,
+        Err(AppError::InvalidInput(_))
+    ));
+
+    assert_eq!(snapshot(s.media.path()), before, "originals are never touched");
 }
