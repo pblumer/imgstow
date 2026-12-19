@@ -70,6 +70,8 @@ pub(crate) struct Inner {
     /// One hashing pass for similar photos at a time (ADR 0039); `similar_wanted` asks for another.
     pub(crate) similar_lock: tokio::sync::Mutex<()>,
     pub(crate) similar_wanted: std::sync::atomic::AtomicBool,
+    /// Origin of the chosen map tiles (ADR 0040), for the security policy.
+    pub(crate) tile_origin: std::sync::RwLock<Option<String>>,
     /// Changes whenever groups of similar photos may have changed.
     pub(crate) similar_generation: std::sync::atomic::AtomicU64,
     /// Groups per library and level, with the generation they were made at.
@@ -112,6 +114,7 @@ impl App {
                 sidecar_wanted: std::sync::atomic::AtomicBool::new(false),
                 similar_lock: tokio::sync::Mutex::new(()),
                 similar_wanted: std::sync::atomic::AtomicBool::new(false),
+                tile_origin: std::sync::RwLock::new(None),
                 similar_generation: std::sync::atomic::AtomicU64::new(0),
                 similar_cache: Mutex::new(HashMap::new()),
             }),
@@ -127,6 +130,10 @@ impl App {
         }
         // Sidecars a stop cut off are written now (ADR 0038).
         self.request_sidecar_sync();
+        // The map's tile provider, for the page's security policy (ADR 0040).
+        if let Err(err) = self.load_tile_origin().await {
+            tracing::warn!(error = %err, "reading the map settings failed");
+        }
         // Photos not compared yet (ADR 0039).
         self.request_similar_hashing();
         // Imports: drop interrupted plans, bring interrupted copies to a
@@ -829,7 +836,11 @@ impl App {
         Ok(result)
     }
 
-    async fn check_timeline_filter(&self, library: LibraryId, mut filter: TimelineFilter) -> AppResult<TimelineFilter> {
+    pub(crate) async fn check_timeline_filter(
+        &self,
+        library: LibraryId,
+        mut filter: TimelineFilter,
+    ) -> AppResult<TimelineFilter> {
         self.require_library(library).await?;
         self.resolve_rule(library, &mut filter).await?;
         if filter

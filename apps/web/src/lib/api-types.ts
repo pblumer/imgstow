@@ -1131,6 +1131,75 @@ export type LoginRequest = {
 };
 
 /**
+ * Media close together on the map at the current zoom, shown as one marker.
+ */
+export type MapCluster = {
+  /**
+   * The cell this marker stands for: `south,west,north,east`, ready to
+   * use as the timeline's `area`.
+   */
+  area: string;
+  /**
+   * The most recent medium, shown on the marker.
+   */
+  asset: AssetId;
+  count: number;
+  /**
+   * Its shown edit (as `AssetSummary::edit`), for the thumbnail URL.
+   */
+  edit?: string | null;
+  /**
+   * Mean position of the media, in degrees.
+   */
+  latitude: number;
+  longitude: number;
+};
+
+/**
+ * The map settings as the web interface uses them.
+ */
+export type MapSettings = {
+  /**
+   * The credit to show on the map (required by the providers).
+   */
+  attribution?: string | null;
+  max_zoom: number;
+  tiles: MapTiles;
+  /**
+   * The tile URL to load, absent when offline.
+   */
+  url_template?: string | null;
+};
+
+/**
+ * Where the map's background comes from. Nothing is loaded from the
+ * internet until the user chooses a provider.
+ */
+export type MapTiles = {
+  provider: "offline";
+} | {
+  provider: "openstreetmap";
+} | {
+  provider: "swisstopo";
+} | {
+  attribution: string;
+  provider: "custom";
+  url_template: string;
+};
+
+export type MapView = {
+  clusters: MapCluster[];
+  /**
+   * Media of the filter with a position (anywhere).
+   */
+  located: number;
+  /**
+   * Media of the filter without a position.
+   */
+  unlocated: number;
+};
+
+/**
  * Container/file format as recognised from the extension. Codec information
  * for video is a separate property obtained by probing.
  */

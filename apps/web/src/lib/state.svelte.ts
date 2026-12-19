@@ -12,6 +12,8 @@ import type {
   JobItemIssue,
   Album,
   DuplicateSummary,
+  MapSettings,
+  MapTiles,
   AlbumKind,
   AssetVersion,
   Facets,
@@ -48,7 +50,9 @@ export type View =
   | { kind: 'tag'; tag: string }
   | { kind: 'album'; album: string }
   | { kind: 'smart'; smart: string }
-  | { kind: 'trash' };
+  | { kind: 'trash' }
+  | { kind: 'map' }
+  | { kind: 'place'; area: string };
 
 /** A trash action awaiting confirmation: move, remove for good, or empty. */
 export type TrashAction = { kind: 'trash' | 'purge'; ids: string[] } | { kind: 'empty'; count: number };
@@ -604,6 +608,7 @@ export class AppState {
       smartAlbum: view.kind === 'smart' ? view.smart : null,
       trash: view.kind === 'trash',
       search: this.search || null,
+      area: view.kind === 'place' ? view.area : null,
     };
   }
 
@@ -712,6 +717,53 @@ export class AppState {
     } catch (err) {
       this.error = this.describeError(err);
     }
+  }
+
+  // ----- map (LIB-02.6) -----------------------------------------------------
+
+  /** Where the map's background comes from (loaded with the map). */
+  mapSettings = $state<MapSettings | null>(null);
+  /** The tile URL this page may load from: the page's security policy is
+   *  fixed when it loads, so another provider needs a reload. */
+  private pageTiles: string | null | undefined = undefined;
+
+  async loadMapSettings(): Promise<void> {
+    try {
+      const settings = await this.api.mapSettings();
+      if (this.pageTiles === undefined) this.pageTiles = settings.url_template ?? null;
+      this.mapSettings = settings;
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** The tile URL the map uses now (none offline, or until a reload). */
+  get mapTemplate(): string | null {
+    const url = this.mapSettings?.url_template ?? null;
+    return url !== null && url === this.pageTiles ? url : null;
+  }
+
+  /** A provider was chosen that this page cannot load from before a reload. */
+  get mapNeedsReload(): boolean {
+    const url = this.mapSettings?.url_template ?? null;
+    return url !== null && url !== this.pageTiles;
+  }
+
+  async setMapTiles(tiles: MapTiles): Promise<void> {
+    this.mapSettings = await this.api.setMapTiles(tiles);
+  }
+
+  /** The map of the library, with the current filters. */
+  showMap(): void {
+    this.view = { kind: 'map' };
+    this.selection.clear();
+  }
+
+  /** The media of a place on the map, as a timeline. */
+  async showPlace(area: string): Promise<void> {
+    this.view = { kind: 'place', area };
+    this.resetTimeline();
+    await this.reloadAssets();
   }
 
   async showTrash(): Promise<void> {

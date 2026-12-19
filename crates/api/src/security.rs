@@ -121,6 +121,8 @@ impl SecurityConfig {
 /// creates a new access key per start (desktop) or prints a fresh link.
 pub struct Sessions {
     config: SecurityConfig,
+    /// The application, for the map tile origin the page may load images from.
+    app: Option<imgstow_application::App>,
     /// SHA-256 of the session token -> last use.
     active: Mutex<HashMap<[u8; 32], Instant>>,
     failures: Mutex<VecDeque<Instant>>,
@@ -135,9 +137,15 @@ impl Sessions {
     pub fn new(config: SecurityConfig) -> Self {
         Self {
             config,
+            app: None,
             active: Mutex::new(HashMap::new()),
             failures: Mutex::new(VecDeque::new()),
         }
+    }
+
+    pub fn with_app(mut self, app: imgstow_application::App) -> Self {
+        self.app = Some(app);
+        self
     }
 
     pub fn config(&self) -> &SecurityConfig {
@@ -288,7 +296,18 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
     }
 
     let response = next.run(request).await;
-    with_security_headers(response, is_api)
+    let mut response = with_security_headers(response, is_api);
+    // Map tiles from the provider the user chose (ADR 0040), and nothing else.
+    if !is_api
+        && let Some(origin) = sessions.app.as_ref().and_then(|a| a.tile_origin())
+        && let Ok(value) = HeaderValue::from_str(&CONTENT_SECURITY_POLICY.replace(
+            "img-src 'self' data: blob:;",
+            &format!("img-src 'self' data: blob: {origin};"),
+        ))
+    {
+        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, value);
+    }
+    response
 }
 
 /// Inner guard for protected API routes.

@@ -44,6 +44,9 @@ import type {
   DuplicatePage,
   DuplicateResolution,
   DuplicateSummary,
+  MapSettings,
+  MapTiles,
+  MapView,
   SimilarLevel,
   SimilarPage,
   SimilarSummary,
@@ -82,6 +85,8 @@ export interface AssetFilter {
 
 /** What a timeline shows: folder (or the whole library), kind, order and marks. */
 export interface TimelineQuery {
+  /** Only media with a position in this area (`south,west,north,east`). */
+  area?: string | null;
   folder: AssetFilter | null;
   kind: KindFilter | null;
   order: TimelineOrder;
@@ -118,6 +123,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.smartAlbum) params.set('smart_album', query.smartAlbum);
   if (query.trash) params.set('trash', 'true');
   if (query.search?.trim()) params.set('q', query.search.trim());
+  if (query.area) params.set('area', query.area);
   return params;
 }
 
@@ -317,6 +323,19 @@ export class Api {
   }
   ignoreDuplicates(library: string, sha256: string, ignored: boolean): Promise<void> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/duplicates/ignore`, { sha256, ignored });
+  }
+  /** Media with a position in the visible `view`, grouped for `zoom`. */
+  map(library: string, query: TimelineQuery, view: string, zoom: number): Promise<MapView> {
+    const params = timelineParams({ ...query, area: null });
+    params.set('view', view);
+    params.set('zoom', String(zoom));
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/map?${params}`);
+  }
+  mapSettings(): Promise<MapSettings> {
+    return this.request('GET', '/settings/map');
+  }
+  setMapTiles(tiles: MapTiles): Promise<MapSettings> {
+    return this.request('PUT', '/settings/map', tiles);
   }
   similarSummary(library: string, level: SimilarLevel): Promise<SimilarSummary> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/similar/summary?level=${level}`);

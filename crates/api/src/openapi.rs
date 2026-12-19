@@ -15,6 +15,7 @@ use imgstow_application::model::{
     ImportSourceCount, ImportStatus, ImportSummary, LocationRule, OnlineRule, RuleMatch, SimilarGroup, SimilarLevel,
     SimilarPage, SimilarProgress, SimilarSummary, SmartAlbum, SmartRule, TrashResult, ValueCount,
 };
+use imgstow_application::model::{MapCluster, MapSettings, MapTiles, MapView};
 use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
@@ -104,6 +105,9 @@ use utoipa::{Modify, OpenApi};
         routes::duplicate_groups,
         routes::resolve_duplicates,
         routes::ignore_duplicates,
+        routes::map_settings,
+        routes::set_map_settings,
+        routes::map,
         routes::similar_summary,
         routes::similar_groups,
         routes::ignore_similar,
@@ -133,6 +137,7 @@ use utoipa::{Modify, OpenApi};
         TrashRequest, TrashResult, UpdateLibraryRequest,
         DuplicateSummary, DuplicateGroup, DuplicatePage, DuplicateDecision, DuplicateResolution,
         ResolveDuplicatesRequest, IgnoreDuplicatesRequest,
+        MapCluster, MapView, MapTiles, MapSettings,
         SimilarLevel, SimilarProgress, SimilarSummary, SimilarGroup, SimilarPage, IgnoreSimilarRequest,
         CreateExport, Export, ExportKind, ExportStatus, PhotoExportRequest, PhotoExportItem, PhotoEncoding, PhotoFormat, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,

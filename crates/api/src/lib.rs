@@ -36,7 +36,7 @@ pub struct ApiState {
 
 /// Builds the complete router: `/api/v1/...` plus the web UI for all other paths.
 pub fn router(app: App, security: SecurityConfig) -> Router {
-    let sessions = Arc::new(Sessions::new(security));
+    let sessions = Arc::new(Sessions::new(security).with_app(app.clone()));
     let state = ApiState {
         app,
         sessions: sessions.clone(),
@@ -81,6 +81,8 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/trash/purge-preview",
             post(routes::purge_preview).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
+        .route("/settings/map", get(routes::map_settings).put(routes::set_map_settings))
+        .route("/libraries/{library_id}/map", get(routes::map))
         .route("/libraries/{library_id}/similar", get(routes::similar_groups))
         .route("/libraries/{library_id}/similar/summary", get(routes::similar_summary))
         .route("/libraries/{library_id}/similar/ignore", post(routes::ignore_similar))

@@ -364,6 +364,8 @@ pub struct TimelineFilter {
     /// Text search: every term must occur in the asset's file paths, tags,
     /// albums, camera, lens or format.
     pub search: Option<SearchTerms>,
+    /// Only media with a GPS position in this area (map view, LIB-02.6).
+    pub area: Option<GeoArea>,
 }
 
 impl TimelineFilter {
@@ -380,6 +382,49 @@ impl TimelineFilter {
             && self.rule.is_none()
             && !self.trash
             && self.search.is_none()
+            && self.area.is_none()
+    }
+}
+
+/// A rectangle on the map in millionths of a degree (exact to about 10 cm,
+/// and comparable). `west` greater than `east` crosses the 180° meridian.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GeoArea {
+    pub south: i32,
+    pub west: i32,
+    pub north: i32,
+    pub east: i32,
+}
+
+impl GeoArea {
+    /// Parses `south,west,north,east` in degrees.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let values: Vec<f64> = text
+            .split(',')
+            .map(|v| v.trim().parse::<f64>().map_err(|_| format!("'{v}' is not a number")))
+            .collect::<Result<_, _>>()?;
+        let [south, west, north, east] = values[..] else {
+            return Err("an area is south,west,north,east".into());
+        };
+        if !(-90.0..=90.0).contains(&south) || !(-90.0..=90.0).contains(&north) || south > north {
+            return Err("latitudes must be -90 to 90, south not above north".into());
+        }
+        if !(-180.0..=180.0).contains(&west) || !(-180.0..=180.0).contains(&east) {
+            return Err("longitudes must be -180 to 180".into());
+        }
+        let micro = |v: f64| (v * 1e6).round() as i32;
+        Ok(Self {
+            south: micro(south),
+            west: micro(west),
+            north: micro(north),
+            east: micro(east),
+        })
+    }
+
+    /// Bounds in degrees: south, west, north, east.
+    pub fn degrees(self) -> (f64, f64, f64, f64) {
+        let d = |v: i32| f64::from(v) / 1e6;
+        (d(self.south), d(self.west), d(self.north), d(self.east))
     }
 }
 
@@ -731,6 +776,61 @@ pub struct DuplicateResolution {
     pub trashed: u64,
     /// Groups left unchanged because they changed meanwhile (reload and decide again).
     pub stale: Vec<String>,
+}
+
+// ----- map (LIB-02.6, ADR 0040) ----------------------------------------------------
+
+/// Media close together on the map at the current zoom, shown as one marker.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MapCluster {
+    /// Mean position of the media, in degrees.
+    pub latitude: f64,
+    pub longitude: f64,
+    pub count: u64,
+    /// The most recent medium, shown on the marker.
+    pub asset: AssetId,
+    /// Its shown edit (as `AssetSummary::edit`), for the thumbnail URL.
+    pub edit: Option<String>,
+    /// The cell this marker stands for: `south,west,north,east`, ready to
+    /// use as the timeline's `area`.
+    pub area: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MapView {
+    pub clusters: Vec<MapCluster>,
+    /// Media of the filter with a position (anywhere).
+    pub located: u64,
+    /// Media of the filter without a position.
+    pub unlocated: u64,
+}
+
+/// Where the map's background comes from. Nothing is loaded from the
+/// internet until the user chooses a provider.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(tag = "provider", rename_all = "snake_case")]
+pub enum MapTiles {
+    /// Only the world outline built into imgstow (offline).
+    #[default]
+    Offline,
+    /// OpenStreetMap's standard tiles (worldwide; light use only).
+    #[serde(rename = "openstreetmap")]
+    OpenStreetMap,
+    /// swisstopo's national map (Switzerland and its surroundings).
+    Swisstopo,
+    /// Another provider: an `https://` URL with `{z}`, `{x}` and `{y}`.
+    Custom { url_template: String, attribution: String },
+}
+
+/// The map settings as the web interface uses them.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MapSettings {
+    pub tiles: MapTiles,
+    /// The tile URL to load, absent when offline.
+    pub url_template: Option<String>,
+    /// The credit to show on the map (required by the providers).
+    pub attribution: Option<String>,
+    pub max_zoom: u8,
 }
 
 // ----- similar photos (LIB-03.5, ADR 0039) ----------------------------------------
