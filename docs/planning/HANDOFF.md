@@ -244,8 +244,12 @@ job's final event was overwritten). Browser upload (IMP-01, ADR 0030, branch
 `claude/m1-upload`): files staged in `<data>/uploads/<id>/`, then the ordinary import
 plan; «Files from this computer» and drop on the window. Item 17 complete.
 Next: items 14 (rest)–18 of "Completing M1" in the development
-program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
-no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).
+program, then M2. Item 18 (desktop E2E, branch `claude/m1-desktop-e2e`):
+`tests/desktop/smoke.mjs` speaks WebDriver to tauri-driver with Node's fetch; CI job
+`desktop-e2e` on Ubuntu (`webkit2gtk-driver`, `xvfb`, `cargo install tauri-driver
+2.2.0`). Arch has no WebKitWebDriver, so it runs in CI only. The window is driven
+by page script only: WebKitWebDriver's element lookup and element references fail
+under Tauri's `freezePrototype` (kept on).
 
 ## Environment notes
 

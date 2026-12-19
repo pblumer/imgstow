@@ -138,8 +138,8 @@ Order chosen by risk and dependency:
     read-only job, findings with suggestions, Settings «Library check»).
 17. Browser upload and drag and drop into a managed folder (IMP-01, DONE: ADR 0030;
     staged upload feeds the ordinary import).
-18. Desktop E2E on Linux (QA-04); needs `tauri-driver` and WebKitWebDriver, to be
-    approved by the owner before installing.
+18. Desktop E2E on Linux (QA-04; DONE: `tests/desktop/smoke.mjs` over WebDriver,
+    CI job on Ubuntu with `webkit2gtk-driver` and `tauri-driver`; no npm packages).
 
 Moved out of M1 with reason: MTP/PTP import (M4, with the device and cloud import
 adapters); CAT-07 network mounts on macOS and Windows (blocked on an FFI decision,
@@ -289,7 +289,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
 | QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |
-| QA-04 | Web and desktop E2E with reproducible media | M1 | In Progress: web suite with Playwright in CI (`tests/e2e`, ADR 0019); desktop E2E open |
+| QA-04 | Web and desktop E2E with reproducible media | M1 | Implemented: web suite with Playwright (`tests/e2e`, ADR 0019) and desktop smoke test over WebDriver (`tests/desktop`), both in CI |
 | QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
 | QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Planned |
 
