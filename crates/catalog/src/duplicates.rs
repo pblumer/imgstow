@@ -128,7 +128,7 @@ pub async fn resolve(
     let library = library.to_string();
     let keep = keep.to_string();
     let now = now();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let members: Vec<String> = std::iter::once(keep.clone())
         .chain(trash.iter().map(ToString::to_string))
         .collect();

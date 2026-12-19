@@ -27,7 +27,7 @@ pub async fn set_trashed(
     let now = now();
     let library = library.to_string();
     let mut changed = 0;
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     for id in ids {
         changed += sqlx::query(sql)
             .bind(&at)
@@ -49,7 +49,7 @@ pub async fn purge(pool: &SqlitePool, library: LibraryId, ids: &[AssetId]) -> Ap
     let now = now();
     let library = library.to_string();
     let mut removed = 0;
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     for id in ids {
         let id = id.to_string();
         let trashed: bool = sqlx::query_scalar(
@@ -242,7 +242,7 @@ pub async fn purge_preview(pool: &SqlitePool, library: LibraryId, ids: Option<&[
 pub async fn plan_file_deletions(pool: &SqlitePool, library: LibraryId, copies: &[ManagedCopy]) -> AppResult<Vec<i64>> {
     let now = now();
     let mut ids = Vec::with_capacity(copies.len());
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     for copy in copies {
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO file_deletions

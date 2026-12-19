@@ -578,7 +578,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn insert_asset_with_location(&self, asset: &NewAsset, location: &NewLocation, job: JobId) -> AppResult<()> {
-        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut tx = crate::convert::write_tx(&self.pool).await?;
         insert_asset_rows(&mut tx, asset, location, job).await?;
         tx.commit().await.map_err(db_err)?;
         Ok(())
@@ -602,7 +602,7 @@ impl CatalogRepository for SqliteCatalog {
         let m = metadata;
         let d = &m.descriptive;
         let (lat, lon) = gps(m);
-        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut tx = crate::convert::write_tx(&self.pool).await?;
         let changed = sqlx::query(
             "UPDATE asset_locations
                 SET size_bytes = ?3, modified_at_ns = ?4, content_sha256 = ?5, presence = 'present',
@@ -832,7 +832,7 @@ impl CatalogRepository for SqliteCatalog {
         let now = now();
         let library_id = library.to_string();
         let mut result = BatchUpdateResult::default();
-        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut tx = crate::convert::write_tx(&self.pool).await?;
         // Tags to add exist once per library; created on first use.
         let mut add_ids = Vec::with_capacity(changes.add_tags.len());
         for tag in &changes.add_tags {
@@ -1458,7 +1458,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn add_job_issue(&self, id: JobId, severity: IssueSeverity, item: &str, message: &str) -> AppResult<()> {
-        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut tx = crate::convert::write_tx(&self.pool).await?;
         sqlx::query("INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
             .bind(id.to_string())
             .bind(severity.as_str())
@@ -1680,7 +1680,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn mark_locations_missing(&self, ids: &[LocationId]) -> AppResult<u64> {
         let now = now();
-        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut tx = crate::convert::write_tx(&self.pool).await?;
         let mut changed = 0;
         for id in ids {
             changed += sqlx::query(

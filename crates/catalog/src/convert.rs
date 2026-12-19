@@ -92,6 +92,14 @@ pub fn get_u64(row: &SqliteRow, column: &str) -> AppResult<Option<u64>> {
     raw.map(|v| ucount(column, v)).transpose()
 }
 
+/// Starts a write transaction. `BEGIN IMMEDIATE` takes the write lock at once:
+/// a deferred transaction that reads first cannot upgrade once another
+/// connection has written meanwhile (`SQLITE_BUSY_SNAPSHOT`, which the busy
+/// timeout does not retry); an immediate one waits for the lock instead.
+pub async fn write_tx(pool: &sqlx::SqlitePool) -> AppResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
+    pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

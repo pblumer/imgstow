@@ -147,7 +147,7 @@ pub async fn clear_items(pool: &SqlitePool, id: ImportId) -> AppResult<()> {
 
 pub async fn insert_items(pool: &SqlitePool, id: ImportId, items: &[NewImportItem]) -> AppResult<()> {
     let id = id.to_string();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     for item in items {
         let state = match item.action {
             ImportAction::Copy => ImportItemState::Planned,
@@ -318,7 +318,7 @@ pub async fn commit_item(
     location: &NewLocation,
     job: JobId,
 ) -> AppResult<()> {
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let changed = sqlx::query(
         "UPDATE import_items SET state = 'committed', asset_id = ?3, message = NULL
           WHERE import_id = ?1 AND seq = ?2 AND state = 'published'",
