@@ -302,7 +302,7 @@
                 <Icon name={asset.kind === 'video' ? 'video' : 'image'} size={18} />
               {:else}
                 <img
-                  src={thumbnailUrl(asset.id)}
+                  src={thumbnailUrl(asset.id, asset.edit)}
                   alt=""
                   loading="lazy"
                   decoding="async"
@@ -334,7 +334,7 @@
               </div>
             {:else}
               <img
-                src={thumbnailUrl(asset.id)}
+                src={thumbnailUrl(asset.id, asset.edit)}
                 alt=""
                 loading="lazy"
                 decoding="async"

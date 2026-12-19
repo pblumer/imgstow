@@ -43,6 +43,9 @@ macro_rules! asset_select {
             (SELECT l.relative_path FROM asset_locations l
               WHERE l.asset_id = a.id
               ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS primary_path,
+            (SELECT CASE WHEN v.edited = 1 THEN v.id || '-' || v.revision END FROM edit_variants v
+              WHERE v.asset_id = a.id
+              ORDER BY v.updated_at DESC, v.id DESC LIMIT 1) AS edit_key,
             ",
             online_copy!(),
             " AS available
@@ -370,6 +373,7 @@ fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
         favorite: get::<bool>(row, "favorite")?,
         flag: get_enum(row, "flag", Flag::parse)?,
         revision: get_u64(row, "revision")?.unwrap_or(0),
+        edit: get(row, "edit_key")?,
         trashed_at: get::<Option<String>>(row, "trashed_at")?
             .map(|t| parse_ts("trashed_at", &t))
             .transpose()?,

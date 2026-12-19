@@ -93,6 +93,28 @@ test('the editor exports the edited photo as PNG with a sidecar', async () => {
   await page.keyboard.press('Escape');
 });
 
+test('the grid and the viewer show the edit, the editor compares with the original', async () => {
+  const thumb = grid()
+    .getByRole('option', { name: new RegExp(`^${NAME.replace('.', '\\.')}`) })
+    .locator('img');
+  await expect(thumb).toHaveAttribute('src', /\/thumbnail\?e=/);
+  const src = await thumb.getAttribute('src');
+  const edited = await page.request.get(new URL(src!, page.url()).href);
+  const original = await page.request.get(new URL(src!.replace(/\?.*$/, '?original=true'), page.url()).href);
+  expect(edited.ok() && original.ok()).toBeTruthy();
+  expect(Buffer.compare(await edited.body(), await original.body())).not.toBe(0);
+
+  await thumb.dblclick();
+  const viewer = page.getByRole('dialog', { name: 'Viewer' });
+  await expect(viewer.locator('img.high')).toHaveAttribute('src', /\/preview\?e=/);
+  await viewer.getByRole('button', { name: 'Edit' }).click();
+  await editor().getByRole('button', { name: 'Before' }).click();
+  await expect(editor().locator('img.picture')).toHaveAttribute('src', /\/preview\?original=true$/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toBeHidden();
+});
+
 test('the grid exports the selection; names stay unique and broken files are skipped', async () => {
   await grid().getByRole('option').first().click();
   await page.keyboard.press('Control+a');

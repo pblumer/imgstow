@@ -529,7 +529,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "JPEG preview for the viewer (longer edge at most 2048 px, orientation\napplied), cached like thumbnails.",
+        "summary": "JPEG preview for the viewer (longer edge at most 2048 px, orientation\napplied, the edit shown unless `original`), cached like thumbnails.",
         "operationId": "preview",
         "parameters": [
           {
@@ -538,6 +538,24 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          {
+            "name": "original",
+            "in": "query",
+            "description": "Show the original even when the photo is edited (default false).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "e",
+            "in": "query",
+            "description": "The asset's `edit` token; only makes the URL change with the edit.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -596,7 +614,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "JPEG thumbnail (longer edge at most 320 px, orientation applied), rendered on\nfirst request and cached as a regenerable derivative.",
+        "summary": "JPEG thumbnail (longer edge at most 320 px, orientation applied, the edit\nshown unless `original`), rendered on first request and cached as a\nregenerable derivative.",
         "operationId": "thumbnail",
         "parameters": [
           {
@@ -605,6 +623,24 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          {
+            "name": "original",
+            "in": "query",
+            "description": "Show the original even when the photo is edited (default false).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "e",
+            "in": "query",
+            "description": "The asset's `edit` token; only makes the URL change with the edit.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -5703,6 +5739,13 @@
             ],
             "format": "int64",
             "minimum": 0
+          },
+          "edit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The edit the photo is shown with (ADR 0036): a token that changes with\nevery change of that edit; absent when the photo is shown unedited.\nThumbnails and previews show the edit; add it to their URL as `e` so a\nbrowser fetches the new picture after a change."
           },
           "favorite": {
             "type": "boolean"

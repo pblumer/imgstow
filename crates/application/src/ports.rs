@@ -663,6 +663,19 @@ pub trait ThumbnailRenderer: Send + Sync {
     ) -> AppResult<()> {
         Err(crate::AppError::Unavailable("this renderer cannot apply edits".into()))
     }
+    /// A JPEG thumbnail or preview of `file` with `recipe` applied: at most
+    /// `max_edge` pixels on the longer side of the edited (cropped) picture.
+    /// The original is only read.
+    async fn render_edited_derivative(
+        &self,
+        _file: &Path,
+        _format: MediaFormat,
+        _recipe: &imgstow_domain::EditRecipe,
+        _max_edge: u32,
+        _output: &Path,
+    ) -> AppResult<()> {
+        Err(crate::AppError::Unavailable("this renderer cannot apply edits".into()))
+    }
     /// Renders `file` at full resolution with `recipe` applied, shrinks it to
     /// `encoding.max_edge` and writes it to `output` in the chosen format with
     /// an embedded sRGB profile and no other metadata. The original is only read.

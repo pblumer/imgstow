@@ -314,6 +314,28 @@ impl ThumbnailRenderer for MediaRenderer {
         self.render_edited(file, format, recipe, max_edge, output, None).await
     }
 
+    async fn render_edited_derivative(
+        &self,
+        file: &Path,
+        format: MediaFormat,
+        recipe: &imgstow_domain::EditRecipe,
+        max_edge: u32,
+        output: &Path,
+    ) -> AppResult<()> {
+        if !EDGE_RANGE.contains(&max_edge) {
+            return Err(AppError::InvalidInput(format!("size {max_edge} is out of range")));
+        }
+        let encoding = PhotoEncoding {
+            format: PhotoFormat::Jpeg,
+            quality: DERIVATIVE_QUALITY,
+            max_edge: Some(max_edge),
+            sixteen_bit: false,
+        };
+        let decode = decode_edge(recipe, max_edge);
+        self.render_edited(file, format, recipe, Some(decode), output, Some(&encoding))
+            .await
+    }
+
     async fn export_edit(
         &self,
         file: &Path,
@@ -351,6 +373,22 @@ impl ThumbnailRenderer for MediaRenderer {
     }
 }
 
+/// JPEG quality of edited thumbnails and previews.
+const DERIVATIVE_QUALITY: u8 = 85;
+
+/// Longer edge to decode at so that the cropped and straightened picture
+/// still has `max_edge` pixels on its longer side (within [`EDGE_RANGE`]).
+fn decode_edge(recipe: &imgstow_domain::EditRecipe, max_edge: u32) -> u32 {
+    let g = &recipe.geometry;
+    let crop = g.crop.map_or(1.0, |c| c.width.min(c.height)).max(0.05);
+    // Straightening keeps the largest upright rectangle; cos + 2 sin bounds
+    // the loss for aspect ratios up to 2:1.
+    let angle = g.straighten.abs().to_radians();
+    let straighten = angle.cos() + 2.0 * angle.sin();
+    let wanted = (max_edge as f32 * straighten / crop).ceil() as u32;
+    wanted.clamp(max_edge, *EDGE_RANGE.end())
+}
+
 /// libvips save options: an edit preview is a plain JPEG; an export embeds
 /// the sRGB profile and nothing else (`strip` drops every other piece of
 /// metadata, the PPM carries none anyway).
@@ -372,5 +410,28 @@ struct TempFile(PathBuf);
 impl Drop for TempFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use imgstow_domain::EditRecipe;
+    use imgstow_domain::edit::CropRect;
+
+    #[test]
+    fn crops_and_straightening_decode_larger_within_limits() {
+        let mut recipe = EditRecipe::default();
+        assert_eq!(decode_edge(&recipe, 320), 320);
+        recipe.geometry.crop = Some(CropRect {
+            x: 0.25,
+            y: 0.0,
+            width: 0.5,
+            height: 1.0,
+        });
+        assert_eq!(decode_edge(&recipe, 320), 640);
+        recipe.geometry.straighten = 10.0;
+        assert!(decode_edge(&recipe, 320) > 640);
+        assert_eq!(decode_edge(&recipe, 2048), *EDGE_RANGE.end(), "capped");
     }
 }

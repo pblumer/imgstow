@@ -520,14 +520,25 @@ export function upsertJob(jobs: readonly Job[], job: Job): Job[] {
   return next;
 }
 
-export function previewUrl(asset: string): string {
-  return `${API_BASE}/assets/${encodeURIComponent(asset)}/preview`;
+/**
+ * The viewer's preview. An edited photo is shown with its edit; pass the
+ * asset's `edit` token so the URL changes with the edit (ADR 0036), or
+ * `'original'` for the unedited picture.
+ */
+export function previewUrl(asset: string, edit?: string | null): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/preview${derivativeQuery(edit)}`;
+}
+
+function derivativeQuery(edit: string | null | undefined): string {
+  if (edit === 'original') return '?original=true';
+  return edit ? `?e=${encodeURIComponent(edit)}` : '';
 }
 export function videoUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/video`;
 }
-export function thumbnailUrl(asset: string): string {
-  return `${API_BASE}/assets/${encodeURIComponent(asset)}/thumbnail`;
+/** Grid thumbnail; `edit` as for {@link previewUrl}. */
+export function thumbnailUrl(asset: string, edit?: string | null): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/thumbnail${derivativeQuery(edit)}`;
 }
 
 export function isActive(job: Job): boolean {

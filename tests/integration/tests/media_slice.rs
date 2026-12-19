@@ -123,14 +123,14 @@ async fn folder_to_timeline_with_real_metadata_and_thumbnails() {
     );
 
     for name in ["exif-full-rot6.jpg", "photo.avif", "video-rot90.mp4"] {
-        let thumb = app.thumbnail(by_name(name).id).await.unwrap();
+        let thumb = app.thumbnail(by_name(name).id, false).await.unwrap();
         assert!(std::fs::metadata(&thumb).unwrap().len() > 0, "{name}");
         assert!(
             thumb.starts_with(data.path().join("cache")),
             "derivatives live in the cache, never next to originals"
         );
     }
-    let err = app.thumbnail(broken.id).await.unwrap_err();
+    let err = app.thumbnail(broken.id, false).await.unwrap_err();
     assert!(matches!(err, imgstow_application::AppError::Unsupported(_)), "{err:?}");
 
     // Nothing was written into the media folder.

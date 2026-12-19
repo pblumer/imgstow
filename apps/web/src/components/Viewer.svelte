@@ -217,14 +217,14 @@
             ></video>
           {:else}
             <div class="frame" style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})">
-              <img class="low" src={thumbnailUrl(asset.id)} alt="" draggable="false" />
+              <img class="low" src={thumbnailUrl(asset.id, asset.edit)} alt="" draggable="false" />
               <img
                 class="high"
-                class:ready={loaded[asset.id]}
-                src={previewUrl(asset.id)}
+                class:ready={loaded[previewUrl(asset.id, asset.edit)]}
+                src={previewUrl(asset.id, asset.edit)}
                 alt={label(asset)}
                 draggable="false"
-                onload={() => (loaded = { ...loaded, [asset.id]: true })}
+                onload={() => (loaded = { ...loaded, [previewUrl(asset.id, asset.edit)]: true })}
               />
             </div>
             {#if asset.kind === 'video'}
@@ -267,7 +267,7 @@
             aria-label={asset ? label(asset) : app.t('viewer.loading')}
             onclick={() => app.viewAt(index)}
           >
-            {#if asset}<img src={thumbnailUrl(asset.id)} alt="" loading="lazy" />{/if}
+            {#if asset}<img src={thumbnailUrl(asset.id, asset.edit)} alt="" loading="lazy" />{/if}
           </button>
         {/each}
       </nav>

@@ -1,10 +1,11 @@
 //! Regenerable thumbnail cache. Derivatives are keyed by library, content hash
-//! and size; they never replace or touch the original.
+//! and size, and for an edited photo also by its edit (ADR 0036); they never
+//! replace or touch the original.
 
 use crate::error::{AppError, AppResult};
 use crate::model::{DerivativeRecord, DerivativeStatus};
 use crate::service::App;
-use imgstow_domain::{AssetId, LibraryId};
+use imgstow_domain::{AssetId, EditRecipe, LibraryId};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
@@ -25,6 +26,10 @@ const EVICT_TO_PERCENT: u64 = 90;
 
 impl App {
     fn thumbnail_path(&self, library: LibraryId, sha256: &str, edge: u32) -> PathBuf {
+        self.cache_file(library, sha256, &format!("{sha256}-{edge}.jpg"))
+    }
+
+    fn cache_file(&self, library: LibraryId, sha256: &str, name: &str) -> PathBuf {
         let shard = &sha256[..2.min(sha256.len())];
         self.inner
             .config
@@ -32,19 +37,105 @@ impl App {
             .join(library.to_string())
             .join("thumbnails")
             .join(shard)
-            .join(format!("{sha256}-{edge}.jpg"))
+            .join(name)
     }
 
     /// Returns the path of a cached thumbnail, rendering it on demand. A cached
-    /// thumbnail never waits for a render slot.
-    pub async fn thumbnail(&self, asset: AssetId) -> AppResult<PathBuf> {
-        self.derivative(asset, THUMBNAIL_EDGE).await
+    /// thumbnail never waits for a render slot. An edited photo shows its edit
+    /// (ADR 0036) unless `original` is set.
+    pub async fn thumbnail(&self, asset: AssetId, original: bool) -> AppResult<PathBuf> {
+        self.shown(asset, THUMBNAIL_EDGE, original).await
     }
 
     /// The viewer's preview (longer edge [`PREVIEW_EDGE`], orientation applied),
-    /// cached like thumbnails.
-    pub async fn preview(&self, asset: AssetId) -> AppResult<PathBuf> {
-        self.derivative(asset, PREVIEW_EDGE).await
+    /// cached like thumbnails; edited like [`App::thumbnail`].
+    pub async fn preview(&self, asset: AssetId, original: bool) -> AppResult<PathBuf> {
+        self.shown(asset, PREVIEW_EDGE, original).await
+    }
+
+    /// The edit a photo is shown with: the most recently changed variant, when
+    /// its recipe changes the picture. Returns the variant's token (id and
+    /// concurrency revision, as `AssetSummary::edit`) and the recipe.
+    pub(crate) async fn shown_edit(&self, asset: AssetId) -> AppResult<Option<(String, EditRecipe)>> {
+        let variants = self.inner.catalog.edit_variants(asset).await?;
+        Ok(variants
+            .into_iter()
+            .max_by(|a, b| {
+                a.updated_at
+                    .cmp(&b.updated_at)
+                    .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
+            })
+            .filter(|v| v.edited)
+            .map(|v| (format!("{}-{}", v.id, v.revision), v.recipe)))
+    }
+
+    async fn shown(&self, asset: AssetId, edge: u32, original: bool) -> AppResult<PathBuf> {
+        if !original && let Some((token, recipe)) = self.shown_edit(asset).await? {
+            return self.edited_derivative(asset, edge, &token, &recipe).await;
+        }
+        self.derivative(asset, edge).await
+    }
+
+    /// A cached derivative of an edited photo, keyed by content, size and edit.
+    async fn edited_derivative(
+        &self,
+        asset: AssetId,
+        edge: u32,
+        token: &str,
+        recipe: &EditRecipe,
+    ) -> AppResult<PathBuf> {
+        let inner = &self.inner;
+        let (root, relative, sha256, format) = inner
+            .catalog
+            .readable_location(asset)
+            .await?
+            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(AppError::internal("catalog contains an invalid content hash"));
+        }
+        let output = self.cache_file(root.library_id, &sha256, &format!("{sha256}-{edge}-e{token}.jpg"));
+        if tokio::fs::try_exists(&output).await.unwrap_or(false) {
+            inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
+            let path = output.clone();
+            tokio::task::spawn_blocking(move || touch(&path));
+            return Ok(output);
+        }
+        let permit = inner
+            .thumbnail_slots
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(AppError::internal)?;
+        if tokio::fs::try_exists(&output).await.unwrap_or(false) {
+            return Ok(output);
+        }
+        inner.metrics.thumbnail_misses.fetch_add(1, Ordering::Relaxed);
+        let source = inner.storage.local_file(&root, &relative).await?;
+        let parent = output
+            .parent()
+            .ok_or_else(|| AppError::internal("invalid cache path"))?;
+        tokio::fs::create_dir_all(parent).await.map_err(AppError::internal)?;
+        let temp = parent.join(format!(".{}.{}.tmp.jpg", sha256, imgstow_domain::JobId::new()));
+        let started = Instant::now();
+        let result = inner
+            .renderer
+            .render_edited_derivative(&source, format, recipe, edge, &temp)
+            .await;
+        drop(permit);
+        crate::metrics::Metrics::time(&inner.metrics.thumbnail_render, started.elapsed());
+        match result {
+            Ok(()) => {
+                tokio::fs::rename(&temp, &output).await.map_err(AppError::internal)?;
+                if inner.renders_since_check.fetch_add(1, Ordering::Relaxed) + 1 >= RENDERS_PER_CHECK {
+                    self.check_cache_budget();
+                }
+                Ok(output)
+            }
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&temp).await;
+                Err(err)
+            }
+        }
     }
 
     async fn derivative(&self, asset: AssetId, edge: u32) -> AppResult<PathBuf> {

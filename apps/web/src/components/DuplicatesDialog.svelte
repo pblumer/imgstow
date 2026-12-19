@@ -184,7 +184,7 @@
                 <Icon name="image" size={22} />
               {:else}
                 <img
-                  src={thumbnailUrl(asset.id)}
+                  src={thumbnailUrl(asset.id, asset.edit)}
                   alt=""
                   loading="lazy"
                   decoding="async"

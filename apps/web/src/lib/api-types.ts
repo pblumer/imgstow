@@ -262,6 +262,13 @@ export type AssetSummary = {
   capture_offset?: string | null;
   capture_source: CaptureTimeSource;
   duration_ms?: number | null;
+  /**
+   * The edit the photo is shown with (ADR 0036): a token that changes with
+   * every change of that edit; absent when the photo is shown unedited.
+   * Thumbnails and previews show the edit; add it to their URL as `e` so a
+   * browser fetches the new picture after a change.
+   */
+  edit?: string | null;
   favorite: boolean;
   file_name: string;
   flag: Flag;

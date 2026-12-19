@@ -236,7 +236,7 @@
     if (!asset) return;
     // The histogram of the unedited picture decides, so Auto is repeatable.
     const img = new Image();
-    img.src = previewUrl(asset.id);
+    img.src = previewUrl(asset.id, 'original');
     try {
       await img.decode();
     } catch {
@@ -469,7 +469,7 @@
     <div class="body">
       <div class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH}>
         {#if before}
-          <img class="picture" src={previewUrl(asset.id)} alt={app.t('editor.original', { name: asset.file_name })} />
+          <img class="picture" src={previewUrl(asset.id, 'original')} alt={app.t('editor.original', { name: asset.file_name })} />
         {:else if previewSrc}
           <div class="canvas" style:width="{fitted.w}px" style:height="{fitted.h}px">
             <img
