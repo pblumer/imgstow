@@ -764,9 +764,11 @@ async fn media_slice_over_http() {
     // Manual order (ADR 0023): one group without a date, moves with the
     // revision, and a cover that must be in the album.
     let (first, second) = (newest[0]["id"].clone(), newest[1]["id"].clone());
-    let manual = get(format!("/api/v1/libraries/{library_id}/timeline?album={album_id}&order=manual"))
-        .await
-        .json();
+    let manual = get(format!(
+        "/api/v1/libraries/{library_id}/timeline?album={album_id}&order=manual"
+    ))
+    .await
+    .json();
     assert_eq!(manual["days"], json!([{ "day": "", "count": 2 }]));
     let page = get(format!(
         "/api/v1/libraries/{library_id}/assets?album={album_id}&order=manual&day=&offset=1"
@@ -784,9 +786,11 @@ async fn media_slice_over_http() {
     .await;
     assert_eq!(moved.status, StatusCode::OK);
     assert_eq!(moved.json()["revision"], 3);
-    let page = get(format!("/api/v1/libraries/{library_id}/assets?album={album_id}&order=manual"))
-        .await
-        .json();
+    let page = get(format!(
+        "/api/v1/libraries/{library_id}/assets?album={album_id}&order=manual"
+    ))
+    .await
+    .json();
     assert_eq!(page["items"][0]["id"], second);
     let stale_move = call(
         Method::POST,
