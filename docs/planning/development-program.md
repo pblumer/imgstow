@@ -299,7 +299,7 @@ LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md)) |
+| LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md); product license AGPL-3.0-only approved by the owner, ADR 0032) |
 | LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | Blocked: owner decision on codecs and product license |
 | PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Planned. Packaging note (2026-12-18): the server is already one file (UI and SQLite embedded); only libvips/FFmpeg are separate. Preferred: one package per platform with the tools next to the binary (`tools_dir`, as the desktop host does), so nothing else is installed. Alternative for a portable "single file": tools embedded and unpacked to the cache on first start (~60–120 MB). Static linking into the binary is not planned (subprocess isolation, ADR 0003; LGPL relinking). Both depend on LEG-02 |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |

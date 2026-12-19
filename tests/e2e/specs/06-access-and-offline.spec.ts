@@ -94,5 +94,10 @@ test('the settings show the limits and what was measured', async () => {
   await expect(dialog.getByText('Served from the cache')).toBeVisible();
   await expect(dialog).toContainText('for scans and imports');
   await expect(dialog).toContainText('p95');
+  // AGPL-3.0 section 13: the source is offered to users of the service.
+  await expect(dialog.getByRole('link', { name: 'Source code' })).toHaveAttribute(
+    'href',
+    'https://github.com/pblumer/imgstow',
+  );
   await dialog.getByRole('button', { name: 'Close' }).first().click();
 });

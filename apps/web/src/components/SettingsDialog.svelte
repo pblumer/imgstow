@@ -7,6 +7,9 @@
   import { THUMB_MAX, THUMB_MIN, type Theme } from '../lib/settings';
   import Dialog from './Dialog.svelte';
 
+  /** Where the source of this build is available (AGPL-3.0 section 13). */
+  const SOURCE_URL = 'https://github.com/pblumer/imgstow';
+
   let dialog: Dialog;
   export function open() {
     dialog.open();
@@ -193,6 +196,10 @@
       {/if}
     {/if}
   </details>
+  <p class="about">
+    {app.t('about.license')}
+    <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">{app.t('about.source')}</a>
+  </p>
 </Dialog>
 
 <style>
@@ -239,6 +246,11 @@
   }
   dd {
     margin: 0;
+  }
+  .about {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
   }
   .row {
     display: flex;

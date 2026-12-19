@@ -31,7 +31,8 @@ allow = [
   "Unlicense",
   "Zlib",
 ]
-# Workspace crates are unpublished and have no product license yet (an open decision).
+# Workspace crates are unpublished (AGPL-3.0-only, ADR 0032); only third-party crates
+# are checked against the list above.
 private = { ignore = true }
 
 [bans]
