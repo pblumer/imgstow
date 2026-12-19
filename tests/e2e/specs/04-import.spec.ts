@@ -1,6 +1,6 @@
 // Import from a memory card into a managed folder (QA-04: import). Duplicates
 // already in the library are skipped; the source is only read.
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
@@ -65,6 +65,27 @@ test('a smart album finds what came from the card', async () => {
   await nav.getByRole('button', { name: /^From the card/ }).click();
   await expect(count(page)).toHaveText('1 item');
   await expect(page.locator('.rule')).toContainText('Imported from:');
+});
+
+test('marks of an imported file are written to an XMP sidecar next to it', async () => {
+  // The smart album shows the one imported medium.
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await page.locator('[role="listbox"][aria-multiselectable="true"]').getByRole('option').first().click();
+  await details.getByRole('button', { name: '4 stars' }).click();
+  await details.getByRole('combobox', { name: 'Add tag' }).fill('Trips/Card');
+  await details.getByRole('button', { name: 'Add tag' }).click();
+  await expect(details).toContainText('Trips/Card');
+  const library = join(server.root, 'Library');
+  const sidecar = () =>
+    (readdirSync(library, { recursive: true }) as string[]).find((p) => p.endsWith('.xmp') && !p.startsWith('.imgstow'));
+  await expect.poll(sidecar).toBeTruthy();
+  await expect
+    .poll(() => readFileSync(join(library, sidecar()!), 'utf8'))
+    .toContain('<rdf:li>Trips|Card</rdf:li>');
+  expect(readFileSync(join(library, sidecar()!), 'utf8')).toContain('xmp:Rating="4"');
+  await expect(details).toContainText('Marks are in the XMP sidecar next to the file');
+  // Referenced folders are never written: no sidecar appears there.
+  expect((readdirSync(server.media, { recursive: true }) as string[]).filter((p) => p.endsWith('.xmp'))).toEqual([]);
 });
 
 test('the memory card is only read', async () => {

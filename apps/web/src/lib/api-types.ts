@@ -238,9 +238,17 @@ export type AssetLocationView = {
   root_availability: Availability;
   root_display_name: string;
   /**
+   * Why the sidecar was left unchanged, when `sidecar_state` is `failed`.
+   */
+  sidecar_error?: string | null;
+  /**
    * XMP sidecar read with this file, relative to the same storage root.
    */
   sidecar_path?: string | null;
+  /**
+   * Whether imgstow's marks are in a sidecar next to this file (ADR 0038).
+   */
+  sidecar_state: SidecarState;
   size_bytes: number;
   storage_root_id: StorageRootId;
 };
@@ -1320,6 +1328,11 @@ export type ScanFilter = {
 export type SessionState = {
   authenticated: boolean;
 };
+
+/**
+ * Where the marks of a file are kept (LIB-04.2, ADR 0038).
+ */
+export type SidecarState = "catalog_only" | "pending" | "current" | "failed";
 
 /**
  * A smart album: a named rule whose media are found anew on every view.

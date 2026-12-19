@@ -133,6 +133,9 @@
               {#if location.sidecar_path}
                 <span class="sub">{app.t('details.sidecar')} {location.sidecar_path.split('/').pop()}</span>
               {/if}
+              <span class="sub" class:problem={location.sidecar_state === 'failed'} title={location.sidecar_error ?? undefined}>
+                {app.t(`details.marks.${location.sidecar_state}`)}
+              </span>
               <span class="sub hash" title={location.content_sha256}>
                 {app.t('details.hash')}
                 {location.content_sha256.slice(0, 16)}…
@@ -202,6 +205,9 @@
   }
   .file {
     font-weight: 600;
+  }
+  .sub.problem {
+    color: var(--danger);
   }
   .sub {
     display: flex;

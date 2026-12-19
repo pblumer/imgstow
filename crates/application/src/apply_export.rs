@@ -765,6 +765,8 @@ impl App {
         };
         let _ = catalog.finish_job(job, status, &progress, Some(&message)).await;
         self.publish_job(job).await;
+        // Marks taken from the export go into sidecars next to managed files (ADR 0038).
+        self.request_sidecar_sync();
     }
 
     async fn apply_plan(

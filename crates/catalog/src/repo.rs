@@ -1081,6 +1081,61 @@ impl CatalogRepository for SqliteCatalog {
         crate::edits::history(&self.pool, variant).await
     }
 
+    async fn pending_sidecars(
+        &self,
+        assets: Option<&[AssetId]>,
+        limit: u32,
+    ) -> AppResult<Vec<imgstow_application::model::PendingSidecar>> {
+        let mut sql = String::from(
+            "SELECT l.id, l.asset_id, l.storage_root_id, l.relative_path,
+                    l.sidecar_path, l.sidecar_size, l.sidecar_modified_ns
+               FROM asset_locations l
+               JOIN assets a ON a.id = l.asset_id
+              -- Roots first: libraries without managed folders read no file rows.
+              WHERE l.storage_root_id IN (SELECT id FROM storage_roots
+                                           WHERE access_mode = 'read_write' AND availability != 'offline')
+                AND l.presence = 'present'
+                AND (l.xmp_revision IS NULL OR l.xmp_revision != a.revision)",
+        );
+        if let Some(ids) = assets {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            sql.push_str(" AND l.asset_id IN (SELECT value FROM json_each(?2))");
+        }
+        sql.push_str(" LIMIT ?1");
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(i64::from(limit));
+        if let Some(ids) = assets {
+            let json = serde_json::to_string(&ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            query = query.bind(json);
+        }
+        let rows = query.fetch_all(&self.pool).await.map_err(db_err)?;
+        rows.iter()
+            .map(|row| {
+                let raw: String = get(row, "relative_path")?;
+                Ok(imgstow_application::model::PendingSidecar {
+                    location: get_id(row, "id")?,
+                    asset: get_id(row, "asset_id")?,
+                    root: get_id(row, "storage_root_id")?,
+                    path: RelativeMediaPath::new(raw.clone()).map_err(|_| corrupt("relative_path", raw))?,
+                    sidecar: sidecar_from_row(row)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn finish_sidecar(&self, location: LocationId, revision: u64, error: Option<&str>) -> AppResult<()> {
+        sqlx::query("UPDATE asset_locations SET xmp_revision = ?2, xmp_error = ?3 WHERE id = ?1")
+            .bind(location.to_string())
+            .bind(count(revision))
+            .bind(error)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
     async fn edit_presets(&self) -> AppResult<Vec<imgstow_application::preset::EditPreset>> {
         crate::presets::list(&self.pool).await
     }
@@ -1376,8 +1431,14 @@ impl CatalogRepository for SqliteCatalog {
         let summary = summary_from_row(&row)?;
         let location_rows = sqlx::query(
             "SELECT l.id, l.storage_root_id, r.display_name, l.relative_path, l.size_bytes, l.content_sha256,
-                    l.presence, r.availability, r.access_mode, l.sidecar_path
+                    l.presence, r.availability, r.access_mode, l.sidecar_path,
+                    CASE WHEN r.access_mode = 'read_only' THEN 'catalog_only'
+                         WHEN l.xmp_revision IS NULL OR l.xmp_revision != a.revision THEN 'pending'
+                         WHEN l.xmp_error IS NOT NULL THEN 'failed'
+                         ELSE 'current' END AS sidecar_state,
+                    l.xmp_error
                FROM asset_locations l JOIN storage_roots r ON r.id = l.storage_root_id
+               JOIN assets a ON a.id = l.asset_id
               WHERE l.asset_id = ?1
               ORDER BY (l.presence = 'present') DESC, l.id",
         )
@@ -1399,6 +1460,14 @@ impl CatalogRepository for SqliteCatalog {
                     root_availability: get_enum(l, "availability", Availability::parse)?,
                     access_mode: get_enum(l, "access_mode", AccessMode::parse)?,
                     sidecar_path: get(l, "sidecar_path")?,
+                    sidecar_state: get_enum(l, "sidecar_state", |v| match v {
+                        "catalog_only" => Some(SidecarState::CatalogOnly),
+                        "pending" => Some(SidecarState::Pending),
+                        "failed" => Some(SidecarState::Failed),
+                        "current" => Some(SidecarState::Current),
+                        _ => None,
+                    })?,
+                    sidecar_error: get(l, "xmp_error")?,
                 })
             })
             .collect::<AppResult<Vec<_>>>()?;

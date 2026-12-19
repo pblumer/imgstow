@@ -220,6 +220,9 @@ pub(crate) async fn run_scan(
         .finish_job(job, status, &progress, message.as_deref())
         .await;
     app.publish_job(job).await;
+    if root.access_mode == imgstow_domain::AccessMode::ReadWrite {
+        app.request_sidecar_sync();
+    }
     let _ = inner
         .catalog
         .append_audit(

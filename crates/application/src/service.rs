@@ -64,6 +64,9 @@ pub(crate) struct Inner {
     /// Cancelled when the host shuts down: ends open event streams, which would
     /// otherwise keep a graceful shutdown waiting forever.
     pub(crate) events_closed: CancellationToken,
+    /// One sidecar sync at a time (ADR 0038); `sidecar_wanted` asks for another.
+    pub(crate) sidecar_lock: tokio::sync::Mutex<()>,
+    pub(crate) sidecar_wanted: std::sync::atomic::AtomicBool,
 }
 
 /// Cloneable handle to the application.
@@ -98,6 +101,8 @@ impl App {
                 cache_check: std::sync::atomic::AtomicBool::new(false),
                 events: tokio::sync::broadcast::channel(crate::events::EVENT_BUFFER).0,
                 events_closed: CancellationToken::new(),
+                sidecar_lock: tokio::sync::Mutex::new(()),
+                sidecar_wanted: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -109,6 +114,8 @@ impl App {
         if n > 0 {
             tracing::warn!(count = n, "marked jobs of a previous run as interrupted");
         }
+        // Sidecars a stop cut off are written now (ADR 0038).
+        self.request_sidecar_sync();
         // Imports: drop interrupted plans, bring interrupted copies to a
         // consistent state (journal, CAT-05).
         match self.recover_imports().await {
