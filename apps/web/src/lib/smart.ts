@@ -25,6 +25,8 @@ export interface RuleDraft {
   flag: Flag | "";
   tags: string[];
   availability: OnlineRule | "";
+  /** "yes": edited, "no": never edited. */
+  edited: "yes" | "no" | "";
   roots: string[];
   /** Import source folders, as recorded by the imports. */
   importSources: string[];
@@ -44,6 +46,7 @@ export function emptyDraft(): RuleDraft {
     flag: "",
     tags: [],
     availability: "",
+    edited: "",
     roots: [],
     importSources: [],
   };
@@ -63,6 +66,7 @@ export function toDraft(rule: SmartRule): RuleDraft {
     flag: rule.flag ?? "",
     tags: [...(rule.tags ?? [])],
     availability: rule.availability ?? "",
+    edited: rule.edited === true ? "yes" : rule.edited === false ? "no" : "",
     roots: [...(rule.storage_roots ?? [])],
     importSources: [...(rule.import_sources ?? [])],
   };
@@ -83,6 +87,7 @@ export function toRule(draft: RuleDraft): SmartRule {
   if (draft.flag) rule.flag = draft.flag;
   if (draft.tags.length) rule.tags = [...draft.tags];
   if (draft.availability) rule.availability = draft.availability;
+  if (draft.edited) rule.edited = draft.edited === "yes";
   if (draft.roots.length) rule.storage_roots = [...draft.roots];
   if (draft.importSources.length) rule.import_sources = [...draft.importSources];
   return rule;

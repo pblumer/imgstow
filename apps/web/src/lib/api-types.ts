@@ -373,6 +373,11 @@ export type CreateAlbumRequest = {
   parent_id?: AlbumId | null;
 };
 
+export type CreateEditVariant = {
+  name: string;
+  recipe?: EditRecipe | null;
+};
+
 export type CreateExport = {
   /**
    * Full export: also copy every original, verified by checksum (default false).
@@ -563,6 +568,62 @@ export type EditRecipe = {
    */
   version: number;
 };
+
+/**
+ * One saved state in a variant's history.
+ */
+export type EditRevision = {
+  created_at: string;
+  edited: boolean;
+  number: number;
+};
+
+/**
+ * Where undo and redo move the head of a variant.
+ */
+export type EditStep = "undo" | "redo";
+
+/**
+ * A named edit of an asset with its history (EDIT-01, CAT-06).
+ */
+export type EditVariant = {
+  asset_id: AssetId;
+  created_at: string;
+  /**
+   * True when the recipe in effect changes the picture.
+   */
+  edited: boolean;
+  /**
+   * Revision in effect; 0 means unedited.
+   */
+  head: number;
+  id: EditVariantId;
+  /**
+   * Highest revision; redo is possible while `head < latest`.
+   */
+  latest: number;
+  name: string;
+  /**
+   * Lowest revision kept; undo is possible while `head >= oldest`
+   * (undo from `oldest` returns to the unedited picture only when it is 1).
+   */
+  oldest: number;
+  /**
+   * The recipe in effect: the one of revision `head`, or the neutral recipe
+   * when `head` is 0.
+   */
+  recipe: EditRecipe;
+  /**
+   * Concurrency token (CAT-06): send it back with every change.
+   */
+  revision: number;
+  updated_at: string;
+};
+
+/**
+ * Identifier of an edit variant of an asset.
+ */
+export type EditVariantId = string;
 
 /**
  * Machine-readable error body of every failed API request.
@@ -1079,6 +1140,11 @@ export type PurgeRequest = {
   ids: AssetId[];
 };
 
+export type RenameEditVariant = {
+  name: string;
+  revision: number;
+};
+
 export type ResolveDuplicatesRequest = {
   /**
    * 1 to 100 groups.
@@ -1096,6 +1162,11 @@ export type ResolveDuplicatesRequest = {
  */
 export type RuleMatch = {
   count: number;
+};
+
+export type SaveEdit = {
+  recipe: EditRecipe;
+  revision: number;
 };
 
 export type ScanFilter = {
@@ -1154,6 +1225,10 @@ export type SmartRule = {
    */
   captured_to?: string | null;
   /**
+   * Edited (an edit variant changes the picture) or never edited.
+   */
+  edited?: boolean | null;
+  /**
    * Only favourites.
    */
   favorite?: boolean | null;
@@ -1185,6 +1260,11 @@ export type SmartRule = {
    * Tag paths, all of.
    */
   tags?: string[] | null;
+};
+
+export type StepEdit = {
+  revision: number;
+  step: EditStep;
 };
 
 export type StorageRoot = {

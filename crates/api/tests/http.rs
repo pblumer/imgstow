@@ -1400,6 +1400,200 @@ async fn job_progress_is_streamed_as_server_sent_events() {
     assert!(end.is_ok(), "the stream ends after close_events");
 }
 
+/// Edit variants with undo, redo, a dropped redo branch, conflicts and the
+/// smart album criterion "edited" (EDIT-01, CAT-06, LIB-03.2).
+#[tokio::test]
+async fn edit_variants_over_http() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = call(
+        Method::POST,
+        format!("/api/v1/libraries/{library}/folders"),
+        Some(json!({ "path": env.media.path().to_str().unwrap() })),
+    )
+    .await
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let job = call(Method::POST, format!("/api/v1/folders/{folder}/scans"), None)
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let job = call(Method::GET, format!("/api/v1/jobs/{job}"), None).await.json();
+        if job["status"] != "running" && job["status"] != "queued" {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let page = call(
+        Method::GET,
+        format!("/api/v1/libraries/{library}/assets?limit=10"),
+        None,
+    )
+    .await
+    .json();
+    let asset = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["file_name"] == "a.jpg")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let edits = format!("/api/v1/assets/{asset}/edits");
+    let count_edited = |edited: bool| {
+        let library = library.clone();
+        let call = &call;
+        async move {
+            call(
+                Method::POST,
+                format!("/api/v1/libraries/{library}/smart-albums/preview"),
+                Some(json!({ "edited": edited })),
+            )
+            .await
+            .json()["count"]
+                .as_u64()
+                .unwrap()
+        }
+    };
+
+    assert_eq!(call(Method::GET, edits.clone(), None).await.json(), json!([]));
+    let reply = call(Method::POST, edits.clone(), Some(json!({ "name": "Edit" }))).await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let v = reply.json();
+    assert_eq!((v["head"].as_u64(), v["edited"].as_bool()), (Some(0), Some(false)));
+    let id = v["id"].as_str().unwrap().to_owned();
+    let reply = call(Method::POST, edits.clone(), Some(json!({ "name": " edit " }))).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::CONFLICT,
+        "names are unique per medium, case-insensitive"
+    );
+
+    let save = |revision: &Value, exposure: f64| {
+        let id = id.clone();
+        let body = json!({ "revision": revision, "recipe": { "version": 1, "light": { "exposure": exposure } } });
+        let call = &call;
+        async move { call(Method::PUT, format!("/api/v1/edits/{id}/recipe"), Some(body)).await }
+    };
+    let step = |revision: &Value, step: &str| {
+        let id = id.clone();
+        let body = json!({ "revision": revision, "step": step });
+        let call = &call;
+        async move { call(Method::POST, format!("/api/v1/edits/{id}/steps"), Some(body)).await }
+    };
+
+    let v = save(&v["revision"], 1.0).await.json();
+    let v = save(&v["revision"], 2.0).await.json();
+    assert_eq!((v["head"].as_u64(), v["latest"].as_u64()), (Some(2), Some(2)));
+    assert_eq!(v["recipe"]["light"]["exposure"], 2.0);
+    assert_eq!(count_edited(true).await, 1);
+    assert_eq!(count_edited(false).await, 2);
+
+    // A stale token is a visible conflict, not a silent overwrite.
+    let stale = json!(1);
+    assert_eq!(save(&stale, 3.0).await.status, StatusCode::CONFLICT);
+
+    let v = step(&v["revision"], "undo").await.json();
+    assert_eq!(
+        (v["head"].as_u64(), v["recipe"]["light"]["exposure"].as_f64()),
+        (Some(1), Some(1.0))
+    );
+    let v = step(&v["revision"], "undo").await.json();
+    assert_eq!((v["head"].as_u64(), v["edited"].as_bool()), (Some(0), Some(false)));
+    assert_eq!(count_edited(true).await, 0, "undone to the original");
+    assert_eq!(step(&v["revision"], "undo").await.status, StatusCode::BAD_REQUEST);
+    let v = step(&v["revision"], "redo").await.json();
+    assert_eq!(v["head"], 1);
+    // Saving here drops revision 2 (the redo branch).
+    let v = save(&v["revision"], 0.5).await.json();
+    assert_eq!((v["head"].as_u64(), v["latest"].as_u64()), (Some(2), Some(2)));
+    assert_eq!(v["recipe"]["light"]["exposure"], 0.5);
+    assert_eq!(step(&v["revision"], "redo").await.status, StatusCode::BAD_REQUEST);
+    let history = call(Method::GET, format!("/api/v1/edits/{id}/history"), None)
+        .await
+        .json();
+    let numbers: Vec<u64> = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["number"].as_u64().unwrap())
+        .collect();
+    assert_eq!(numbers, vec![2, 1]);
+
+    // Invalid recipes never reach the catalog.
+    let reply = call(
+        Method::PUT,
+        format!("/api/v1/edits/{id}/recipe"),
+        Some(json!({ "revision": v["revision"], "recipe": { "version": 1, "light": { "exposure": 50 } } })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+
+    // A second variant starts from a copy; renaming and deleting.
+    let reply = call(
+        Method::POST,
+        edits.clone(),
+        Some(json!({ "name": "Black and white", "recipe": { "version": 1, "color": { "black_and_white": true } } })),
+    )
+    .await;
+    let second = reply.json();
+    assert_eq!(
+        (second["head"].as_u64(), second["edited"].as_bool()),
+        (Some(1), Some(true))
+    );
+    let renamed = call(
+        Method::PATCH,
+        format!("/api/v1/edits/{}", second["id"].as_str().unwrap()),
+        Some(json!({ "revision": second["revision"], "name": "Mono" })),
+    )
+    .await
+    .json();
+    assert_eq!(renamed["name"], "Mono");
+    let reply = call(
+        Method::DELETE,
+        format!(
+            "/api/v1/edits/{}?revision={}",
+            renamed["id"].as_str().unwrap(),
+            renamed["revision"]
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    let list = call(Method::GET, edits.clone(), None).await.json();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["name"], "Edit");
+
+    // Originals untouched.
+    assert_eq!(std::fs::read(env.media.path().join("a.jpg")).unwrap(), b"first");
+}
+
 #[tokio::test]
 async fn duplicates_over_http() {
     let env = env().await;

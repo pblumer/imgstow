@@ -405,6 +405,125 @@
         ]
       }
     },
+    "/api/v1/assets/{asset_id}/edits": {
+      "get": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "The edit variants of a medium, oldest first.",
+        "operationId": "list_edits",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EditVariant"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Creates an edit variant; the original stays unchanged.",
+        "operationId": "create_edit",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEditVariant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditVariant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name or recipe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken or too many variants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}/preview": {
       "get": {
         "tags": [
@@ -593,6 +712,331 @@
           },
           "503": {
             "description": "No reachable copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edits/{variant_id}": {
+      "delete": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Deletes an edit variant and its history; the original is not affected.",
+        "operationId": "delete_edit",
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditVariantId"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "The revision the deletion is based on.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere in the meantime",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Renames an edit variant.",
+        "operationId": "rename_edit",
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameEditVariant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditVariant"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken or changed elsewhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edits/{variant_id}/history": {
+      "get": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "The saved states of a variant, newest first.",
+        "operationId": "edit_history",
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EditRevision"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edits/{variant_id}/recipe": {
+      "put": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Saves a recipe as the next revision (the redo branch is dropped).",
+        "operationId": "save_edit",
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditVariant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recipe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere in the meantime",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/edits/{variant_id}/steps": {
+      "post": {
+        "tags": [
+          "edits"
+        ],
+        "summary": "Undo or redo one revision.",
+        "operationId": "step_edit",
+        "parameters": [
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EditVariantId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditVariant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing to undo or redo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere in the meantime",
             "content": {
               "application/json": {
                 "schema": {
@@ -5434,6 +5878,29 @@
         },
         "additionalProperties": false
       },
+      "CreateEditVariant": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "recipe": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditRecipe",
+                "description": "The first revision, for example a copy of another variant's recipe."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateExport": {
         "type": "object",
         "required": [
@@ -5837,6 +6304,110 @@
           }
         },
         "additionalProperties": false
+      },
+      "EditRevision": {
+        "type": "object",
+        "description": "One saved state in a variant's history.",
+        "required": [
+          "number",
+          "edited",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "EditStep": {
+        "type": "string",
+        "description": "Where undo and redo move the head of a variant.",
+        "enum": [
+          "undo",
+          "redo"
+        ]
+      },
+      "EditVariant": {
+        "type": "object",
+        "description": "A named edit of an asset with its history (EDIT-01, CAT-06).",
+        "required": [
+          "id",
+          "asset_id",
+          "name",
+          "recipe",
+          "head",
+          "latest",
+          "oldest",
+          "edited",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "asset_id": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "True when the recipe in effect changes the picture."
+          },
+          "head": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Revision in effect; 0 means unedited.",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/EditVariantId"
+          },
+          "latest": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Highest revision; redo is possible while `head < latest`.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "oldest": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lowest revision kept; undo is possible while `head >= oldest`\n(undo from `oldest` returns to the unedited picture only when it is 1).",
+            "minimum": 0
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe",
+            "description": "The recipe in effect: the one of revision `head`, or the neutral recipe\nwhen `head` is 0."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Concurrency token (CAT-06): send it back with every change.",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EditVariantId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of an edit variant of an asset."
       },
       "ErrorBody": {
         "type": "object",
@@ -7089,6 +7660,24 @@
         },
         "additionalProperties": false
       },
+      "RenameEditVariant": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "ResolveDuplicatesRequest": {
         "type": "object",
         "required": [
@@ -7122,6 +7711,24 @@
             "minimum": 0
           }
         }
+      },
+      "SaveEdit": {
+        "type": "object",
+        "required": [
+          "revision",
+          "recipe"
+        ],
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "ScanFilter": {
         "type": "object",
@@ -7241,6 +7848,14 @@
             "description": "Last local capture day `YYYY-MM-DD`, inclusive.",
             "default": null
           },
+          "edited": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Edited (an edit variant changes the picture) or never edited.",
+            "default": null
+          },
           "favorite": {
             "type": "boolean",
             "description": "Only favourites.",
@@ -7328,6 +7943,24 @@
             },
             "description": "Tag paths, all of.",
             "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "StepEdit": {
+        "type": "object",
+        "required": [
+          "revision",
+          "step"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "step": {
+            "$ref": "#/components/schemas/EditStep"
           }
         },
         "additionalProperties": false
@@ -7820,6 +8453,10 @@
     {
       "name": "albums",
       "description": "Albums, album folders and smart albums"
+    },
+    {
+      "name": "edits",
+      "description": "Edit variants of photos with undo and redo (EDIT-01)"
     },
     {
       "name": "imports",

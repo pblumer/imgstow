@@ -4,6 +4,7 @@
 //! the headless server. Hosts create an [`App`], a [`SecurityConfig`] and call
 //! [`router`].
 
+pub mod edits;
 pub mod error;
 pub mod openapi;
 pub mod routes;
@@ -173,6 +174,17 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/assets/{asset_id}/preview", get(routes::preview))
         .route("/assets/{asset_id}/video", get(routes::video))
         .route("/assets/{asset_id}/edit-preview", post(routes::edit_preview))
+        .route(
+            "/assets/{asset_id}/edits",
+            get(edits::list_edits).post(edits::create_edit),
+        )
+        .route(
+            "/edits/{variant_id}",
+            axum::routing::patch(edits::rename_edit).delete(edits::delete_edit),
+        )
+        .route("/edits/{variant_id}/recipe", axum::routing::put(edits::save_edit))
+        .route("/edits/{variant_id}/steps", post(edits::step_edit))
+        .route("/edits/{variant_id}/history", get(edits::edit_history))
         .route_layer(middleware::from_fn_with_state(
             sessions.clone(),
             security::require_session,

@@ -80,6 +80,8 @@ pub async fn purge(pool: &SqlitePool, library: LibraryId, ids: &[AssetId]) -> Ap
             "DELETE FROM album_items WHERE asset_id = ?1",
             "UPDATE albums SET cover_asset_id = NULL WHERE cover_asset_id = ?1",
             "DELETE FROM asset_tags WHERE asset_id = ?1",
+            "DELETE FROM edit_revisions WHERE variant_id IN (SELECT id FROM edit_variants WHERE asset_id = ?1)",
+            "DELETE FROM edit_variants WHERE asset_id = ?1",
             "DELETE FROM asset_locations WHERE asset_id = ?1",
             "DELETE FROM assets WHERE id = ?1",
         ] {

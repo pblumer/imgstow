@@ -240,6 +240,15 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
             ));
         }
     }
+    match rule.edited {
+        None => {}
+        Some(true) => {
+            query.push(" AND a.id IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = 1)");
+        }
+        Some(false) => {
+            query.push(" AND a.id NOT IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = 1)");
+        }
+    }
     if !rule.storage_roots.is_empty() {
         query.push(" AND a.id IN (SELECT s.asset_id FROM asset_locations s WHERE s.presence = 'present'");
         push_in(
@@ -1013,6 +1022,59 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()> {
         crate::trash::remove_exclusion(&self.pool, root, path).await
+    }
+
+    async fn edit_variants(&self, asset: AssetId) -> AppResult<Vec<imgstow_application::edit::EditVariant>> {
+        crate::edits::list(&self.pool, asset).await
+    }
+
+    async fn create_edit_variant(
+        &self,
+        asset: AssetId,
+        name: &str,
+        recipe: Option<&imgstow_domain::EditRecipe>,
+        max_variants: usize,
+    ) -> AppResult<imgstow_application::edit::EditVariant> {
+        crate::edits::create(&self.pool, asset, name, recipe, max_variants).await
+    }
+
+    async fn save_edit(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        recipe: &imgstow_domain::EditRecipe,
+        max_revisions: u32,
+    ) -> AppResult<imgstow_application::edit::EditVariant> {
+        crate::edits::save(&self.pool, variant, revision, recipe, max_revisions).await
+    }
+
+    async fn step_edit(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        step: imgstow_application::edit::EditStep,
+    ) -> AppResult<imgstow_application::edit::EditVariant> {
+        crate::edits::step(&self.pool, variant, revision, step).await
+    }
+
+    async fn rename_edit_variant(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        name: &str,
+    ) -> AppResult<imgstow_application::edit::EditVariant> {
+        crate::edits::rename(&self.pool, variant, revision, name).await
+    }
+
+    async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId> {
+        crate::edits::delete(&self.pool, variant, revision).await
+    }
+
+    async fn edit_history(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+    ) -> AppResult<Vec<imgstow_application::edit::EditRevision>> {
+        crate::edits::history(&self.pool, variant).await
     }
 
     async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary> {
