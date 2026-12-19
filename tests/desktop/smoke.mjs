@@ -55,8 +55,6 @@ async function until(what, probe, timeout = 30_000) {
   throw new Error(`timed out waiting for ${what}${last ? `: ${last.message}` : ''}`);
 }
 
-const ELEMENT = 'element-6066-11e4-a52f-4f735466cecc';
-
 const driver = spawn(driverBin, ['--port', String(port)], {
   stdio: ['ignore', 'inherit', 'inherit'],
   env: { ...process.env, XDG_DATA_HOME: join(root, 'data'), XDG_CONFIG_HOME: join(root, 'config') },
@@ -72,42 +70,42 @@ try {
   ).sessionId;
   const s = `/session/${session}`;
   const run = async (script, args = []) => wd('POST', `${s}/execute/sync`, { script, args });
-  // Elements are looked up by script: WebKitWebDriver's own lookup injects code
-  // that the app's frozen prototypes (Tauri `freezePrototype`) do not allow.
-  const find = async (using, value) => {
-    const script =
-      using === 'xpath'
-        ? 'return document.evaluate(arguments[0], document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;'
-        : 'return document.querySelector(arguments[0]);';
-    const found = await run(script, [value]);
-    if (!found) throw new Error(`no element ${value}`);
-    return found[ELEMENT];
-  };
-  const text = async (el) => run('return arguments[0].textContent.trim();', [{ [ELEMENT]: el }]);
+  // Everything runs as page script: WebKitWebDriver's element lookup and element
+  // references need code that the app's frozen prototypes (Tauri
+  // `freezePrototype`) do not allow, so no element handles are used.
+  const textOf = (selector) => run('const e = document.querySelector(arguments[0]); return e && e.textContent.trim();', [selector]);
+  const fill = (selector, value) =>
+    run(
+      `const e = document.querySelector(arguments[0]);
+       if (!e) return false;
+       e.focus();
+       e.value = arguments[1];
+       e.dispatchEvent(new Event('input', { bubbles: true }));
+       return true;`,
+      [selector, value],
+    );
+  const click = (selector) =>
+    run('const e = document.querySelector(arguments[0]); if (!e || e.disabled) return false; e.click(); return true;', [selector]);
 
   // The window signs in by itself and shows the first start.
-  const heading = await until('the first start', () => find('css selector', '#onboarding-title'));
-  assert.equal(await text(heading), 'Set up your library');
+  assert.equal(await until('the first start', () => textOf('#onboarding-title')), 'Set up your library');
   const where = await run('return { host: location.hostname, hash: location.hash, tauri: "__TAURI_INTERNALS__" in window };');
   assert.equal(where.host, '127.0.0.1', 'the window shows the embedded API only');
   assert.ok(!where.hash.includes('key='), 'the access key is removed from the address');
   assert.ok(where.tauri, 'the native bridge is available');
   // The native folder dialog is offered (the select_folder command is granted).
-  await find('xpath', "//button[normalize-space()='Choose folder…']");
+  assert.ok(
+    await run("return [...document.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Choose folder…');"),
+    'the native folder dialog is offered',
+  );
 
   // Onboarding with a typed path: the embedded server scans the folder.
-  const name = await find('css selector', '#library-name');
-  await wd('POST', `${s}/element/${name}/clear`, {});
-  await wd('POST', `${s}/element/${name}/value`, { text: 'Desktop' });
-  const folder = await find('css selector', '#onboarding-folder');
-  await wd('POST', `${s}/element/${folder}/value`, { text: media });
-  await wd('POST', `${s}/element/${await find('css selector', 'button[type="submit"]')}/click`, {});
-  await until(`${photos.length} items`, async () => {
-    const count = await find('css selector', '.header .count');
-    return (await text(count)) === `${photos.length} items`;
-  });
+  assert.ok(await fill('#library-name', 'Desktop'));
+  assert.ok(await fill('#onboarding-folder', media));
+  await until('the start button', () => click('button[type="submit"]'), 5_000);
+  await until(`${photos.length} items`, async () => (await textOf('.header .count')) === `${photos.length} items`);
   // Thumbnails are served by the embedded API (or a placeholder without tools).
-  await until('a tile', () => find('css selector', '[role="option"]'));
+  await until('a tile', () => run('return document.querySelectorAll(\'[role="option"]\').length;'));
 
   // The originals were only read.
   for (const file of readdirSync(media)) {
