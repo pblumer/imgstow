@@ -671,6 +671,31 @@ pub async fn set_scan_filter(
     Ok(Json(state.app.set_scan_filter(folder, filter).await?))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AutoScanRequest {
+    /// Minutes between automatic rescans (5 to 10080), or null for manual scans only.
+    pub minutes: Option<u32>,
+}
+
+/// Sets how often a folder is rescanned automatically (periodic reconciliation).
+#[utoipa::path(put, path = "/api/v1/folders/{folder_id}/auto-scan", tag = "libraries",
+    params(("folder_id" = StorageRootId, Path)),
+    request_body = AutoScanRequest,
+    responses(
+        (status = 200, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Interval out of range"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn set_auto_scan(
+    State(state): State<ApiState>,
+    ApiPath(folder): ApiPath<StorageRootId>,
+    ApiJson(request): ApiJson<AutoScanRequest>,
+) -> ApiResult<Json<StorageRoot>> {
+    Ok(Json(state.app.set_auto_scan(folder, request.minutes).await?))
+}
+
 #[utoipa::path(get, path = "/api/v1/jobs/{job_id}/issues", tag = "jobs",
     params(("job_id" = JobId, Path), LimitQuery),
     responses((status = 200, body = Vec<JobItemIssue>), (status = 404, body = ErrorBody)),

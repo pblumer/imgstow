@@ -274,6 +274,10 @@ pub trait CatalogRepository: Send + Sync {
     async fn create_job(&self, job: &Job) -> AppResult<()>;
     /// Replaces the filter rules of a storage root (ADR 0024).
     async fn set_scan_filter(&self, root: StorageRootId, filter: &imgstow_domain::ScanFilter) -> AppResult<()>;
+    /// Sets the minutes between automatic rescans of a root (`None`: manual only).
+    async fn set_auto_scan(&self, root: StorageRootId, minutes: Option<u32>) -> AppResult<()>;
+    /// Storage roots of every library with automatic rescans.
+    async fn auto_scan_roots(&self) -> AppResult<Vec<StorageRoot>>;
     /// The most recent scan job of a storage root.
     async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>>;
     /// Ends a paused job as cancelled with `message` (a newer scan replaced it).

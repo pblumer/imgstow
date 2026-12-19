@@ -23,6 +23,7 @@ fn root_for(dir: &Path) -> StorageRoot {
         created_at: OffsetDateTime::now_utc(),
         last_scan_at: None,
         scan_filter: imgstow_domain::ScanFilter::default(),
+        auto_scan_minutes: None,
     }
 }
 

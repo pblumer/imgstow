@@ -430,6 +430,70 @@
         ]
       }
     },
+    "/api/v1/folders/{folder_id}/auto-scan": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Sets how often a folder is rescanned automatically (periodic reconciliation).",
+        "operationId": "set_auto_scan",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Interval out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/folders/{folder_id}/scan-filter": {
       "put": {
         "tags": [
@@ -4373,6 +4437,21 @@
           }
         }
       },
+      "AutoScanRequest": {
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes between automatic rescans (5 to 10080), or null for manual scans only.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Availability": {
         "type": "string",
         "description": "Reachability of a storage root as last observed.",
@@ -5943,6 +6022,15 @@
         "properties": {
           "access_mode": {
             "$ref": "#/components/schemas/AccessMode"
+          },
+          "auto_scan_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes between automatic rescans (ADR 0026); `None`: manual only.",
+            "minimum": 0
           },
           "availability": {
             "$ref": "#/components/schemas/Availability"

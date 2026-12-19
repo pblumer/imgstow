@@ -468,10 +468,11 @@ export class AppState {
     }
   }
 
-  /** Replaces the filter rules of a folder; returns an error text or null. */
-  async setScanFilter(folder: string, filter: ScanFilter): Promise<string | null> {
+  /** Replaces the filter rules and the automatic rescan interval of a folder; returns an error text or null. */
+  async setScanSettings(folder: string, filter: ScanFilter, autoScanMinutes: number | null): Promise<string | null> {
     try {
-      const updated = await this.api.setScanFilter(folder, filter);
+      await this.api.setScanFilter(folder, filter);
+      const updated = await this.api.setAutoScan(folder, autoScanMinutes);
       this.folders = this.folders.map((f) => (f.id === updated.id ? updated : f));
       return null;
     } catch (err) {

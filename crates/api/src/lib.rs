@@ -144,6 +144,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/jobs/{job_id}/pause", post(routes::pause_job))
         .route("/jobs/{job_id}/resume", post(routes::resume_job))
         .route("/folders/{folder_id}/scan-filter", put(routes::set_scan_filter))
+        .route("/folders/{folder_id}/auto-scan", put(routes::set_auto_scan))
         .route("/jobs/{job_id}/issues", get(routes::job_issues))
         .route("/assets/{asset_id}", get(routes::get_asset))
         .route("/assets/{asset_id}/thumbnail", get(routes::thumbnail))

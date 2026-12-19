@@ -295,6 +295,9 @@ fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
             Some(json) => serde_json::from_str(&json).map_err(|_| corrupt("scan_filter", &json))?,
             None => imgstow_domain::ScanFilter::default(),
         },
+        auto_scan_minutes: get::<Option<i64>>(row, "auto_scan_minutes")?
+            .map(|m| u32::try_from(m).map_err(|_| corrupt("auto_scan_minutes", m)))
+            .transpose()?,
     })
 }
 
@@ -478,8 +481,8 @@ impl CatalogRepository for SqliteCatalog {
         sqlx::query(
             "INSERT INTO storage_roots
                (id, library_id, provider, location, display_name, access_mode, availability, created_at, last_scan_at,
-                scan_filter)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                scan_filter, auto_scan_minutes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         )
         .bind(root.id.to_string())
         .bind(root.library_id.to_string())
@@ -491,6 +494,7 @@ impl CatalogRepository for SqliteCatalog {
         .bind(ts(root.created_at))
         .bind(root.last_scan_at.map(ts))
         .bind(filter_json(&root.scan_filter)?)
+        .bind(root.auto_scan_minutes.map(i64::from))
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
@@ -1526,6 +1530,29 @@ impl CatalogRepository for SqliteCatalog {
             return Err(AppError::NotFound(format!("storage root {root}")));
         }
         Ok(())
+    }
+
+    async fn set_auto_scan(&self, root: StorageRootId, minutes: Option<u32>) -> AppResult<()> {
+        let changed = sqlx::query("UPDATE storage_roots SET auto_scan_minutes = ?2 WHERE id = ?1")
+            .bind(root.to_string())
+            .bind(minutes.map(i64::from))
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("storage root {root}")));
+        }
+        Ok(())
+    }
+
+    async fn auto_scan_roots(&self) -> AppResult<Vec<StorageRoot>> {
+        let rows =
+            sqlx::query("SELECT * FROM storage_roots WHERE auto_scan_minutes IS NOT NULL ORDER BY created_at, id")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+        rows.iter().map(root_from_row).collect()
     }
 
     async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>> {

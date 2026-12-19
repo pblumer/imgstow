@@ -362,6 +362,9 @@ export class Api {
   resumeJob(id: string): Promise<Job> {
     return this.request('POST', `/jobs/${encodeURIComponent(id)}/resume`);
   }
+  setAutoScan(folder: string, minutes: number | null): Promise<StorageRoot> {
+    return this.request('PUT', `/folders/${encodeURIComponent(folder)}/auto-scan`, { minutes });
+  }
   setScanFilter(folder: string, filter: ScanFilter): Promise<StorageRoot> {
     return this.request('PUT', `/folders/${encodeURIComponent(folder)}/scan-filter`, filter);
   }

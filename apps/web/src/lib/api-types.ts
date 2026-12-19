@@ -295,6 +295,13 @@ export type AssetVersion = {
   revision: number;
 };
 
+export type AutoScanRequest = {
+  /**
+   * Minutes between automatic rescans (5 to 10080), or null for manual scans only.
+   */
+  minutes?: number | null;
+};
+
 /**
  * Reachability of a storage root as last observed.
  */
@@ -969,6 +976,10 @@ export type SmartRule = {
 
 export type StorageRoot = {
   access_mode: AccessMode;
+  /**
+   * Minutes between automatic rescans (ADR 0026); `None`: manual only.
+   */
+  auto_scan_minutes?: number | null;
   availability: Availability;
   created_at: string;
   display_name: string;

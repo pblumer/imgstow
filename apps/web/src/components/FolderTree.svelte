@@ -8,7 +8,8 @@
 
   let { folder, busy, onRules }: { folder: StorageRoot; busy: boolean; onRules: (folder: StorageRoot) => void } = $props();
   const hasRules = $derived(
-    (folder.scan_filter?.include?.length ?? 0) + (folder.scan_filter?.exclude?.length ?? 0) > 0,
+    (folder.scan_filter?.include?.length ?? 0) + (folder.scan_filter?.exclude?.length ?? 0) > 0 ||
+      !!folder.auto_scan_minutes,
   );
 
   const nodes = $derived(app.trees[folder.id] ?? []);
