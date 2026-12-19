@@ -318,3 +318,34 @@ async fn descriptive_metadata_from_xmp_iptc_and_sidecars() {
     assert_eq!(merged.creator.as_deref(), Some("Test Person"));
     assert!(reader().parse_sidecar(b"<not xml").is_err());
 }
+
+/// Format matrix (MED-01.1): the picture of exif-full-rot6.jpg in other formats.
+#[tokio::test]
+async fn format_matrix_reads_size_orientation_and_capture_time() {
+    if !have("vipsheader") {
+        return;
+    }
+    // (file, format, stored size, orientation still to apply, capture time read)
+    let cases = [
+        ("format-rot6.webp", MediaFormat::Webp, (64, 48), Some(6), true),
+        ("format-rot6.tif", MediaFormat::Tiff, (64, 48), Some(6), true),
+        // libheif applies the rotation while decoding.
+        ("format-rot6.heic", MediaFormat::Heif, (48, 64), None, true),
+        ("photo.avif", MediaFormat::Avif, (48, 64), None, true),
+        ("format-16bit.tif", MediaFormat::Tiff, (30, 20), None, false),
+        ("format-animated.gif", MediaFormat::Gif, (40, 30), None, false),
+    ];
+    for (name, format, (w, h), orientation, dated) in cases {
+        let m = reader().read(&fixture(name), format).await.unwrap();
+        assert_eq!((m.width, m.height), (Some(w), Some(h)), "{name}");
+        assert_eq!(m.orientation.filter(|o| *o != 1), orientation, "{name}");
+        assert!(m.warnings.is_empty(), "{name}: {:?}", m.warnings);
+        if dated {
+            let t = m.capture_time.unwrap_or_else(|| panic!("{name}: no capture time"));
+            assert_eq!(t.local_string(), "2023-07-14T18:30:05", "{name}");
+            assert_eq!(m.camera_make.as_deref(), Some("TestMaker"), "{name}");
+            let (lat, lon) = m.gps.unwrap_or_else(|| panic!("{name}: no GPS"));
+            assert!((lat - 47.3769).abs() < 1e-4 && (lon - 8.5417).abs() < 1e-4, "{name}");
+        }
+    }
+}
