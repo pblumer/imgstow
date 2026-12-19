@@ -49,6 +49,24 @@ export function layout(
   return { columns, cell, header, blocks, count, totalHeight: Math.max(0, top - gap) };
 }
 
+/**
+ * The list view: one item per row of height `row`. The same windowing and
+ * keyboard navigation as the grid apply (one column).
+ */
+export function listLayout(sections: readonly Section[], row: number, header: number): GridLayout {
+  const blocks: Block[] = [];
+  let top = 0;
+  let count = 0;
+  for (const s of sections) {
+    const itemsTop = top + header;
+    const bottom = itemsTop + s.count * row;
+    blocks.push({ start: s.start, count: s.count, top, itemsTop, rows: s.count, bottom });
+    top = bottom;
+    count = s.start + s.count;
+  }
+  return { columns: 1, cell: row, header, blocks, count, totalHeight: top };
+}
+
 /** Index of the block containing item `index` (binary search). */
 export function blockOf(grid: GridLayout, index: number): number {
   let lo = 0;

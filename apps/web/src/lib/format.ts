@@ -29,7 +29,11 @@ const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/;
  * Formats a capture time exactly as recorded (local wall-clock time of the
  * camera); it is never converted to the viewer's time zone.
  */
-export function formatCapture(locale: Locale, local: string, style: 'short' | 'long' = 'long'): string {
+export function formatCapture(
+  locale: Locale,
+  local: string,
+  style: 'short' | 'medium' | 'long' = 'long',
+): string {
   const m = LOCAL_TIME.exec(local);
   if (!m) return local;
   const [, y, mo, d, h, mi, s] = m.map(Number) as [number, number, number, number, number, number, number];
@@ -37,7 +41,9 @@ export function formatCapture(locale: Locale, local: string, style: 'short' | 'l
   const options: Intl.DateTimeFormatOptions =
     style === 'short'
       ? { dateStyle: 'medium', timeZone: 'UTC' }
-      : { dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC' };
+      : style === 'medium'
+        ? { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }
+        : { dateStyle: 'long', timeStyle: 'medium', timeZone: 'UTC' };
   return new Intl.DateTimeFormat(locale, options).format(date);
 }
 

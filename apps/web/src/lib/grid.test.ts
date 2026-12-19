@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockOf, layout, navigate, position, scrollToReveal, visible } from './grid';
+import { blockOf, layout, listLayout, navigate, position, scrollToReveal, visible } from './grid';
 import type { Section } from './timeline';
 
 const one = (count: number): Section[] => [{ key: '', start: 0, count }];
@@ -38,6 +38,24 @@ describe('layout', () => {
     expect(g.count).toBe(16);
     expect(position(g, 6)).toEqual({ index: 6, top: 280, left: 100 });
     expect(blockOf(g, 7)).toBe(2);
+  });
+});
+
+describe('listLayout', () => {
+  it('puts one item per row under the section headers', () => {
+    const g = listLayout(grouped, 50, 40);
+    expect(g.columns).toBe(1);
+    expect(g.blocks.map((b) => [b.top, b.itemsTop, b.rows])).toEqual([
+      [0, 40, 5],
+      [290, 330, 2],
+      [430, 470, 9],
+    ]);
+    expect(g.totalHeight).toBe(920);
+    expect(position(g, 6)).toEqual({ index: 6, top: 380, left: 0 });
+    // Windowing and keys work as in the grid: down is the next item.
+    expect(visible(g, 330, 100, 0).items.map((i) => i.index)).toEqual([5, 6]);
+    expect(navigate('ArrowDown', 6, g, 200)).toBe(7);
+    expect(navigate('ArrowUp', 5, g, 200)).toBe(4);
   });
 });
 

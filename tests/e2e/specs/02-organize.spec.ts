@@ -160,6 +160,25 @@ test('the search finds files, folders, tags and albums, combined with filters', 
   await expect(count(page)).toHaveText('8 items');
 });
 
+test('the list view shows one medium per row and is remembered', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  await page.getByRole('button', { name: 'List' }).click();
+  await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+  const row = page.getByRole('option', { name: /^photo\.avif/ });
+  await expect(row).toContainText('photo.avif');
+  await expect(row).toContainText('AVIF');
+  // Selection and keys work as in the grid.
+  await row.click();
+  await expect(details()).toContainText('photo.avif');
+  await page.getByRole('listbox', { name: /^Media/ }).press('ArrowDown');
+  await expect(details()).not.toContainText('photo.avif');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await expect(page.getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('originals are never changed', async () => {
   expect(snapshot(server.media)).toEqual(before);
 });

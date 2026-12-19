@@ -169,6 +169,20 @@
         <option value="oldest">{app.t('view.orderOldest')}</option>
       </select>
     </label>
+    <div class="segmented view-mode" role="group" aria-label={app.t('view.mode')}>
+      {#each ['grid', 'list'] as const as mode (mode)}
+        <button
+          type="button"
+          class="icon-button"
+          aria-pressed={app.settings.viewMode === mode}
+          title={app.t(`view.mode.${mode}`)}
+          aria-label={app.t(`view.mode.${mode}`)}
+          onclick={() => app.updateSettings({ viewMode: mode })}
+        >
+          <Icon name={mode} size={16} />
+        </button>
+      {/each}
+    </div>
     <label>
       <span class="visually-hidden">{app.t('view.groupBy')}</span>
       <select
@@ -327,5 +341,13 @@
   }
   .switch input {
     accent-color: var(--accent);
+  }
+  .view-mode {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .view-mode [aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
   }
 </style>

@@ -19,6 +19,8 @@
     star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z',
     'folder-plus': 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6',
     album: 'M6 4h12v16H6zM9 4v16M12 9h3',
+    grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    list: 'M4 6h2M9 6h11M4 12h2M9 12h11M4 18h2M9 18h11',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
     import: 'M12 4v11M7 10l5 5 5-5M4 19h16',
     export: 'M12 15V4M7 9l5-5 5 5M4 19h16',
