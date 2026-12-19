@@ -537,7 +537,10 @@ mod tests {
         assert!(text.contains("<rdf:li>Places|Bern</rdf:li>"));
         assert!(!text.contains("Events|A|B"));
         assert!(text.contains("<rdf:li>A|B</rdf:li>"), "the last level stays a keyword");
-        assert!(text.contains("<rdf:li>Events/A|B</rdf:li>"), "imgstow keeps the whole tag");
+        assert!(
+            text.contains("<rdf:li>Events/A|B</rdf:li>"),
+            "imgstow keeps the whole tag"
+        );
         assert_eq!(merge(Some(&once), &m).unwrap(), once);
         let removed = merge(Some(&once), &marks(0, &["Places/Bern"])).unwrap();
         assert!(!String::from_utf8(removed).unwrap().contains("A|B"));
