@@ -20,6 +20,11 @@ describe('format', () => {
     const text = formatCapture('en', '2024-03-31T23:30:00', 'long');
     expect(text).toContain('March 31, 2024');
     expect(text).toContain('11:30:00');
+    // The list view: date and time, without seconds.
+    const medium = formatCapture('en', '2024-03-31T23:30:00', 'medium');
+    expect(medium).toContain('Mar 31, 2024');
+    expect(medium).toContain('11:30');
+    expect(medium).not.toContain(':00 ');
     expect(formatCapture('en', 'garbage')).toBe('garbage');
   });
 

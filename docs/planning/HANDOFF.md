@@ -219,7 +219,8 @@ PR #15); full export with originals, verified by checksum (ADR 0018 update, bran
 `claude/m1-full-export`, PR #16); manual album order and covers with drag and drop,
 export and roundtrip (ADR 0023, branch `claude/m1-albums-list`). Merged as PR #17.
 Smart album criterion "import source" (source folders of imports, ADR 0014 update,
-branch `claude/m1-import-source`). Next: list view (rest of item 13), items 14–18 of "Completing M1" in the development
+branch `claude/m1-import-source`). List view (grid/list switch, `claude/m1-list-view`), which completes item 13.
+Next: items 14–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).
 

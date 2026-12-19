@@ -21,7 +21,11 @@ export interface Settings {
   order: CaptureOrder;
   /** Order in albums: the album's own (manual) order or by capture time. */
   albumOrder: AlbumOrder;
+  /** Thumbnails in a grid, or one medium per row with its details. */
+  viewMode: ViewMode;
 }
+
+export type ViewMode = 'grid' | 'list';
 
 export type CaptureOrder = Exclude<TimelineOrder, 'manual'>;
 export type AlbumOrder = 'manual' | 'capture';
@@ -39,6 +43,7 @@ export const DEFAULTS: Settings = {
   groupBy: 'month',
   order: 'newest',
   albumOrder: 'manual',
+  viewMode: 'grid',
 };
 
 export function parseSettings(raw: string | null): Settings {
@@ -61,5 +66,6 @@ export function parseSettings(raw: string | null): Settings {
   const groupBy = GROUP_BY.includes(v.groupBy as GroupBy) ? (v.groupBy as GroupBy) : DEFAULTS.groupBy;
   const order = v.order === 'newest' || v.order === 'oldest' ? v.order : DEFAULTS.order;
   const albumOrder = v.albumOrder === 'manual' || v.albumOrder === 'capture' ? v.albumOrder : DEFAULTS.albumOrder;
-  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders, groupBy, order, albumOrder };
+  const viewMode = v.viewMode === 'grid' || v.viewMode === 'list' ? v.viewMode : DEFAULTS.viewMode;
+  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders, groupBy, order, albumOrder, viewMode };
 }

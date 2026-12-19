@@ -20,5 +20,7 @@ describe('parseSettings', () => {
     const manual = parseSettings(JSON.stringify({ order: 'manual', albumOrder: 'capture' }));
     expect([manual.order, manual.albumOrder]).toEqual([DEFAULTS.order, 'capture']);
     expect(parseSettings(JSON.stringify({ albumOrder: 'x' })).albumOrder).toBe('manual');
+    expect(parseSettings(JSON.stringify({ viewMode: 'list' })).viewMode).toBe('list');
+    expect(parseSettings(JSON.stringify({ viewMode: 'table' })).viewMode).toBe('grid');
   });
 });

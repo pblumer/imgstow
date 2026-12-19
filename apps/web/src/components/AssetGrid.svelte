@@ -2,7 +2,7 @@
   import { thumbnailUrl } from '../lib/api';
   import type { AssetSummary } from '../lib/api-types';
   import { formatCapture, formatDuration } from '../lib/format';
-  import { blockAt, layout, navigate, scrollToReveal, visible } from '../lib/grid';
+  import { blockAt, layout, listLayout, navigate, scrollToReveal, visible } from '../lib/grid';
   import { shortcutChange } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import { sectionLabel, sections } from '../lib/timeline';
@@ -14,6 +14,8 @@
   const PADDING = 12;
   /** Height of a section heading, including its space to the first row. */
   const HEADER = 40;
+  /** Height of a row in the list view. */
+  const ROW = 52;
 
   let viewport = $state<HTMLDivElement>();
   let width = $state(0);
@@ -24,7 +26,12 @@
   const count = $derived(app.total);
   const groupBy = $derived(app.groupBy);
   const parts = $derived(sections(app.timeline?.days ?? [], groupBy));
-  const grid = $derived(layout(width - PADDING * 2, app.settings.thumbSize, parts, GAP, groupBy === 'none' ? 0 : HEADER));
+  const list = $derived(app.settings.viewMode === 'list');
+  const grid = $derived(
+    list
+      ? listLayout(parts, ROW, groupBy === 'none' ? 0 : HEADER)
+      : layout(width - PADDING * 2, app.settings.thumbSize, parts, GAP, groupBy === 'none' ? 0 : HEADER),
+  );
   const win = $derived(visible(grid, scrollTop, height, 3));
   /** Section at the top edge while its own heading is scrolled away. */
   const current = $derived.by(() => {
@@ -35,6 +42,15 @@
 
   $effect(() => {
     if (win.last >= 0) app.ensureRange(win.first, win.last);
+  });
+
+  // Switching between grid and list keeps the focused medium in view.
+  let shownAsList: boolean | null = null;
+  $effect(() => {
+    const now = list;
+    void grid;
+    if (shownAsList !== null && shownAsList !== now && app.selected >= 0) reveal(app.selected);
+    shownAsList = now;
   });
 
   function reveal(index: number) {
@@ -148,6 +164,14 @@
     dropTarget = null;
   }
 
+  /** Format with dimensions or duration, e.g. "JPEG · 4000 × 3000". */
+  function describeMedia(asset: AssetSummary): string {
+    const parts = [asset.format.toUpperCase()];
+    if (asset.kind === 'video' && asset.duration_ms != null) parts.push(formatDuration(asset.duration_ms));
+    else if (asset.width && asset.height) parts.push(`${asset.width} × ${asset.height}`);
+    return parts.join(' · ');
+  }
+
   function markFailed(id: string) {
     failed = new Set([...failed, id]);
   }
@@ -243,6 +267,7 @@
           data-index={index}
           tabindex="-1"
           class="tile"
+          class:row={list}
           class:focused={index === app.selected}
           class:selected={asset ? app.isSelected(asset.id) : false}
           class:unavailable={asset && !asset.available}
@@ -255,10 +280,39 @@
           aria-label={asset ? label(asset) : app.t('common.loading')}
           style:top="{item.top}px"
           style:left="{item.left}px"
-          style:width="{grid.cell - GAP}px"
-          style:height="{grid.cell - GAP}px"
+          style:width={list ? '100%' : `${grid.cell - GAP}px`}
+          style:height="{grid.cell - (list ? 2 : GAP)}px"
         >
-          {#if asset}
+          {#if asset && list}
+            <span class="thumb">
+              {#if failed.has(asset.id) || !asset.available}
+                <Icon name={asset.kind === 'video' ? 'video' : 'image'} size={18} />
+              {:else}
+                <img
+                  src={thumbnailUrl(asset.id)}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  draggable="false"
+                  onerror={() => markFailed(asset.id)}
+                />
+              {/if}
+            </span>
+            <span class="name" title={asset.file_name}>{asset.file_name}</span>
+            <span class="cell">{formatCapture(app.locale, asset.capture_local, 'medium')}</span>
+            <span class="cell muted">{describeMedia(asset)}</span>
+            <span class="cell row-marks" aria-hidden="true">
+              {#if asset.flag === 'pick'}<span class="pick">✓</span>{/if}
+              {#if asset.flag === 'reject'}<span class="reject">✕</span>{/if}
+              {#if asset.favorite}<span class="fav">♥</span>{/if}
+              {#if asset.rating > 0}<span>{'★'.repeat(asset.rating)}</span>{/if}
+            </span>
+            <span class="cell state">
+              {#if !asset.available}
+                <Icon name="offline" size={14} /><span>{app.t('grid.unavailable')}</span>
+              {/if}
+            </span>
+          {:else if asset}
             {#if failed.has(asset.id) || !asset.available}
               <div class="placeholder">
                 <Icon name={asset.kind === 'video' ? 'video' : 'image'} size={28} />
@@ -458,12 +512,92 @@
   .tile.drop-before::before {
     content: '';
     position: absolute;
-    left: -5px;
+    left: 0;
     top: 0;
     bottom: 0;
     width: 4px;
     border-radius: 2px;
     background: var(--accent);
     z-index: 2;
+  }
+  /* List view: one medium per row. */
+  .tile.row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.2fr) 6.5em minmax(0, 0.9fr);
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-2);
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    font-size: 13px;
+  }
+  .tile.row.selected {
+    background: var(--accent-soft);
+  }
+  .tile.row.selected::after,
+  .tile.row.focused.selected::after {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .tile.row.drop-before::before {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 3px;
+  }
+  .row .thumb {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-content: center;
+    overflow: hidden;
+    border-radius: var(--radius-small);
+    background: var(--tile);
+    color: var(--muted);
+  }
+  .row .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .tile.row.unavailable .thumb img {
+    opacity: 0.45;
+  }
+  .row .name,
+  .row .cell {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .row .name {
+    font-weight: 500;
+  }
+  .row .cell {
+    font-variant-numeric: tabular-nums;
+  }
+  .row .muted {
+    color: var(--muted);
+  }
+  .row-marks {
+    display: inline-flex;
+    gap: 4px;
+    color: var(--muted);
+  }
+  .row-marks .fav {
+    color: #d6336c;
+  }
+  .row-marks .pick {
+    color: #2b8a3e;
+  }
+  .row-marks .reject {
+    color: #c2410c;
+  }
+  .row .state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
   }
 </style>
