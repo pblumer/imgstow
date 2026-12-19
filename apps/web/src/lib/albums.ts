@@ -87,3 +87,42 @@ export function albumConflict(message: string): AlbumConflict {
   if (message.includes("not empty")) return "notEmpty";
   return "changed";
 }
+
+/** A medium of the view with its position. */
+export interface Placed {
+  index: number;
+  id: string;
+}
+
+export interface MovePlan {
+  /** Media to move, in their current order. */
+  items: string[];
+  /** Medium to put them before; null for the end. */
+  before: string | null;
+}
+
+/**
+ * What moving `moving` before the item at `target` (null: to the end) asks of
+ * the server, or null when nothing would change. A target that is itself moved
+ * stands for the next item that is not.
+ */
+export function planMove(
+  moving: readonly Placed[],
+  target: number | null,
+  count: number,
+  idAt: (index: number) => string | undefined,
+): MovePlan | null {
+  if (moving.length === 0) return null;
+  const sorted = [...moving].sort((a, b) => a.index - b.index);
+  const moved = new Set(sorted.map((m) => m.index));
+  let anchor = target === null ? count : Math.max(0, Math.min(count, target));
+  while (anchor < count && moved.has(anchor)) anchor++;
+  // Already a block right before the anchor: no change.
+  const first = sorted[0]!.index;
+  const contiguous = sorted.every((m, i) => m.index === first + i);
+  if (contiguous && first + sorted.length === anchor) return null;
+  if (anchor >= count) return { items: sorted.map((m) => m.id), before: null };
+  const before = idAt(anchor);
+  if (before === undefined) return null;
+  return { items: sorted.map((m) => m.id), before };
+}

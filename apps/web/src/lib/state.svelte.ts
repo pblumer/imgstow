@@ -28,7 +28,7 @@ import type {
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
-import { albumConflict } from './albums';
+import { albumConflict, planMove, type Placed } from './albums';
 import { smartConflict } from './smart';
 import { markQuery, type Change, type MarkFilter } from './organize';
 import { dayStarts, locate, type GroupBy } from './timeline';
@@ -472,7 +472,7 @@ export class AppState {
           ? { folder: view.folder, path: view.path, recursive: this.settings.includeSubfolders }
           : null,
       kind: this.kind,
-      order: this.settings.order,
+      order: this.order,
       minRating: this.minRating,
       ...markQuery(this.mark),
       tag: view.kind === 'tag' ? view.tag : null,
@@ -977,6 +977,60 @@ export class AppState {
     return focused ? [{ id: focused.id, revision: focused.revision }] : [];
   }
 
+  /** The targets with their positions in the view, in view order (loaded ones only). */
+  private placedTargets(): Placed[] {
+    if (this.selection.size === 0) {
+      const focused = this.assetAt(this.selected);
+      return focused ? [{ index: this.selected, id: focused.id }] : [];
+    }
+    const out: Placed[] = [];
+    for (const [page, items] of this.pages) {
+      items.forEach((a, i) => {
+        if (this.selection.has(a.id)) out.push({ index: page * PAGE + i, id: a.id });
+      });
+    }
+    return out.sort((a, b) => a.index - b.index);
+  }
+
+  /**
+   * Moves the selection (or the focused medium) of the album shown before the
+   * item at `target`, or to the end when null (album's own order only).
+   */
+  async moveInAlbum(target: number | null): Promise<void> {
+    const view = this.view;
+    if (view.kind !== 'album' || this.order !== 'manual') return;
+    const album = this.album(view.album);
+    const moving = this.placedTargets();
+    if (!album || moving.length === 0) return;
+    // The anchor may be just after the moved media: have it loaded.
+    const reach = Math.min(this.total - 1, (target ?? this.total) + moving.length);
+    if (reach >= 0) await this.loadPages(Math.max(0, target ?? reach), reach);
+    const plan = planMove(moving, target, this.total, (i) => this.assetAt(i)?.id);
+    if (!plan) return;
+    try {
+      await this.api.reorderAlbum(album.id, album.revision, plan.items, plan.before);
+      this.showNotice(this.tp('album.moved', plan.items.length));
+      await this.afterAlbumsChanged();
+    } catch (err) {
+      this.error = await this.albumFailure(err);
+    }
+  }
+
+  /** Chooses the album's cover (null: the first medium again). */
+  async setAlbumCover(cover: string | null): Promise<void> {
+    const view = this.view;
+    if (view.kind !== 'album') return;
+    const album = this.album(view.album);
+    if (!album) return;
+    try {
+      await this.api.updateAlbum(album.id, album.revision, undefined, undefined, cover);
+      this.showNotice(this.t(cover ? 'album.coverSet' : 'album.coverReset'));
+      await this.loadAlbums();
+    } catch (err) {
+      this.error = await this.albumFailure(err);
+    }
+  }
+
   /** True when every target that is loaded is a favourite (for the toggle). */
   targetsAllFavorite(): boolean {
     const ids = this.targets().map((t) => t.id);
@@ -1056,9 +1110,21 @@ export class AppState {
     await this.reloadAssets();
   }
 
+  /** Order of the current view: albums may follow their own (manual) order. */
+  get order(): TimelineOrder {
+    return this.view.kind === 'album' && this.settings.albumOrder === 'manual' ? 'manual' : this.settings.order;
+  }
+
+  /** Sections of the current view: none in an album's own order. */
+  get groupBy(): GroupBy {
+    return this.order === 'manual' ? 'none' : this.settings.groupBy;
+  }
+
   async setOrder(order: TimelineOrder): Promise<void> {
-    if (order === this.settings.order) return;
-    this.updateSettings({ order });
+    if (order === this.order) return;
+    if (order === 'manual') this.updateSettings({ albumOrder: 'manual' });
+    else if (this.view.kind === 'album') this.updateSettings({ albumOrder: 'capture', order });
+    else this.updateSettings({ order });
     this.resetTimeline();
     await this.reloadAssets();
   }

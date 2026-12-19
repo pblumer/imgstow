@@ -6,7 +6,8 @@
 use async_trait::async_trait;
 use imgstow_application::apply_export::ApplyMode;
 use imgstow_application::model::{
-    AlbumKind, AssetChanges, AssetSummary, AssetVersion, ExtractedMetadata, Job, PageStart, TimelineFilter, ToolStatus,
+    AlbumKind, AlbumReorder, AssetChanges, AssetSummary, AssetVersion, ExtractedMetadata, Job, PageStart,
+    TimelineFilter, TimelineOrder, ToolStatus,
 };
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::smart::SmartRule;
@@ -168,6 +169,27 @@ async fn an_export_is_applied_to_another_library_by_content() {
     )
     .await
     .unwrap();
+    // Manual order c before a, and a as the cover.
+    let rome = app
+        .reorder_album(
+            rome.id,
+            AlbumReorder {
+                revision: rome.revision,
+                items: vec![by_name(&items, "c.jpg").id],
+                before: Some(by_name(&items, "a.jpg").id),
+            },
+        )
+        .await
+        .unwrap();
+    app.update_album(
+        rome.id,
+        rome.revision,
+        None,
+        None,
+        Some(Some(by_name(&items, "a.jpg").id)),
+    )
+    .await
+    .unwrap();
     app.create_smart_album(
         from,
         "Gute",
@@ -218,6 +240,7 @@ async fn an_export_is_applied_to_another_library_by_content() {
         (1, 1, 2)
     );
     assert_eq!(preview.smart_albums_created, 1);
+    assert_eq!(preview.covers_set, 1);
     assert_eq!(preview.library_name, "Alt");
     // The preview changed nothing.
     assert_eq!(app.list_albums(to).await.unwrap().len(), 1);
@@ -247,6 +270,22 @@ async fn an_export_is_applied_to_another_library_by_content() {
     let rome = albums.iter().find(|a| a.name == "Rom").unwrap();
     assert_eq!(rome.count, 2);
     assert_eq!(rome.parent_id, albums.iter().find(|a| a.name == "ferien").map(|a| a.id));
+    // The album's order and cover came along.
+    assert_eq!((rome.cover_id, rome.cover_chosen), (Some(a.id), true));
+    let manual = TimelineFilter {
+        album: Some(rome.id),
+        order: TimelineOrder::Manual,
+        ..TimelineFilter::default()
+    };
+    let order: Vec<_> = app
+        .list_assets(to, manual, PageStart::Beginning, 10)
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .map(|i| i.file_name.clone())
+        .collect();
+    assert_eq!(order, vec!["c.jpg".to_owned(), "renamed-a.jpg".to_owned()]);
     let smart = app.list_smart_albums(to).await.unwrap();
     assert_eq!(smart.len(), 1);
     assert_eq!(smart[0].rule.min_rating, Some(3));
@@ -268,6 +307,7 @@ async fn an_export_is_applied_to_another_library_by_content() {
         (0, 0, 0, 0)
     );
     assert_eq!((again.albums_existing, again.smart_albums_existing), (2, 1));
+    assert_eq!(again.covers_set, 0, "the cover is already chosen");
     let wins = app
         .preview_apply_export(to, folder, ApplyMode::ExportWins)
         .await

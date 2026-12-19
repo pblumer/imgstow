@@ -1,5 +1,6 @@
 <script lang="ts">
   import { albumTree } from '../lib/albums';
+  import { thumbnailUrl } from '../lib/api';
   import type { Album, AlbumKind, SmartAlbum } from '../lib/api-types';
   import { tagTree } from '../lib/organize';
   import { app } from '../lib/state.svelte';
@@ -30,6 +31,8 @@
   const missingTools = $derived((app.system?.tools ?? []).filter((t) => !t.available));
   const tags = $derived(tagTree(app.tags));
   /** Album tree without the contents of collapsed folders. */
+  /** Covers without a thumbnail fall back to the album icon. */
+  let brokenCovers = $state(new Set<string>());
   const albums = $derived.by(() => {
     const visible = [];
     let hiddenBelow = Infinity;
@@ -138,7 +141,19 @@
                 aria-current={current ? 'page' : undefined}
                 onclick={() => void app.showAlbum(album.id)}
               >
-                <Icon name="album" size={15} />
+                {#if album.cover_id && !brokenCovers.has(album.cover_id)}
+                  {@const cover = album.cover_id}
+                  <img
+                    class="cover"
+                    src={thumbnailUrl(cover)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onerror={() => (brokenCovers = new Set([...brokenCovers, cover]))}
+                  />
+                {:else}
+                  <Icon name="album" size={15} />
+                {/if}
                 <span class="name">{album.name}</span>
                 <span class="count">{album.count}</span>
               </button>
@@ -389,5 +404,12 @@
     align-items: center;
     color: var(--warning);
     font-size: 12.5px;
+  }
+  .cover {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    border-radius: 3px;
+    object-fit: cover;
   }
 </style>

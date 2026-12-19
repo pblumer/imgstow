@@ -1048,6 +1048,7 @@ async fn albums_nest_in_folders_and_change_only_with_the_current_revision() {
             revision: current.revision,
             name: Some(name("Rom")),
             parent: Some(Some(travel)),
+            cover: None,
         },
     )
     .await
@@ -1064,6 +1065,7 @@ async fn albums_nest_in_folders_and_change_only_with_the_current_revision() {
                 revision: current.revision,
                 name: Some(name("Roma")),
                 parent: None,
+                cover: None,
             },
         )
         .await;
@@ -1083,6 +1085,7 @@ async fn albums_nest_in_folders_and_change_only_with_the_current_revision() {
                     revision: travel_rev,
                     name: None,
                     parent: Some(Some(target)),
+                    cover: None,
                 },
             )
             .await;
@@ -1096,6 +1099,7 @@ async fn albums_nest_in_folders_and_change_only_with_the_current_revision() {
             revision: italy_rev,
             name: None,
             parent: Some(None),
+            cover: None,
         },
     )
     .await
@@ -1749,6 +1753,7 @@ async fn text_search_finds_paths_tags_albums_and_cameras_and_stays_current() {
             revision: rev,
             name: Some(AlbumName::new("Herbst").unwrap()),
             parent: None,
+            cover: None,
         },
     )
     .await
@@ -1792,4 +1797,144 @@ async fn text_search_finds_paths_tags_albums_and_cameras_and_stays_current() {
     assert_eq!(find("roma").await, set(&[]));
     cat.purge_trashed(f.library, &[rome]).await.unwrap();
     assert_eq!(find("eos").await, set(&[]));
+}
+
+#[tokio::test]
+async fn albums_keep_a_manual_order_and_a_cover() {
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let mut ids = Vec::new();
+    for n in 1..=5u32 {
+        let (id, _) = add(&f, job, &format!("{n}.jpg"), &format!("2024:01:0{n} 10:00:00"), n).await;
+        ids.push(id);
+    }
+    let [a, b, c, d, e] = ids[..] else { unreachable!() };
+    let cat = &f.catalog;
+    let album = cat
+        .insert_album(f.library, None, AlbumKind::Album, &AlbumName::new("Auswahl").unwrap())
+        .await
+        .unwrap();
+    // Appended in the order added (also one at a time).
+    cat.change_album_items(f.library, album, &[c, a, e], &[]).await.unwrap();
+    cat.change_album_items(f.library, album, &[b, d], &[]).await.unwrap();
+    let manual = TimelineFilter {
+        album: Some(album),
+        order: TimelineOrder::Manual,
+        ..TimelineFilter::default()
+    };
+    let read = |filter: TimelineFilter| async move {
+        let mut out = Vec::new();
+        let mut start = PageStart::Beginning;
+        loop {
+            let page = cat.list_assets(f.library, &filter, &start, 2).await.unwrap();
+            out.extend(page.items.iter().map(|i| i.id));
+            match page.next_cursor {
+                Some(next) => start = PageStart::Cursor(next),
+                None => return out,
+            }
+        }
+    };
+    assert_eq!(read(manual.clone()).await, vec![c, a, e, b, d]);
+    // One group without a date; random access by offset.
+    let days = cat.timeline_days(f.library, &manual).await.unwrap();
+    assert_eq!(
+        days,
+        vec![DayCount {
+            day: String::new(),
+            count: 5
+        }]
+    );
+    let at = PageStart::Day {
+        day: String::new(),
+        offset: 3,
+    };
+    let page = cat.list_assets(f.library, &manual, &at, 10).await.unwrap();
+    assert_eq!(page.items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![b, d]);
+    // The cover defaults to the first medium in album order.
+    let al = cat.get_album(album).await.unwrap().unwrap();
+    assert_eq!((al.cover_id, al.cover_chosen), (Some(c), false));
+
+    // Move b and d before a; the revision is checked.
+    let rev = al.revision;
+    let move_bd = AlbumReorder {
+        revision: rev,
+        items: vec![d, b],
+        before: Some(a),
+    };
+    assert_eq!(cat.reorder_album_items(album, &move_bd).await.unwrap(), 2);
+    assert_eq!(read(manual.clone()).await, vec![c, d, b, a, e]);
+    let stale = cat.reorder_album_items(album, &move_bd).await;
+    assert!(matches!(stale, Err(AppError::Conflict(_))), "{stale:?}");
+    let rev = cat.get_album(album).await.unwrap().unwrap().revision;
+    assert_eq!(rev, al.revision + 1);
+    // To the end; media not in the album are skipped; bad anchors are refused.
+    let other = AssetId::new();
+    let to_end = AlbumReorder {
+        revision: rev,
+        items: vec![c, other],
+        before: None,
+    };
+    assert_eq!(cat.reorder_album_items(album, &to_end).await.unwrap(), 1);
+    assert_eq!(read(manual.clone()).await, vec![d, b, a, e, c]);
+    let rev = rev + 1;
+    for before in [Some(other), Some(c)] {
+        let bad = AlbumReorder {
+            revision: rev,
+            items: vec![c],
+            before,
+        };
+        let r = cat.reorder_album_items(album, &bad).await;
+        assert!(matches!(r, Err(AppError::InvalidInput(_))), "{r:?}");
+    }
+
+    // A chosen cover must be in the album.
+    let set_cover = |revision, cover| AlbumUpdate {
+        revision,
+        name: None,
+        parent: None,
+        cover,
+    };
+    let r = cat.update_album(album, &set_cover(rev, Some(Some(other)))).await;
+    assert!(matches!(r, Err(AppError::InvalidInput(_))), "{r:?}");
+    cat.update_album(album, &set_cover(rev, Some(Some(e)))).await.unwrap();
+    let al = cat.get_album(album).await.unwrap().unwrap();
+    assert_eq!((al.cover_id, al.cover_chosen), (Some(e), true));
+    // A trashed cover falls back to the first medium, and returns when restored.
+    cat.set_trashed(f.library, &[e], Some(OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    let al = cat.get_album(album).await.unwrap().unwrap();
+    assert_eq!((al.cover_id, al.cover_chosen, al.count), (Some(d), false, 4));
+    // The manual order skips trashed media.
+    assert_eq!(read(manual.clone()).await, vec![d, b, a, c]);
+    cat.set_trashed(f.library, &[e], None).await.unwrap();
+    assert_eq!(cat.get_album(album).await.unwrap().unwrap().cover_id, Some(e));
+    // Removing it from the album forgets the choice, even when added again
+    // (then at the end).
+    cat.change_album_items(f.library, album, &[], &[e]).await.unwrap();
+    cat.change_album_items(f.library, album, &[e], &[]).await.unwrap();
+    let al = cat.get_album(album).await.unwrap().unwrap();
+    assert_eq!((al.cover_id, al.cover_chosen), (Some(d), false));
+    assert_eq!(read(manual.clone()).await, vec![d, b, a, c, e]);
+    // Purging a chosen cover from the catalog clears it.
+    cat.update_album(album, &set_cover(al.revision, Some(Some(b))))
+        .await
+        .unwrap();
+    cat.set_trashed(f.library, &[b], Some(OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    cat.purge_trashed(f.library, &[b]).await.unwrap();
+    let al = cat.get_album(album).await.unwrap().unwrap();
+    assert_eq!((al.cover_id, al.cover_chosen), (Some(d), false));
+    // Back to the first medium on request.
+    cat.update_album(album, &set_cover(al.revision, Some(None)))
+        .await
+        .unwrap();
+    // The manual order needs an album.
+    let no_album = TimelineFilter {
+        order: TimelineOrder::Manual,
+        ..TimelineFilter::default()
+    };
+    let r = cat.list_assets(f.library, &no_album, &PageStart::Beginning, 10).await;
+    assert!(matches!(r, Err(AppError::InvalidInput(_))), "{r:?}");
 }

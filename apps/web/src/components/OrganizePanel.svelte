@@ -16,6 +16,8 @@
   const inAlbums = $derived(
     (single?.albums ?? []).map((id) => app.album(id)).filter((a) => a !== undefined),
   );
+  const shownAlbum = $derived(app.view.kind === 'album' ? app.album(app.view.album) : undefined);
+  const isCover = $derived(!!single && shownAlbum?.cover_chosen === true && shownAlbum.cover_id === single.id);
   const listId = `tags-${Math.random().toString(36).slice(2)}`;
   const rating = $derived(single?.rating ?? null);
   const favorite = $derived(single ? single.favorite : null);
@@ -168,12 +170,34 @@
         <button class="button small" type="submit" disabled={!albumChoice}>{app.t('album.addTo')}</button>
       </form>
     {/if}
-    {#if app.view.kind === 'album'}
+    {#if shownAlbum}
       <button class="button quiet small remove-album" type="button" onclick={() => void app.removeFromAlbum()}>
         {app.t('album.removeHere')}
       </button>
+      {#if single}
+        {#if isCover}
+          <p class="hint cover-state"><Icon name="album" size={13} />{app.t('album.isCover')}</p>
+          <button class="button quiet small" type="button" onclick={() => void app.setAlbumCover(null)}>
+            {app.t('album.resetCover')}
+          </button>
+        {:else}
+          <button class="button quiet small" type="button" onclick={() => void app.setAlbumCover(single.id)}>
+            {app.t('album.useAsCover')}
+          </button>
+        {/if}
+      {/if}
     {/if}
   </div>
+  {#if shownAlbum && app.order === 'manual'}
+    <div class="tags album-order" role="group" aria-label={app.t('album.order')}>
+      <span class="label">{app.t('album.order')}</span>
+      <div class="row">
+        <button class="button small" type="button" onclick={() => void app.moveInAlbum(0)}>{app.t('album.moveStart')}</button>
+        <button class="button small" type="button" onclick={() => void app.moveInAlbum(null)}>{app.t('album.moveEnd')}</button>
+      </div>
+      <p class="hint">{app.t('album.orderHint')}</p>
+    </div>
+  {/if}
   <div class="row trash-actions">
     {#if app.view.kind === 'trash'}
       <button class="button small" type="button" onclick={() => void app.restoreFromTrash()}>
@@ -368,5 +392,10 @@
     margin: 0;
     color: var(--muted);
     font-size: 11.5px;
+  }
+  .cover-state {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
 </style>

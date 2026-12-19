@@ -74,8 +74,10 @@ pub struct ApplyExportSummary {
     pub albums_created: u64,
     pub albums_existing: u64,
     pub albums_skipped: u64,
-    /// Media added to albums.
+    /// Media added to albums (new ones follow the export's album order).
     pub album_items_added: u64,
+    /// Album covers chosen from the export.
+    pub covers_set: u64,
     pub smart_albums_created: u64,
     pub smart_albums_existing: u64,
     pub smart_albums_skipped: u64,
@@ -193,8 +195,10 @@ struct Plan {
     changes: Vec<(AssetVersion, AssetChanges)>,
     /// Albums to create, parents before children.
     albums: Vec<AlbumStep>,
-    /// Media to add per album (existing or created).
+    /// Media to add per album (existing or created), in the export's order.
     items: Vec<(AlbumTarget, String, Vec<AssetId>)>,
+    /// Covers to choose per album.
+    covers: Vec<(AlbumTarget, String, AssetId)>,
     smart: Vec<(AlbumName, SmartRule)>,
     issues: Vec<(IssueSeverity, String, String)>,
 }
@@ -246,6 +250,7 @@ fn plan(
         albums_existing: 0,
         albums_skipped: 0,
         album_items_added: 0,
+        covers_set: 0,
         smart_albums_created: 0,
         smart_albums_existing: 0,
         smart_albums_skipped: 0,
@@ -257,6 +262,8 @@ fn plan(
     // Media: matched by the content of any of their files.
     let mut claimed: HashSet<AssetId> = HashSet::new();
     let mut members: HashMap<AlbumId, Vec<AssetId>> = HashMap::new();
+    // Media of the export -> the matched media of this library.
+    let mut local: HashMap<AssetId, AssetId> = HashMap::new();
     let mut changes = Vec::new();
     for record in &export.assets {
         let name = record
@@ -374,6 +381,7 @@ fn plan(
                 change,
             ));
         }
+        local.insert(record.id, target);
         for album in &record.albums {
             members.entry(*album).or_default().push(target);
         }
@@ -470,11 +478,43 @@ fn plan(
         if let AlbumTarget::Existing(id) = target {
             assets.retain(|a| !snapshot.album_items.contains(&(id, *a)));
         }
-        assets.sort();
+        // New members are appended in the export's album order; media the
+        // order does not list (older exports) follow by id.
+        let rank: HashMap<AssetId, usize> = record
+            .order
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| Some((*local.get(id)?, i)))
+            .collect();
+        assets.sort_by_key(|a| (rank.get(a).copied().unwrap_or(usize::MAX), *a));
         assets.dedup();
         if !assets.is_empty() {
             summary.album_items_added += assets.len() as u64;
             items.push((target, record.path.clone(), assets));
+        }
+    }
+
+    // Covers: for new albums, for existing ones without a chosen cover, and
+    // with "export wins" for every album whose cover differs. The cover must be
+    // in the album once its media are added.
+    let mut covers = Vec::new();
+    let by_album: HashMap<AlbumId, &Album> = albums.iter().map(|a| (a.id, a)).collect();
+    for record in &export.albums {
+        let Some(cover) = record.cover_id.and_then(|c| local.get(&c).copied()) else {
+            continue;
+        };
+        let target = targets.get(&record.id).copied().unwrap_or(AlbumTarget::Skipped);
+        let wanted = match target {
+            AlbumTarget::Skipped => false,
+            AlbumTarget::New(_) => true,
+            AlbumTarget::Existing(id) => by_album.get(&id).is_some_and(|a| match mode {
+                ApplyMode::Fill => !a.cover_chosen,
+                ApplyMode::ExportWins => !(a.cover_chosen && a.cover_id == Some(cover)),
+            }),
+        };
+        if wanted && record.kind == AlbumKind::Album {
+            summary.covers_set += 1;
+            covers.push((target, record.path.clone(), cover));
         }
     }
 
@@ -531,6 +571,7 @@ fn plan(
         changes,
         albums: steps,
         items,
+        covers,
         smart: smart_steps,
         issues,
     }
@@ -815,6 +856,39 @@ impl App {
             }
         }
 
+        // Covers, with the album's current revision.
+        for (target, path, cover) in &plan.covers {
+            let album = match target {
+                AlbumTarget::Existing(id) => Some(*id),
+                AlbumTarget::New(i) => created.get(*i).copied().flatten(),
+                AlbumTarget::Skipped => None,
+            };
+            let Some(album) = album else {
+                continue;
+            };
+            let result = match catalog.get_album(album).await? {
+                Some(current) => {
+                    let update = crate::model::AlbumUpdate {
+                        revision: current.revision,
+                        name: None,
+                        parent: None,
+                        cover: Some(Some(*cover)),
+                    };
+                    catalog.update_album(album, &update).await
+                }
+                None => Err(AppError::NotFound(format!("album {album}"))),
+            };
+            if let Err(err) = result {
+                report(
+                    progress,
+                    IssueSeverity::Warning,
+                    path,
+                    &format!("cover not set ({err})"),
+                )
+                .await;
+            }
+        }
+
         // 3. Marks and tags, equal changes together.
         for (change, versions) in group_changes(plan.changes) {
             for chunk in versions.chunks(MAX_BATCH_ITEMS) {
@@ -1070,6 +1144,8 @@ mod tests {
         let folder = AlbumId::new();
         let rome = AlbumId::new();
         let clash = AlbumId::new();
+        let first = record(1, 0, Flag::None, &[], &[rome, clash]);
+        let second = record(2, 0, Flag::None, &[], &[rome]);
         let albums = vec![
             ExportAlbumRecord {
                 id: rome,
@@ -1077,6 +1153,8 @@ mod tests {
                 kind: AlbumKind::Album,
                 name: "Rome".into(),
                 path: "Trips/Rome".into(),
+                order: vec![second.id, first.id],
+                cover_id: Some(first.id),
             },
             ExportAlbumRecord {
                 id: folder,
@@ -1084,6 +1162,8 @@ mod tests {
                 kind: AlbumKind::Folder,
                 name: "Trips".into(),
                 path: "Trips".into(),
+                order: Vec::new(),
+                cover_id: None,
             },
             ExportAlbumRecord {
                 id: clash,
@@ -1091,6 +1171,8 @@ mod tests {
                 kind: AlbumKind::Album,
                 name: "family".into(),
                 path: "family".into(),
+                order: Vec::new(),
+                cover_id: None,
             },
         ];
         let lib = LibraryId::new();
@@ -1102,16 +1184,12 @@ mod tests {
             name: "Family".into(),
             revision: 1,
             count: 0,
+            cover_id: None,
+            cover_chosen: false,
             created_at: OffsetDateTime::UNIX_EPOCH,
             updated_at: OffsetDateTime::UNIX_EPOCH,
         };
-        let ex = export(
-            vec![
-                record(1, 0, Flag::None, &[], &[rome, clash]),
-                record(2, 0, Flag::None, &[], &[rome]),
-            ],
-            albums,
-        );
+        let ex = export(vec![first, second], albums);
         let p = plan(
             &ex,
             &snapshot,
@@ -1125,11 +1203,9 @@ mod tests {
         assert_eq!(p.albums[1].parent, Some(AlbumTarget::New(0)));
         assert_eq!((p.summary.albums_created, p.summary.albums_skipped), (2, 1));
         assert_eq!(p.summary.album_items_added, 2);
-        assert_eq!(p.items[0].2, {
-            let mut v = vec![ids[0], ids[1]];
-            v.sort();
-            v
-        });
+        assert_eq!(p.items[0].2, vec![ids[1], ids[0]], "in the export's album order");
+        assert_eq!(p.covers, vec![(AlbumTarget::New(1), "Trips/Rome".to_owned(), ids[0])]);
+        assert_eq!(p.summary.covers_set, 1);
         assert!(p.issues.iter().any(|(_, item, _)| item == "family"));
     }
 

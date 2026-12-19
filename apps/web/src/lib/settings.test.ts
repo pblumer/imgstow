@@ -16,5 +16,9 @@ describe('parseSettings', () => {
     expect([view.groupBy, view.order]).toEqual(['day', 'oldest']);
     const bad = parseSettings(JSON.stringify({ groupBy: 'week', order: 'random' }));
     expect([bad.groupBy, bad.order]).toEqual([DEFAULTS.groupBy, DEFAULTS.order]);
+    // 'manual' is only an album order; outside albums it falls back.
+    const manual = parseSettings(JSON.stringify({ order: 'manual', albumOrder: 'capture' }));
+    expect([manual.order, manual.albumOrder]).toEqual([DEFAULTS.order, 'capture']);
+    expect(parseSettings(JSON.stringify({ albumOrder: 'x' })).albumOrder).toBe('manual');
   });
 });
