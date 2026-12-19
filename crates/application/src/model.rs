@@ -61,6 +61,9 @@ pub struct StorageRoot {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub last_scan_at: Option<OffsetDateTime>,
+    /// Which files a scan catalogs (ADR 0024); empty: every media file.
+    #[serde(default)]
+    pub scan_filter: imgstow_domain::ScanFilter,
 }
 
 /// Technical metadata extracted from an original.
@@ -167,6 +170,8 @@ pub struct KnownLocation {
     pub metadata_version: u32,
     /// The sidecar that was read with the file's metadata, if any.
     pub sidecar: Option<SidecarFile>,
+    /// The scan job that saw the file last (a resumed scan skips files it saw).
+    pub last_seen_job: Option<JobId>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

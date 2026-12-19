@@ -122,8 +122,10 @@ Order chosen by risk and dependency:
     DONE: one medium per row with thumbnail, name, capture time, format with
     dimensions or duration, marks and availability; same windowing, keys,
     selection and drag and drop as the grid; remembered per browser).
-14. Scans: pause and resume with checkpoints, include/exclude filters, a watcher
-    where reliable (LIB-01.4); configurable worker and cache limits, metrics (PERF-05).
+14. Scans: pause and resume with checkpoints, include/exclude filters (LIB-01.4, DONE:
+    ADR 0024; paused and interrupted scans continue as the same job, filter rules per
+    folder never mark left-out media missing), a watcher where reliable (LIB-01.4);
+    configurable worker and cache limits, metrics (PERF-05).
 15. Managed storage: removing files from managed folders through the journal
     (LIB-03.6), free space, permission and volume checks before writing (STO-01.2).
 16. Integrity report with safe repair suggestions (OPS-01.3).
@@ -177,7 +179,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | LIB-01.1 | Reference existing folders recursively in place, read-only | M0 | originals byte-identical after scans | Verified |
 | LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Implemented (four layouts, numbered names on collisions incl. case variants) |
 | LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; NAS not tested |
-| LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list done; watcher, pause/resume, checkpoints, filters planned |
+| LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list, pause/resume with checkpoints and filter rules done (ADR 0024); watcher planned |
 | LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | `timeline_groups_by_local_day_with_filters_and_random_access`, `web: timeline.test.ts` | Implemented (ADR 0011) |
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |

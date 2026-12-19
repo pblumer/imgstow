@@ -1,7 +1,7 @@
 <script lang="ts">
   import { albumTree } from '../lib/albums';
   import { thumbnailUrl } from '../lib/api';
-  import type { Album, AlbumKind, SmartAlbum } from '../lib/api-types';
+  import type { Album, AlbumKind, SmartAlbum, StorageRoot } from '../lib/api-types';
   import { tagTree } from '../lib/organize';
   import { app } from '../lib/state.svelte';
   import FolderTree from './FolderTree.svelte';
@@ -16,6 +16,7 @@
     onEditAlbum,
     onNewSmartAlbum,
     onEditSmartAlbum,
+    onFolderRules,
   }: {
     onAddFolder: () => void;
     onImport: () => void;
@@ -25,6 +26,7 @@
     onEditAlbum: (album: Album) => void;
     onNewSmartAlbum: () => void;
     onEditSmartAlbum: (smart: SmartAlbum) => void;
+    onFolderRules: (folder: StorageRoot) => void;
   } = $props();
 
   const busyFolders = $derived(new Set(app.activeJobs.map((j) => j.storage_root_id)));
@@ -244,7 +246,7 @@
   <section>
     <h2>{app.t('sidebar.folders')}</h2>
     {#each app.folders as folder (folder.id)}
-      <FolderTree {folder} busy={busyFolders.has(folder.id)} />
+      <FolderTree {folder} busy={busyFolders.has(folder.id)} onRules={onFolderRules} />
     {/each}
     <button class="button quiet add" type="button" onclick={onAddFolder}>
       <Icon name="plus" size={16} />

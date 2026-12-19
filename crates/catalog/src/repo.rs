@@ -270,6 +270,14 @@ fn order_sql(order: TimelineOrder) -> &'static str {
     }
 }
 
+/// Filter rules as stored: JSON, or NULL without rules.
+fn filter_json(filter: &imgstow_domain::ScanFilter) -> AppResult<Option<String>> {
+    if filter.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(filter).map(Some).map_err(AppError::internal)
+}
+
 /// Reads a storage root from a row whose `storage_roots` columns are unprefixed.
 fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
     let last_scan_at: Option<String> = get(row, "last_scan_at")?;
@@ -283,6 +291,10 @@ fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
         availability: get_enum(row, "availability", Availability::parse)?,
         created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
         last_scan_at: last_scan_at.map(|v| parse_ts("last_scan_at", &v)).transpose()?,
+        scan_filter: match get::<Option<String>>(row, "scan_filter")? {
+            Some(json) => serde_json::from_str(&json).map_err(|_| corrupt("scan_filter", &json))?,
+            None => imgstow_domain::ScanFilter::default(),
+        },
     })
 }
 
@@ -461,8 +473,9 @@ impl CatalogRepository for SqliteCatalog {
     async fn insert_storage_root(&self, root: &StorageRoot) -> AppResult<()> {
         sqlx::query(
             "INSERT INTO storage_roots
-               (id, library_id, provider, location, display_name, access_mode, availability, created_at, last_scan_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (id, library_id, provider, location, display_name, access_mode, availability, created_at, last_scan_at,
+                scan_filter)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )
         .bind(root.id.to_string())
         .bind(root.library_id.to_string())
@@ -473,6 +486,7 @@ impl CatalogRepository for SqliteCatalog {
         .bind(root.availability.as_str())
         .bind(ts(root.created_at))
         .bind(root.last_scan_at.map(ts))
+        .bind(filter_json(&root.scan_filter)?)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
@@ -520,7 +534,7 @@ impl CatalogRepository for SqliteCatalog {
     async fn find_location(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<KnownLocation>> {
         let row = sqlx::query(
             "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence, metadata_version,
-                    sidecar_path, sidecar_size, sidecar_modified_ns
+                    sidecar_path, sidecar_size, sidecar_modified_ns, last_seen_job
                FROM asset_locations WHERE storage_root_id = ?1 AND relative_path = ?2",
         )
         .bind(root.to_string())
@@ -539,6 +553,7 @@ impl CatalogRepository for SqliteCatalog {
                 metadata_version: u32::try_from(get::<i64>(&row, "metadata_version")?)
                     .map_err(|_| AppError::internal("invalid metadata_version in catalog"))?,
                 sidecar: sidecar_from_row(&row)?,
+                last_seen_job: get_opt_id(&row, "last_seen_job")?,
             })
         })
         .transpose()
@@ -1493,6 +1508,93 @@ impl CatalogRepository for SqliteCatalog {
             .await
             .map_err(db_err)?;
         rows.iter().map(job_from_row).collect()
+    }
+
+    async fn set_scan_filter(&self, root: StorageRootId, filter: &imgstow_domain::ScanFilter) -> AppResult<()> {
+        let changed = sqlx::query("UPDATE storage_roots SET scan_filter = ?2 WHERE id = ?1")
+            .bind(root.to_string())
+            .bind(filter_json(filter)?)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("storage root {root}")));
+        }
+        Ok(())
+    }
+
+    async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>> {
+        let row = sqlx::query(
+            "SELECT * FROM jobs WHERE storage_root_id = ?1 AND kind = 'scan' ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(root.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?;
+        row.as_ref().map(job_from_row).transpose()
+    }
+
+    async fn close_paused_job(&self, id: JobId, message: &str) -> AppResult<()> {
+        sqlx::query("UPDATE jobs SET status = 'cancelled', message = ?2 WHERE id = ?1 AND status = 'paused'")
+            .bind(id.to_string())
+            .bind(message)
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    async fn reopen_job(&self, id: JobId) -> AppResult<()> {
+        let changed = sqlx::query(
+            "UPDATE jobs SET status = 'running', finished_at = NULL, message = NULL
+              WHERE id = ?1 AND status IN ('paused', 'interrupted')",
+        )
+        .bind(id.to_string())
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+        if changed == 0 {
+            return Err(AppError::Conflict(
+                "only a paused or interrupted job can be resumed".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn unseen_locations(&self, root: StorageRootId, job: JobId) -> AppResult<Vec<(LocationId, String)>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, relative_path FROM asset_locations
+              WHERE storage_root_id = ?1 AND presence = 'present' AND last_seen_job IS NOT ?2",
+        )
+        .bind(root.to_string())
+        .bind(job.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.into_iter()
+            .map(|(id, path)| Ok((id.parse().map_err(|_| corrupt("asset_locations.id", &id))?, path)))
+            .collect()
+    }
+
+    async fn mark_locations_missing(&self, ids: &[LocationId]) -> AppResult<u64> {
+        let now = now();
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut changed = 0;
+        for id in ids {
+            changed += sqlx::query(
+                "UPDATE asset_locations SET presence = 'missing', updated_at = ?2 WHERE id = ?1 AND presence = 'present'",
+            )
+            .bind(id.to_string())
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+        }
+        tx.commit().await.map_err(db_err)?;
+        Ok(changed)
     }
 
     async fn active_job_for_root(&self, root: StorageRootId) -> AppResult<Option<JobId>> {

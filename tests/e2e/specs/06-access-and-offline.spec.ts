@@ -1,7 +1,7 @@
 // Rights and an offline folder (QA-04: Rechte, offline). Without the access
 // key nothing is shown; folders outside the allowed media root are refused;
 // a folder that disappears is shown as offline and nothing is lost.
-import { renameSync } from 'node:fs';
+import { copyFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { count, setUpLibrary, startServer, type Server } from '../support/server';
@@ -54,4 +54,26 @@ test('a folder that disappears is offline and comes back intact', async () => {
   await nav.getByRole('button', { name: 'Scan media again' }).click();
   await expect(nav).not.toContainText('offline', { timeout: 30_000 });
   await expect(count(page)).toHaveText('8 items');
+});
+
+test('scan rules leave a folder out without marking its media missing', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'Scan rules of media' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scan rules of «media»' });
+  await dialog.getByLabel('Leave out').fill('Scans\n');
+  await dialog.getByRole('button', { name: 'Save and scan' }).click();
+  await expect(dialog).toBeHidden();
+  // A new file in the left-out folder is not cataloged, and the media already
+  // there stay (8 items, none missing).
+  copyFileSync(join(server.media, '2024/exif-digitized-only.jpg'), join(server.media, 'Scans/extra.jpg'));
+  await nav.getByRole('button', { name: 'Scan media again' }).click();
+  await expect(page.getByRole('status', { name: 'Jobs' })).toContainText('0 missing', { timeout: 30_000 });
+  await expect(count(page)).toHaveText('8 items');
+
+  // Without rules the new file is found.
+  await nav.getByRole('button', { name: 'Scan rules of media' }).click();
+  await expect(dialog.getByLabel('Leave out')).toHaveValue('Scans');
+  await dialog.getByLabel('Leave out').fill('');
+  await dialog.getByRole('button', { name: 'Save and scan' }).click();
+  await expect(count(page)).toHaveText('9 items', { timeout: 30_000 });
 });

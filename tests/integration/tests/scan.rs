@@ -56,6 +56,21 @@ impl Env {
 }
 
 async fn env(files: &[&str]) -> Env {
+    env_with(files, Arc::new(NoMetadata)).await
+}
+
+/// Reads metadata slowly, so that a scan can be paused while it runs.
+struct SlowMetadata;
+
+#[async_trait]
+impl MetadataReader for SlowMetadata {
+    async fn read(&self, _file: &Path, _format: MediaFormat) -> AppResult<ExtractedMetadata> {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        Ok(ExtractedMetadata::default())
+    }
+}
+
+async fn env_with(files: &[&str], metadata: Arc<dyn MetadataReader>) -> Env {
     let data = tempfile::tempdir().unwrap();
     let media_parent = tempfile::tempdir().unwrap();
     let media = media_parent.path().join("photos");
@@ -67,7 +82,7 @@ async fn env(files: &[&str]) -> Env {
     let app = App::new(
         Arc::new(catalog),
         Arc::new(FilesystemStorage::new()),
-        Arc::new(NoMetadata),
+        metadata,
         Arc::new(StubRenderer),
         AppConfig {
             folder_policy: FolderPolicy::AnyLocalFolder,
@@ -117,6 +132,11 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)> {
 
 async fn scan(env: &Env) -> Job {
     let job = env.app.start_scan(env.root).await.unwrap();
+    wait(env, job.id).await
+}
+
+async fn wait(env: &Env, job: imgstow_domain::JobId) -> Job {
+    let job = env.app.get_job(job).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let current = env.app.get_job(job.id).await.unwrap();
@@ -596,4 +616,118 @@ async fn duplicates_are_grouped_and_resolved_only_by_decision() {
             .is_err()
     );
     assert_eq!(snapshot(&media), before);
+}
+
+#[tokio::test]
+async fn a_paused_scan_resumes_where_it_stopped() {
+    let files: Vec<String> = (0..40).map(|n| format!("f{n:02}.jpg")).collect();
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    let env = env_with(&names, Arc::new(SlowMetadata)).await;
+    let job = env.app.start_scan(env.root).await.unwrap();
+    // Wait until some files are cataloged, then pause.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while env.app.get_job(job.id).await.unwrap().added == 0 {
+        assert!(Instant::now() < deadline, "scan made no progress");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    env.app.pause_job(job.id).await.unwrap();
+    let paused = wait(&env, job.id).await;
+    assert_eq!(paused.status, JobStatus::Paused, "{paused:?}");
+    assert!(
+        paused.added < 40,
+        "the pause came too late to test anything: {paused:?}"
+    );
+    assert!(paused.message.unwrap().contains("resume"));
+    // A paused scan marks nothing missing.
+    assert!(presences(&env).await.iter().all(|(_, p)| *p == Presence::Present));
+
+    // Pausing again or resuming twice is refused.
+    assert!(env.app.pause_job(job.id).await.is_err());
+    let resumed = env.app.resume_scan(job.id).await.unwrap();
+    assert_eq!(resumed.id, job.id, "resuming continues the same job");
+    assert!(env.app.resume_scan(job.id).await.is_err());
+    let done = wait(&env, job.id).await;
+    assert_eq!(done.status, JobStatus::Succeeded, "{done:?}");
+    assert_eq!(done.added, 40, "every file is added exactly once: {done:?}");
+    assert_eq!(
+        done.unchanged, 0,
+        "files seen before the pause are not counted again: {done:?}"
+    );
+    assert_eq!(presences(&env).await.len(), 40);
+
+    // A completed scan cannot be resumed; a new scan finds nothing new.
+    assert!(env.app.resume_scan(job.id).await.is_err());
+    let again = scan(&env).await;
+    assert_eq!((again.added, again.unchanged), (0, 40));
+}
+
+#[tokio::test]
+async fn a_new_scan_replaces_a_paused_one() {
+    let files: Vec<String> = (0..16).map(|n| format!("f{n:02}.jpg")).collect();
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    let env = env_with(&names, Arc::new(SlowMetadata)).await;
+    let first = env.app.start_scan(env.root).await.unwrap();
+    env.app.pause_job(first.id).await.unwrap();
+    assert_eq!(wait(&env, first.id).await.status, JobStatus::Paused);
+    let second = scan(&env).await;
+    assert_eq!(second.status, JobStatus::Succeeded);
+    let first = env.app.get_job(first.id).await.unwrap();
+    assert_eq!(first.status, JobStatus::Cancelled, "{first:?}");
+    assert!(env.app.resume_scan(first.id).await.is_err());
+}
+
+#[tokio::test]
+async fn filter_rules_choose_what_is_cataloged_and_never_mark_left_out_files_missing() {
+    let env = env(&[
+        "a.jpg",
+        "b.png",
+        "2024/c.jpg",
+        "2024/tmp/d.jpg",
+        "Private/e.jpg",
+        "Private/deep/f.jpg",
+    ])
+    .await;
+    let first = scan(&env).await;
+    assert_eq!(first.added, 6);
+
+    let filter = imgstow_domain::ScanFilter {
+        include: vec!["*.jpg".into()],
+        exclude: vec![" Private ".into(), "**/tmp/**".into()],
+    };
+    let root = env.app.set_scan_filter(env.root, filter).await.unwrap();
+    assert_eq!(
+        root.scan_filter.exclude,
+        vec!["Private".to_owned(), "**/tmp/**".to_owned()]
+    );
+    // New files below left-out folders are not cataloged.
+    write(&env.media(), "Private/g.jpg", b"new");
+    write(&env.media(), "h.png", b"new");
+    write(&env.media(), "2024/i.jpg", b"new");
+    let filtered = scan(&env).await;
+    assert_eq!(filtered.status, JobStatus::Succeeded);
+    assert_eq!(filtered.added, 1, "only 2024/i.jpg is new and accepted: {filtered:?}");
+    assert_eq!(filtered.missing, 0, "left-out files are not gone: {filtered:?}");
+    let all = presences(&env).await;
+    assert_eq!(all.len(), 7);
+    assert!(all.iter().all(|(_, p)| *p == Presence::Present), "{all:?}");
+
+    // A really deleted accepted file is still noticed.
+    fs::remove_file(env.media().join("a.jpg")).unwrap();
+    let after_delete = scan(&env).await;
+    assert_eq!(after_delete.missing, 1);
+
+    // Clearing the rules brings the left-out files in.
+    env.app
+        .set_scan_filter(env.root, imgstow_domain::ScanFilter::default())
+        .await
+        .unwrap();
+    let cleared = scan(&env).await;
+    assert_eq!(cleared.added, 2, "Private/g.jpg and h.png: {cleared:?}");
+
+    // Invalid patterns are refused.
+    let bad = imgstow_domain::ScanFilter {
+        include: Vec::new(),
+        exclude: vec!["../x".into()],
+    };
+    assert!(env.app.set_scan_filter(env.root, bad).await.is_err());
 }

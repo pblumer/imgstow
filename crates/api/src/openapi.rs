@@ -54,6 +54,9 @@ use utoipa::{Modify, OpenApi};
         routes::library_events,
         routes::get_job,
         routes::cancel_job,
+        routes::pause_job,
+        routes::resume_job,
+        routes::set_scan_filter,
         routes::job_issues,
         routes::list_assets,
         routes::timeline,
@@ -85,7 +88,7 @@ use utoipa::{Modify, OpenApi};
     ),
     components(schemas(
         ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
-        Library, CreateLibrary, AddFolder, StorageRoot, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
+        Library, CreateLibrary, AddFolder, StorageRoot, imgstow_domain::ScanFilter, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
         AssetPage, AssetSummary, AssetDetail, AssetLocationView, Timeline, DayCount, TimelineOrder, KindFilter,
         AssetChangeRequest, AssetVersion, BatchUpdateResult, TagCount, Flag,
         Album, AlbumKind, AlbumItemsResult, CreateAlbumRequest, UpdateAlbumRequest, AlbumItemsRequest, AlbumOrderRequest,

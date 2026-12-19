@@ -41,6 +41,8 @@ pub(crate) struct Inner {
     pub(crate) renderer: Arc<dyn ThumbnailRenderer>,
     pub(crate) config: AppConfig,
     pub(crate) running: Mutex<HashMap<JobId, CancellationToken>>,
+    /// Running jobs asked to pause (their token is cancelled too).
+    pub(crate) pausing: Mutex<std::collections::HashSet<JobId>>,
     pub(crate) thumbnail_slots: Arc<Semaphore>,
     pub(crate) events: tokio::sync::broadcast::Sender<crate::events::AppEvent>,
     /// Cancelled when the host shuts down: ends open event streams, which would
@@ -73,6 +75,7 @@ impl App {
                 renderer,
                 config,
                 running: Mutex::new(HashMap::new()),
+                pausing: Mutex::new(std::collections::HashSet::new()),
                 thumbnail_slots: Arc::new(Semaphore::new(slots)),
                 events: tokio::sync::broadcast::channel(crate::events::EVENT_BUFFER).0,
                 events_closed: CancellationToken::new(),
@@ -177,6 +180,7 @@ impl App {
             availability: Availability::Online,
             created_at: OffsetDateTime::now_utc(),
             last_scan_at: None,
+            scan_filter: imgstow_domain::ScanFilter::default(),
         };
         self.inner.catalog.insert_storage_root(&root).await?;
         self.inner
@@ -247,6 +251,16 @@ impl App {
                 "a scan of this folder is already running (job {active})"
             )));
         }
+        // A new scan replaces a paused one (which could no longer be resumed).
+        if let Some(latest) = self.inner.catalog.latest_scan_job(root_id).await?
+            && latest.status == JobStatus::Paused
+        {
+            self.inner
+                .catalog
+                .close_paused_job(latest.id, "replaced by a new scan")
+                .await?;
+            self.publish_job(latest.id).await;
+        }
         let job = Job {
             id: JobId::new(),
             kind: JobKind::Scan,
@@ -267,21 +281,121 @@ impl App {
         };
         self.inner.catalog.create_job(&job).await?;
         self.publish_job(job.id).await;
+        self.spawn_scan(job.id, root, None)?;
+        Ok(job)
+    }
+
+    /// Runs a scan job in the background; `resume` carries the counts of the
+    /// job so far when it continues a paused or interrupted scan.
+    fn spawn_scan(&self, job: JobId, root: StorageRoot, resume: Option<JobProgress>) -> AppResult<()> {
         let cancel = CancellationToken::new();
         self.inner
             .running
             .lock()
             .map_err(|_| AppError::internal("job registry poisoned"))?
-            .insert(job.id, cancel.clone());
+            .insert(job, cancel.clone());
         let app = self.clone();
-        let job_id = job.id;
         tokio::spawn(async move {
-            crate::scan::run_scan(app.clone(), job_id, root, cancel).await;
+            crate::scan::run_scan(app.clone(), job, root, cancel, resume).await;
             if let Ok(mut running) = app.inner.running.lock() {
-                running.remove(&job_id);
+                running.remove(&job);
+            }
+            if let Ok(mut pausing) = app.inner.pausing.lock() {
+                pausing.remove(&job);
             }
         });
-        Ok(job)
+        Ok(())
+    }
+
+    /// Pauses a running scan. It stops soon and keeps what it cataloged; see
+    /// [`App::resume_scan`].
+    pub async fn pause_job(&self, id: JobId) -> AppResult<Job> {
+        let job = self.get_job(id).await?;
+        if job.kind != JobKind::Scan {
+            return Err(AppError::InvalidInput("only scans can be paused".into()));
+        }
+        let token = self
+            .inner
+            .running
+            .lock()
+            .map_err(|_| AppError::internal("job registry poisoned"))?
+            .get(&id)
+            .cloned();
+        let Some(token) = token else {
+            return Err(AppError::Conflict(format!("job is already {}", job.status.as_str())));
+        };
+        self.inner
+            .pausing
+            .lock()
+            .map_err(|_| AppError::internal("job registry poisoned"))?
+            .insert(id);
+        token.cancel();
+        self.get_job(id).await
+    }
+
+    /// Continues a paused or interrupted scan as the same job: files it has
+    /// already seen are skipped, so it goes on where it stopped (ADR 0024).
+    pub async fn resume_scan(&self, id: JobId) -> AppResult<Job> {
+        let job = self.get_job(id).await?;
+        if job.kind != JobKind::Scan {
+            return Err(AppError::InvalidInput("only scans can be resumed".into()));
+        }
+        if !matches!(job.status, JobStatus::Paused | JobStatus::Interrupted) {
+            return Err(AppError::Conflict(format!(
+                "a {} scan cannot be resumed",
+                job.status.as_str()
+            )));
+        }
+        let root_id = job
+            .storage_root_id
+            .ok_or_else(|| AppError::internal("scan job without a folder"))?;
+        let root = self.require_root(root_id).await?;
+        if let Some(active) = self.inner.catalog.active_job_for_root(root_id).await? {
+            return Err(AppError::Conflict(format!(
+                "a scan of this folder is already running (job {active})"
+            )));
+        }
+        if self.inner.catalog.latest_scan_job(root_id).await?.map(|j| j.id) != Some(id) {
+            return Err(AppError::Conflict(
+                "the folder was scanned again since; start a new scan instead".into(),
+            ));
+        }
+        self.inner.catalog.reopen_job(id).await?;
+        let progress = JobProgress {
+            added: job.added,
+            updated: job.updated,
+            unchanged: job.unchanged,
+            error_count: job.error_count,
+            warning_count: job.warning_count,
+            ..JobProgress::default()
+        };
+        self.publish_job(id).await;
+        self.spawn_scan(id, root, Some(progress))?;
+        self.inner
+            .catalog
+            .append_audit("scan.resume", &root_id.to_string(), json!({ "job": id.to_string() }))
+            .await?;
+        self.get_job(id).await
+    }
+
+    /// Replaces the filter rules of a folder; the next scan applies them.
+    pub async fn set_scan_filter(
+        &self,
+        root_id: StorageRootId,
+        filter: imgstow_domain::ScanFilter,
+    ) -> AppResult<StorageRoot> {
+        self.require_root(root_id).await?;
+        let filter = filter.normalized().map_err(|e| AppError::InvalidInput(e.to_string()))?;
+        self.inner.catalog.set_scan_filter(root_id, &filter).await?;
+        self.inner
+            .catalog
+            .append_audit(
+                "folder.filter",
+                &root_id.to_string(),
+                json!({ "include": filter.include.len(), "exclude": filter.exclude.len() }),
+            )
+            .await?;
+        self.require_root(root_id).await
     }
 
     pub async fn cancel_job(&self, id: JobId) -> AppResult<Job> {

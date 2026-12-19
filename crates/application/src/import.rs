@@ -91,6 +91,7 @@ impl App {
             availability: Availability::Online,
             created_at: OffsetDateTime::now_utc(),
             last_scan_at: None,
+            scan_filter: imgstow_domain::ScanFilter::default(),
         };
         self.inner.catalog.insert_storage_root(&root).await?;
         self.inner
@@ -337,6 +338,7 @@ impl App {
             availability: Availability::Online,
             created_at: import.created_at,
             last_scan_at: None,
+            scan_filter: imgstow_domain::ScanFilter::default(),
         }
     }
 

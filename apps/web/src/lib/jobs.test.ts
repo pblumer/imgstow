@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatJobDuration, jobDuration, jobOutcome } from './jobs';
+import type { Job } from './api-types';
+import { canResume, formatJobDuration, jobDuration, jobOutcome, parsePatterns } from './jobs';
 
 describe('job history helpers', () => {
   it('measures finished and running jobs', () => {
@@ -18,6 +19,7 @@ describe('job history helpers', () => {
     expect(jobOutcome({ status: 'completed_with_errors' })).toBe('problem');
     expect(jobOutcome({ status: 'failed' })).toBe('problem');
     expect(jobOutcome({ status: 'cancelled' })).toBe('stopped');
+    expect(jobOutcome({ status: 'paused' })).toBe('stopped');
     expect(jobOutcome({ status: 'interrupted' })).toBe('stopped');
   });
 
@@ -27,5 +29,26 @@ describe('job history helpers', () => {
     expect(formatJobDuration('de-CH', 4_250)).toBe('4.3 s');
     expect(formatJobDuration('en', 42_400)).toBe('42 s');
     expect(formatJobDuration('en', 125_000)).toBe('2:05');
+  });
+});
+
+describe('scan control helpers', () => {
+  const job = (id: string, status: Job['status'], root = 'r1', kind: Job['kind'] = 'scan') =>
+    ({ id, status, kind, storage_root_id: root }) as Job;
+
+  it('resumes only the newest paused or interrupted scan of a folder', () => {
+    const paused = job('a', 'paused');
+    expect(canResume(paused, [paused])).toBe(true);
+    expect(canResume(job('b', 'interrupted'), [job('b', 'interrupted')])).toBe(true);
+    // A newer scan of the same folder replaced it; other folders do not matter.
+    expect(canResume(paused, [job('n', 'succeeded'), paused])).toBe(false);
+    expect(canResume(paused, [job('o', 'running', 'r2'), paused])).toBe(true);
+    expect(canResume(job('c', 'cancelled'), [job('c', 'cancelled')])).toBe(false);
+    expect(canResume(job('i', 'interrupted', 'r1', 'import'), [job('i', 'interrupted', 'r1', 'import')])).toBe(false);
+  });
+
+  it('reads one pattern per line', () => {
+    expect(parsePatterns('  *.jpg \n\n**/tmp/**\r\n')).toEqual(['*.jpg', '**/tmp/**']);
+    expect(parsePatterns('')).toEqual([]);
   });
 });

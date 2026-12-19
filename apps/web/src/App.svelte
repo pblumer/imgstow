@@ -22,6 +22,7 @@
   import DuplicatesDialog from './components/DuplicatesDialog.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import ApplyExportDialog from './components/ApplyExportDialog.svelte';
+  import ScanRulesDialog from './components/ScanRulesDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
   let importDialog: ImportDialog | undefined = $state();
@@ -33,6 +34,7 @@
   let settings: SettingsDialog | undefined = $state();
   let issues: IssuesDialog | undefined = $state();
   let history: JobHistoryDialog | undefined = $state();
+  let rulesDialog: ScanRulesDialog | undefined = $state();
 
   $effect(() => {
     document.documentElement.dataset.theme = app.settings.theme;
@@ -80,6 +82,7 @@
         onEditAlbum={(album) => albumDialog?.edit(album)}
         onNewSmartAlbum={() => smartDialog?.create()}
         onEditSmartAlbum={(smart) => smartDialog?.edit(smart)}
+        onFolderRules={(folder) => rulesDialog?.open(folder)}
       />
       <main class="content">
         <ViewHeader
@@ -104,6 +107,7 @@
   <DuplicatesDialog bind:this={duplicatesDialog} />
   <ExportDialog bind:this={exportDialog} onApply={() => applyExportDialog?.open()} />
   <ApplyExportDialog bind:this={applyExportDialog} />
+  <ScanRulesDialog bind:this={rulesDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />
   <ChangeDialogs />

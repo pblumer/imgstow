@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isActive } from '../lib/api';
   import type { Job } from '../lib/api-types';
+  import { canResume } from '../lib/jobs';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
 
@@ -28,6 +29,8 @@
         return app.t('status.cancelled', { folder });
       case 'interrupted':
         return app.t('status.interrupted', { folder });
+      case 'paused':
+        return app.t('status.paused', { folder, processed: job.added + job.updated + job.unchanged });
     }
   }
 
@@ -84,6 +87,14 @@
         <button class="button quiet small" type="button" onclick={() => onIssues(job)}>
           {app.t('status.showIssues', { count: job.error_count + job.warning_count })}
         </button>
+      {/if}
+      {#if isActive(job) && job.kind === 'scan'}
+        <button class="button quiet small" type="button" disabled={app.cancelling.has(job.id)} onclick={() => void app.pause(job.id)}>
+          {app.t('status.pause')}
+        </button>
+      {/if}
+      {#if canResume(job, app.jobs)}
+        <button class="button small" type="button" onclick={() => void app.resume(job.id)}>{app.t('status.resume')}</button>
       {/if}
       {#if isActive(job)}
         <button class="button small" type="button" disabled={app.cancelling.has(job.id)} onclick={() => void app.cancel(job.id)}>

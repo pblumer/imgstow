@@ -6,7 +6,10 @@
   import { childrenByParent } from '../lib/tree';
   import Icon from './Icon.svelte';
 
-  let { folder, busy }: { folder: StorageRoot; busy: boolean } = $props();
+  let { folder, busy, onRules }: { folder: StorageRoot; busy: boolean; onRules: (folder: StorageRoot) => void } = $props();
+  const hasRules = $derived(
+    (folder.scan_filter?.include?.length ?? 0) + (folder.scan_filter?.exclude?.length ?? 0) > 0,
+  );
 
   const nodes = $derived(app.trees[folder.id] ?? []);
   const children = $derived(childrenByParent(nodes));
@@ -59,6 +62,16 @@
           onclick={() => void app.scan(folder.id)}
         >
           <Icon name="refresh" size={15} />
+        </button>
+        <button
+          class="icon-button rescan"
+          class:active={hasRules}
+          type="button"
+          aria-label={app.t('sidebar.rules', { folder: folder.display_name })}
+          title={hasRules ? app.t('sidebar.hasRules') : app.t('sidebar.rules', { folder: folder.display_name })}
+          onclick={() => onRules(folder)}
+        >
+          <Icon name="filter" size={15} />
         </button>
       {/if}
     </div>
@@ -163,6 +176,9 @@
   .rescan {
     width: 28px;
     height: 28px;
+  }
+  .rescan.active {
+    color: var(--accent);
   }
   .meta {
     display: grid;

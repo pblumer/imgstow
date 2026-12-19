@@ -9,6 +9,10 @@
 //!   looks like an empty folder).
 //! * Nothing is ever deleted from the catalog by a scan.
 //! * A changed file keeps its asset identity; the change is audited.
+//! * A paused or interrupted scan continues as the same job: files it saw
+//!   (`last_seen_job`) are skipped, so their marks are its checkpoints.
+//! * Files left out by the folder's filter rules are not read, and cataloged
+//!   ones there are not marked missing (ADR 0024).
 
 use crate::AppError;
 use crate::localtime::to_local;
@@ -30,11 +34,21 @@ enum Outcome {
     Added(AssetId),
     Updated(AssetId),
     Unchanged,
+    /// Seen by this job before it was paused or interrupted.
+    AlreadySeen,
 }
 
-pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: CancellationToken) {
+/// Runs a scan. `resume` holds the counts of the job so far when it
+/// continues; walk counts (discovered, processed) start again from zero.
+pub(crate) async fn run_scan(
+    app: App,
+    job: JobId,
+    root: StorageRoot,
+    cancel: CancellationToken,
+    resume: Option<JobProgress>,
+) {
     let inner = &app.inner;
-    let mut progress = JobProgress::default();
+    let mut progress = resume.unwrap_or_default();
 
     if let Err(err) = inner.storage.check_available(&root).await {
         let _ = inner
@@ -88,6 +102,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
                         prewarm_thumbnail(&app, asset);
                     }
                     Ok(Outcome::Unchanged) => progress.unchanged += 1,
+                    Ok(Outcome::AlreadySeen) => {}
                     Err(err) => {
                         progress.error_count += 1;
                         let _ = inner
@@ -138,16 +153,23 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
     let walk_result = walker.await;
 
     if cancel.is_cancelled() {
-        let _ = inner
-            .catalog
-            .finish_job(
-                job,
-                JobStatus::Cancelled,
-                &progress,
-                Some("cancelled; already cataloged items are kept"),
+        let paused = inner.pausing.lock().is_ok_and(|p| p.contains(&job));
+        let (status, message) = if paused {
+            (
+                JobStatus::Paused,
+                "paused; resume to continue where it stopped (cataloged items are kept)",
             )
-            .await;
+        } else {
+            (JobStatus::Cancelled, "cancelled; already cataloged items are kept")
+        };
+        let _ = inner.catalog.finish_job(job, status, &progress, Some(message)).await;
         app.publish_job(job).await;
+        if paused {
+            let _ = inner
+                .catalog
+                .append_audit("scan.pause", &root.id.to_string(), json!({ "job": job.to_string() }))
+                .await;
+        }
         return;
     }
     match walk_result {
@@ -188,7 +210,7 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
         // empty folder. Never conclude from an empty walk that everything is gone.
         message = Some("no media files were found; existing entries were left unchanged".to_owned());
     } else {
-        match inner.catalog.mark_unseen_missing(root.id, job).await {
+        match mark_missing(&app, &root, job).await {
             Ok(n) => progress.missing = n,
             Err(err) => {
                 progress.error_count += 1;
@@ -224,6 +246,26 @@ pub(crate) async fn run_scan(app: App, job: JobId, root: StorageRoot, cancel: Ca
             }),
         )
         .await;
+}
+
+/// Marks present files this scan did not see as missing, except files the
+/// folder's filter rules leave out: they are no longer looked at, not gone.
+async fn mark_missing(app: &App, root: &StorageRoot, job: JobId) -> Result<u64, AppError> {
+    let catalog = &app.inner.catalog;
+    if root.scan_filter.is_empty() {
+        return catalog.mark_unseen_missing(root.id, job).await;
+    }
+    let unseen = catalog.unseen_locations(root.id, job).await?;
+    let gone: Vec<LocationId> = unseen
+        .into_iter()
+        .filter(|(_, path)| !root.scan_filter.leaves_out(path))
+        .map(|(id, _)| id)
+        .collect();
+    let mut marked = 0;
+    for chunk in gone.chunks(5000) {
+        marked += catalog.mark_locations_missing(chunk).await?;
+    }
+    Ok(marked)
 }
 
 /// Version of the metadata extraction. Raise it when extraction or derived
@@ -264,6 +306,10 @@ async fn process_file(
     let metadata_current = known
         .as_ref()
         .is_some_and(|k| k.metadata_version >= METADATA_VERSION && k.sidecar == file.sidecar);
+    // Resumed scan: this job saw the file before it stopped (and counted it).
+    if known.as_ref().is_some_and(|k| k.last_seen_job == Some(job)) && same_stat && metadata_current {
+        return Ok(Outcome::AlreadySeen);
+    }
 
     if let Some(known) = &known
         && same_stat

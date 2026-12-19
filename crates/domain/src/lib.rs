@@ -3,6 +3,7 @@
 //! This crate contains only pure types and rules. It performs no I/O and has no
 //! dependency on storage, database or UI technology.
 
+pub mod filter;
 pub mod ids;
 pub mod media;
 pub mod organize;
@@ -10,6 +11,7 @@ pub mod path;
 pub mod search;
 pub mod time;
 
+pub use filter::{FilterError, ScanFilter};
 pub use ids::{AlbumId, AssetId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId};
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};
@@ -117,8 +119,10 @@ pub enum JobStatus {
     Failed,
     Cancelled,
     /// The process ended while the job was running. The job can be re-run;
-    /// scans are idempotent.
+    /// scans are idempotent (and can be resumed, ADR 0024).
     Interrupted,
+    /// Stopped on request; a scan can be resumed where it stopped (ADR 0024).
+    Paused,
 }
 
 impl JobStatus {
@@ -131,6 +135,7 @@ impl JobStatus {
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
             Self::Interrupted => "interrupted",
+            Self::Paused => "paused",
         }
     }
 
@@ -143,6 +148,7 @@ impl JobStatus {
             "failed" => Self::Failed,
             "cancelled" => Self::Cancelled,
             "interrupted" => Self::Interrupted,
+            "paused" => Self::Paused,
             _ => return None,
         })
     }
