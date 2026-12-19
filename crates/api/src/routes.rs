@@ -22,6 +22,7 @@ use imgstow_application::model::{
     StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
+use imgstow_application::model::{SimilarLevel, SimilarPage, SimilarSummary};
 use imgstow_application::photo_export::PhotoExportRequest;
 use imgstow_domain::{
     AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
@@ -1291,6 +1292,109 @@ pub async fn ignore_duplicates(
     state
         .app
         .set_duplicate_ignored(library, &request.sha256, request.ignored)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ----- similar photos ------------------------------------------------------------
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SimilarSummaryQuery {
+    /// How alike photos must be (default `close`).
+    pub level: Option<SimilarLevel>,
+}
+
+/// Counts of similar photos in the library and how far comparing them is.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/similar/summary", tag = "assets",
+    params(("library_id" = LibraryId, Path), SimilarSummaryQuery),
+    responses((status = 200, body = SimilarSummary), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn similar_summary(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<SimilarSummaryQuery>,
+) -> ApiResult<Json<SimilarSummary>> {
+    Ok(Json(
+        state
+            .app
+            .similar_summary(library, query.level.unwrap_or_default())
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SimilarQuery {
+    /// How alike photos must be (default `close`).
+    pub level: Option<SimilarLevel>,
+    /// `next_cursor` of the previous page.
+    pub cursor: Option<String>,
+    /// Groups per page, 1 to 50, default 20.
+    pub limit: Option<u32>,
+    /// `true`: the groups marked as checked instead of the open ones.
+    pub ignored: Option<bool>,
+}
+
+/// Groups of photos that look alike (perceptual hash), newest first. Similar
+/// is not identical: nothing happens until the user decides.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/similar", tag = "assets",
+    params(("library_id" = LibraryId, Path), SimilarQuery),
+    responses(
+        (status = 200, body = SimilarPage),
+        (status = 400, body = ErrorBody, description = "Invalid cursor"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn similar_groups(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<SimilarQuery>,
+) -> ApiResult<Json<SimilarPage>> {
+    Ok(Json(
+        state
+            .app
+            .similar_groups(
+                library,
+                query.level.unwrap_or_default(),
+                query.cursor.as_deref(),
+                query.limit,
+                query.ignored.unwrap_or(false),
+            )
+            .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IgnoreSimilarRequest {
+    /// The group's `contents` (SHA-256, lower-case hex), 1 to 1000.
+    pub contents: Vec<String>,
+    /// `true`: checked, keep as they are; `false`: show the group again.
+    pub ignored: bool,
+}
+
+/// Marks a group of similar photos as checked, or undoes that. A photo that
+/// joins the group later shows it again.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/similar/ignore", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = IgnoreSimilarRequest,
+    responses(
+        (status = 204),
+        (status = 400, body = ErrorBody, description = "Empty, too many, or not a SHA-256"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn ignore_similar(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<IgnoreSimilarRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .app
+        .set_similar_ignored(library, request.contents, request.ignored)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

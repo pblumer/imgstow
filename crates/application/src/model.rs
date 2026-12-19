@@ -733,6 +733,79 @@ pub struct DuplicateResolution {
     pub stale: Vec<String>,
 }
 
+// ----- similar photos (LIB-03.5, ADR 0039) ----------------------------------------
+
+/// A photo content still to be hashed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnhashedPhoto {
+    pub sha256: String,
+    pub library: LibraryId,
+    /// A medium with this content (its thumbnail is hashed).
+    pub asset: AssetId,
+}
+
+/// A hashed content and its media outside the trash, with their capture sort key.
+#[derive(Debug, Clone)]
+pub struct SimilarCandidate {
+    pub sha256: String,
+    pub dhash: u64,
+    pub assets: Vec<(AssetId, String)>,
+}
+
+/// How far the background hashing of a library's photos is.
+#[derive(Debug, Clone, Copy, Default, Serialize, ToSchema)]
+pub struct SimilarProgress {
+    /// Photo contents compared so far.
+    pub hashed: u64,
+    /// Photo contents still to be compared (in the background).
+    pub pending: u64,
+    /// Photo contents that cannot be compared (for example, unreadable pictures).
+    pub failed: u64,
+}
+
+/// How alike photos must be to form a group.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SimilarLevel {
+    /// The same picture resized, recompressed or slightly changed.
+    #[default]
+    Close,
+    /// Also pictures taken moments apart (series) or edited more strongly.
+    Loose,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SimilarSummary {
+    /// Groups of similar photos (not marked as checked).
+    pub groups: u64,
+    /// Media in those groups.
+    pub media: u64,
+    /// Groups marked as checked.
+    pub ignored: u64,
+    pub progress: SimilarProgress,
+}
+
+/// Photos that look alike. Similarity is no proof of identity: the user decides.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SimilarGroup {
+    /// Identifies the group in this listing (its first content hash).
+    pub key: String,
+    /// Content hashes in the group; marking it as checked marks these.
+    pub contents: Vec<String>,
+    pub ignored: bool,
+    /// Media outside the trash, newest first (at most 50 shown).
+    pub assets: Vec<AssetDetail>,
+    /// Media in the group, including those not shown.
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SimilarPage {
+    pub groups: Vec<SimilarGroup>,
+    /// Opaque cursor for the next page; absent on the last page.
+    pub next_cursor: Option<String>,
+}
+
 // ----- metadata export (LIB-04.4) ------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -348,6 +348,38 @@ impl ThumbnailRenderer for MediaRenderer {
             .await
     }
 
+    async fn perceptual_hash(&self, file: &Path, format: MediaFormat, scratch: &Path) -> AppResult<u64> {
+        if format.kind() == MediaKind::Video {
+            return Err(AppError::Unsupported("videos are not compared".into()));
+        }
+        let input = VipsPath::new(file)?;
+        self.check_image_limits(file, format, &input).await?;
+        tokio::fs::create_dir_all(scratch).await.map_err(AppError::internal)?;
+        let decoded = TempFile(scratch.join(format!(".{}.hash.ppm", imgstow_domain::JobId::new())));
+        let mut target = decoded.0.as_os_str().to_owned();
+        target.push("[strip]");
+        // Shrink-on-load and area averaging down to exactly 9×8, upright, sRGB.
+        let args: Vec<OsString> = vec![
+            input.path().as_os_str().to_owned(),
+            "--size".into(),
+            "9x8!".into(),
+            "--export-profile=srgb".into(),
+            "-o".into(),
+            target,
+        ];
+        process::run_with_env(
+            &self.tools.vipsthumbnail,
+            &args,
+            limits::vips_env(format),
+            self.tools.timeout,
+        )
+        .await?;
+        let bytes = tokio::fs::read(&decoded.0).await.map_err(AppError::internal)?;
+        let image = ppm::Image::from_ppm(&bytes, 72)
+            .map_err(|reason| AppError::Unsupported(format!("the picture cannot be compared: {reason}")))?;
+        dhash(&image).ok_or_else(|| AppError::Unsupported("the picture cannot be compared".into()))
+    }
+
     async fn tools(&self) -> Vec<ToolStatus> {
         let mut out = Vec::new();
         for (name, path, args) in [
@@ -405,6 +437,27 @@ fn save_options(export: Option<&PhotoEncoding>) -> String {
 }
 
 /// Removes a temporary file when dropped (also on errors and cancellation).
+/// dHash of a 9×8 picture: per row, 8 bits for "brighter than the right
+/// neighbour", rows from top to bottom, the first row in the lowest byte.
+pub fn dhash(image: &ppm::Image) -> Option<u64> {
+    if image.width != 9 || image.height != 8 {
+        return None;
+    }
+    let grey = |x: usize, y: usize| {
+        let [r, g, b] = image.pixel(x, y);
+        0.299 * r + 0.587 * g + 0.114 * b
+    };
+    let mut hash = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            if grey(x, y) > grey(x + 1, y) {
+                hash |= 1 << (8 * y + x);
+            }
+        }
+    }
+    Some(hash)
+}
+
 struct TempFile(PathBuf);
 
 impl Drop for TempFile {

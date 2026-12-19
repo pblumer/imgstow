@@ -17,6 +17,7 @@ mod imports;
 mod integrity;
 mod presets;
 mod repo;
+mod similar;
 mod smart;
 mod trash;
 

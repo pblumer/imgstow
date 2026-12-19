@@ -81,6 +81,9 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/trash/purge-preview",
             post(routes::purge_preview).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
+        .route("/libraries/{library_id}/similar", get(routes::similar_groups))
+        .route("/libraries/{library_id}/similar/summary", get(routes::similar_summary))
+        .route("/libraries/{library_id}/similar/ignore", post(routes::ignore_similar))
         .route("/libraries/{library_id}/duplicates", get(routes::duplicate_groups))
         .route(
             "/libraries/{library_id}/duplicates/summary",

@@ -1170,6 +1170,30 @@ impl CatalogRepository for SqliteCatalog {
         crate::presets::delete(&self.pool, id, revision).await
     }
 
+    async fn unhashed_photos(&self, from: &str, limit: u32) -> AppResult<Vec<UnhashedPhoto>> {
+        crate::similar::unhashed(&self.pool, from, limit).await
+    }
+    async fn put_perceptual_hash(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        result: Result<u64, &str>,
+        generator: &str,
+    ) -> AppResult<()> {
+        crate::similar::put(&self.pool, library, sha256, result, generator).await
+    }
+    async fn similar_candidates(&self, library: LibraryId) -> AppResult<Vec<SimilarCandidate>> {
+        crate::similar::candidates(&self.pool, library).await
+    }
+    async fn similar_progress(&self, library: LibraryId) -> AppResult<SimilarProgress> {
+        crate::similar::progress(&self.pool, library).await
+    }
+    async fn similar_ignored(&self, library: LibraryId) -> AppResult<std::collections::HashSet<String>> {
+        crate::similar::ignored(&self.pool, library).await
+    }
+    async fn set_similar_ignored(&self, library: LibraryId, contents: &[String], ignored: bool) -> AppResult<()> {
+        crate::similar::set_ignored(&self.pool, library, contents, ignored).await
+    }
     async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary> {
         crate::duplicates::summary(&self.pool, library).await
     }

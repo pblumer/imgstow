@@ -4141,6 +4141,207 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/similar": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Groups of photos that look alike (perceptual hash), newest first. Similar\nis not identical: nothing happens until the user decides.",
+        "operationId": "similar_groups",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "How alike photos must be (default `close`).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SimilarLevel"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Groups per page, 1 to 50, default 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "ignored",
+            "in": "query",
+            "description": "`true`: the groups marked as checked instead of the open ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/similar/ignore": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Marks a group of similar photos as checked, or undoes that. A photo that\njoins the group later shows it again.",
+        "operationId": "ignore_similar",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IgnoreSimilarRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "Empty, too many, or not a SHA-256",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/similar/summary": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Counts of similar photos in the library and how far comparing them is.",
+        "operationId": "similar_summary",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "How alike photos must be (default `close`).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SimilarLevel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/smart-albums": {
       "get": {
         "tags": [
@@ -7406,6 +7607,27 @@
         },
         "additionalProperties": false
       },
+      "IgnoreSimilarRequest": {
+        "type": "object",
+        "required": [
+          "contents",
+          "ignored"
+        ],
+        "properties": {
+          "contents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The group's `contents` (SHA-256, lower-case hex), 1 to 1000."
+          },
+          "ignored": {
+            "type": "boolean",
+            "description": "`true`: checked, keep as they are; `false`: show the group again."
+          }
+        },
+        "additionalProperties": false
+      },
       "ImageBytes": {
         "type": "string",
         "format": "binary",
@@ -8548,6 +8770,136 @@
           "current",
           "failed"
         ]
+      },
+      "SimilarGroup": {
+        "type": "object",
+        "description": "Photos that look alike. Similarity is no proof of identity: the user decides.",
+        "required": [
+          "key",
+          "contents",
+          "ignored",
+          "assets",
+          "total"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetDetail"
+            },
+            "description": "Media outside the trash, newest first (at most 50 shown)."
+          },
+          "contents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Content hashes in the group; marking it as checked marks these."
+          },
+          "ignored": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string",
+            "description": "Identifies the group in this listing (its first content hash)."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in the group, including those not shown.",
+            "minimum": 0
+          }
+        }
+      },
+      "SimilarLevel": {
+        "type": "string",
+        "description": "How alike photos must be to form a group.",
+        "enum": [
+          "close",
+          "loose"
+        ]
+      },
+      "SimilarPage": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimilarGroup"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque cursor for the next page; absent on the last page."
+          }
+        }
+      },
+      "SimilarProgress": {
+        "type": "object",
+        "description": "How far the background hashing of a library's photos is.",
+        "required": [
+          "hashed",
+          "pending",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photo contents that cannot be compared (for example, unreadable pictures).",
+            "minimum": 0
+          },
+          "hashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photo contents compared so far.",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photo contents still to be compared (in the background).",
+            "minimum": 0
+          }
+        }
+      },
+      "SimilarSummary": {
+        "type": "object",
+        "required": [
+          "groups",
+          "media",
+          "ignored",
+          "progress"
+        ],
+        "properties": {
+          "groups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups of similar photos (not marked as checked).",
+            "minimum": 0
+          },
+          "ignored": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups marked as checked.",
+            "minimum": 0
+          },
+          "media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in those groups.",
+            "minimum": 0
+          },
+          "progress": {
+            "$ref": "#/components/schemas/SimilarProgress"
+          }
+        }
       },
       "SmartAlbum": {
         "type": "object",

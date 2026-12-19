@@ -67,6 +67,13 @@ pub(crate) struct Inner {
     /// One sidecar sync at a time (ADR 0038); `sidecar_wanted` asks for another.
     pub(crate) sidecar_lock: tokio::sync::Mutex<()>,
     pub(crate) sidecar_wanted: std::sync::atomic::AtomicBool,
+    /// One hashing pass for similar photos at a time (ADR 0039); `similar_wanted` asks for another.
+    pub(crate) similar_lock: tokio::sync::Mutex<()>,
+    pub(crate) similar_wanted: std::sync::atomic::AtomicBool,
+    /// Changes whenever groups of similar photos may have changed.
+    pub(crate) similar_generation: std::sync::atomic::AtomicU64,
+    /// Groups per library and level, with the generation they were made at.
+    pub(crate) similar_cache: Mutex<HashMap<(LibraryId, crate::model::SimilarLevel), crate::similar::CachedClusters>>,
 }
 
 /// Cloneable handle to the application.
@@ -103,6 +110,10 @@ impl App {
                 events_closed: CancellationToken::new(),
                 sidecar_lock: tokio::sync::Mutex::new(()),
                 sidecar_wanted: std::sync::atomic::AtomicBool::new(false),
+                similar_lock: tokio::sync::Mutex::new(()),
+                similar_wanted: std::sync::atomic::AtomicBool::new(false),
+                similar_generation: std::sync::atomic::AtomicU64::new(0),
+                similar_cache: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -116,6 +127,8 @@ impl App {
         }
         // Sidecars a stop cut off are written now (ADR 0038).
         self.request_sidecar_sync();
+        // Photos not compared yet (ADR 0039).
+        self.request_similar_hashing();
         // Imports: drop interrupted plans, bring interrupted copies to a
         // consistent state (journal, CAT-05).
         match self.recover_imports().await {

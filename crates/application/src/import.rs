@@ -405,6 +405,8 @@ impl App {
     async fn finish(&self, job: JobId, status: JobStatus, progress: &JobProgress, message: Option<&str>) {
         let _ = self.inner.catalog.finish_job(job, status, progress, message).await;
         self.publish_job(job).await;
+        // Imported photos are compared in the background (ADR 0039).
+        self.request_similar_hashing();
     }
 
     /// The source folder as a transient read-only root (never stored).

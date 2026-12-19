@@ -182,8 +182,10 @@ preview/render golden tests, format matrix, real export file. Order:
    sidecars next to files in managed folders (atomic, unknown namespaces kept, three-way merge of
    rating and keywords, unsafe sidecars left unchanged with the reason shown); referenced folders
    keep the marks in the catalog and in exports.
-9. Similar photos (LIB-03.5): classic perceptual hash (dHash) computed from the
-   thumbnail, grouping with a threshold, never automatic deletion.
+9. DONE — Similar photos (LIB-03.5, ADR 0039): dHash of every photo computed in the
+   background from the original, exact grouping by multi-index hashing at two levels
+   (≤ 6 and ≤ 11 bits), chosen photos to the trash, groups marked as checked; nothing
+   is chosen automatically.
 10. Map view (LIB-02.6): GPS positions on an offline world outline; online map tiles
    only after explicit consent (open decision for the owner: tile provider).
 11. Fuzzing (QA-06): parsers for XMP, EXIF and paths; needs a decision on `cargo-fuzz`
@@ -242,7 +244,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | Implemented (all criteria incl. "import source" and "edited", ADR 0034) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Verified (ADR 0020; names, folders, tags, albums, cameras, lenses; IPTC/XMP descriptions inside files open) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
-| LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
+| LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests, similar-photo tests | Done (identical by hash, ADR 0017; similar by dHash, ADR 0039; optional blur metric open) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | Implemented (catalog-level trash, retention and exclusions, ADR 0015; deleting files from managed folders on explicit request with journal, ADR 0028) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | Done (catalog changes; sidecars in exports; sidecars next to managed files, ADR 0038) |

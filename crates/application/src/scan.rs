@@ -223,6 +223,7 @@ pub(crate) async fn run_scan(
     if root.access_mode == imgstow_domain::AccessMode::ReadWrite {
         app.request_sidecar_sync();
     }
+    app.request_similar_hashing();
     let _ = inner
         .catalog
         .append_audit(

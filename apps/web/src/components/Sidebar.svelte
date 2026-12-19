@@ -11,6 +11,7 @@
     onAddFolder,
     onImport,
     onDuplicates,
+    onSimilar,
     onExport,
     onNewAlbum,
     onEditAlbum,
@@ -21,6 +22,7 @@
     onAddFolder: () => void;
     onImport: () => void;
     onDuplicates: () => void;
+    onSimilar: () => void;
     onExport: () => void;
     onNewAlbum: (kind: AlbumKind, parent: string | null) => void;
     onEditAlbum: (album: Album) => void;
@@ -90,6 +92,10 @@
         {#if app.duplicates.groups > 0}<span class="count">{app.duplicates.groups}</span>{/if}
       </button>
     {/if}
+    <button class="item" type="button" onclick={onSimilar}>
+      <Icon name="similar" size={16} />
+      <span class="name">{app.t('sidebar.similar')}</span>
+    </button>
   </section>
   <section>
     <div class="heading">

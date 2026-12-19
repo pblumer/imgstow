@@ -872,6 +872,17 @@ export type IgnoreDuplicatesRequest = {
   sha256: string;
 };
 
+export type IgnoreSimilarRequest = {
+  /**
+   * The group's `contents` (SHA-256, lower-case hex), 1 to 1000.
+   */
+  contents: string[];
+  /**
+   * `true`: checked, keep as they are; `false`: show the group again.
+   */
+  ignored: boolean;
+};
+
 /**
  * Binary image data.
  */
@@ -1333,6 +1344,76 @@ export type SessionState = {
  * Where the marks of a file are kept (LIB-04.2, ADR 0038).
  */
 export type SidecarState = "catalog_only" | "pending" | "current" | "failed";
+
+/**
+ * Photos that look alike. Similarity is no proof of identity: the user decides.
+ */
+export type SimilarGroup = {
+  /**
+   * Media outside the trash, newest first (at most 50 shown).
+   */
+  assets: AssetDetail[];
+  /**
+   * Content hashes in the group; marking it as checked marks these.
+   */
+  contents: string[];
+  ignored: boolean;
+  /**
+   * Identifies the group in this listing (its first content hash).
+   */
+  key: string;
+  /**
+   * Media in the group, including those not shown.
+   */
+  total: number;
+};
+
+/**
+ * How alike photos must be to form a group.
+ */
+export type SimilarLevel = "close" | "loose";
+
+export type SimilarPage = {
+  groups: SimilarGroup[];
+  /**
+   * Opaque cursor for the next page; absent on the last page.
+   */
+  next_cursor?: string | null;
+};
+
+/**
+ * How far the background hashing of a library's photos is.
+ */
+export type SimilarProgress = {
+  /**
+   * Photo contents that cannot be compared (for example, unreadable pictures).
+   */
+  failed: number;
+  /**
+   * Photo contents compared so far.
+   */
+  hashed: number;
+  /**
+   * Photo contents still to be compared (in the background).
+   */
+  pending: number;
+};
+
+export type SimilarSummary = {
+  /**
+   * Groups of similar photos (not marked as checked).
+   */
+  groups: number;
+  /**
+   * Groups marked as checked.
+   */
+  ignored: number;
+  /**
+   * Media in those groups.
+   */
+  media: number;
+  progress: SimilarProgress;
+};
 
 /**
  * A smart album: a named rule whose media are found anew on every view.

@@ -169,7 +169,7 @@ fn score(a: &AssetDetail) -> (bool, usize, bool) {
     (a.summary.available, organised, managed)
 }
 
-fn check_sha(sha256: &str) -> AppResult<()> {
+pub(crate) fn check_sha(sha256: &str) -> AppResult<()> {
     if sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         Ok(())
     } else {
