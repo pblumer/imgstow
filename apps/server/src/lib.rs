@@ -206,6 +206,7 @@ pub async fn start(
     let shutdown = CancellationToken::new();
     // Periodic reconciliation of folders with automatic rescans (ADR 0026).
     app.spawn_auto_scans(shutdown.clone());
+    app.spawn_watchers(shutdown.clone(), imgstow_application::watch::QUIET);
     let stop = shutdown.clone();
     let events = app.clone();
     let task = tokio::spawn(async move {

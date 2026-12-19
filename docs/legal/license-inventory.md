@@ -43,6 +43,7 @@ License expressions of the third-party crates linked into the server binary (cou
 | MIT AND BSD-3-Clause (`matchit`, axum router) | 1 |
 | Apache-2.0 OR BSL-1.0 OR MIT (`whoami`) | 1 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (`rustix`, `linux-raw-sys`) | already linked through `tempfile`; direct dependency of the storage crate since M1 (free space, ADR 0027) |
+| CC0-1.0 (`notify` 9.0.1) with MIT OR Apache-2.0 (`notify-types`), ISC (`inotify`, `inotify-sys`; Linux), MIT (`kqueue`, `kqueue-sys`; BSD), Zlib OR Apache-2.0 OR MIT (`objc2-core-services`; macOS), BSL-1.0 (`xxhash-rust`), MIT OR Apache-2.0 (`windows-sys`, `windows-link`; Windows) | +10; storage crate, folder watcher since M1 (ADR 0031), approved by the owner |
 
 Additional licenses only in the desktop app (Tauri, WebView glue):
 

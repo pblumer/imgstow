@@ -37,6 +37,7 @@ corrections are fine.
 | [0028](0028-deleting-files-from-managed-folders.md) | Deleting files from managed folders | Accepted |
 | [0029](0029-integrity-report.md) | Integrity report | Accepted |
 | [0030](0030-browser-upload.md) | Browser upload | Accepted |
+| [0031](0031-native-folder-watcher.md) | Native folder watcher | Accepted |
 
 Template:
 

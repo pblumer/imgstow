@@ -144,7 +144,9 @@ Order chosen by risk and dependency:
 Moved out of M1 with reason: MTP/PTP import (M4, with the device and cloud import
 adapters); CAT-07 network mounts on macOS and Windows (blocked on an FFI decision,
 see CAT-07); fuzzing (QA-06, M2 with the editor's parsers); benchmarks with real
-camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2).
+camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2);
+LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
+2026-12-19 to move the CAT-07 network mounts and the NAS test after M2.
 
 ## Requirements
 
@@ -178,7 +180,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Implemented for imports (per-file journal, recovery at start; crash tests for every state); deletes in managed storage follow with their own journal steps |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks, tags and albums; ADR 0012, 0013) |
-| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR |
+| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR Moved after M2 with the owner's agreement (FFI decision). |
 
 ### Library (§6)
 
@@ -186,17 +188,17 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | --- | --- | --- | --- | --- |
 | LIB-01.1 | Reference existing folders recursively in place, read-only | M0 | originals byte-identical after scans | Verified |
 | LIB-01.2 | Managed library: import copy, configurable organisation, collision detection | M1 | import tests | Implemented (four layouts, numbered names on collisions incl. case variants) |
-| LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; NAS not tested |
-| LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | In Progress: manual incremental scan, progress, cancel, issue list, pause/resume with checkpoints and filter rules done (ADR 0024), periodic reconciliation done (ADR 0026); native watcher open |
+| LIB-01.3 | Several paths, external drives, OS-mounted NAS; mount failures handled | M0–M1 | offline root stays, items unavailable | In Progress: offline/unreachable verified; test with a real NAS moved after M2 (needs the owner's NAS) |
+| LIB-01.4 | Manual rescans, watchers where reliable, incremental scan with checkpoints, filters, progress, pause/resume, error list, no UI blocking | M0–M1 | scan tests, UI | Implemented: manual incremental scan, progress, cancel, issue list, pause/resume with checkpoints and filter rules (ADR 0024), periodic reconciliation (ADR 0026), native watcher with quiet period (ADR 0031) |
 | LIB-02.1 | Timeline by year/month/day, correct capture date with fallback and source | M0–M1 | `timeline_groups_by_local_day_with_filters_and_random_access`, `web: timeline.test.ts` | Implemented (ADR 0011) |
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
-| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | In Progress: virtualized grouped grid, size, keyboard across sections, sort and filters, range and multi-select (Ctrl/Shift, Ctrl+A); list view open (item 13) |
+| LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | Implemented: virtualized grouped grid and list view, size, keyboard, sort and filters, range and multi-select |
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
-| LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | In Progress (albums and folders; manual order and covers open) |
-| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done except the smart album criteria "edited" and "import source", which need M2 edits and the managed import) |
+| LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |
+| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done incl. the "import source" criterion; only "edited" follows with the M2 editor) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Verified (ADR 0020; names, folders, tags, albums, cameras, lenses; IPTC/XMP descriptions inside files open) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |

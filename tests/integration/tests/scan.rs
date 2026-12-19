@@ -772,3 +772,38 @@ async fn due_folders_are_rescanned_automatically() {
     let much_later = later + time::Duration::days(30);
     assert!(env.app.start_due_scans(much_later).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn watched_folders_are_rescanned_after_changes() {
+    let env = env(&["a.jpg"]).await;
+    let first = env.app.start_scan(env.root).await.unwrap();
+    wait(&env, first.id).await;
+    env.app.set_auto_scan(env.root, Some(1440)).await.unwrap();
+    let stop = tokio_util::sync::CancellationToken::new();
+    env.app
+        .spawn_watchers(stop.clone(), std::time::Duration::from_millis(300));
+
+    // The watcher picks the folder up at once and reacts to a new file.
+    let scans = || async {
+        env.app
+            .list_jobs(env.library, 50)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|j| j.kind == imgstow_application::model::JobKind::Scan)
+            .collect::<Vec<_>>()
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    write(&env.media(), "nested/b.jpg", b"new photo");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let rescan = loop {
+        let jobs = scans().await;
+        if let Some(job) = jobs.iter().find(|j| j.id != first.id && j.status.is_terminal()) {
+            break job.clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "no rescan after the change");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert_eq!((rescan.status, rescan.added), (JobStatus::Succeeded, 1));
+    stop.cancel();
+}
