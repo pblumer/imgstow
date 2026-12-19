@@ -41,7 +41,7 @@ Last update: 2026-12-18 (M1 exit).
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
 
-### M1 plan (next)
+### M1 plan (done)
 
 Order chosen by risk and dependency:
 
@@ -148,6 +148,41 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
 2026-12-19 to move the CAT-07 network mounts and the NAS test after M2.
 
+### M2 plan (current)
+
+Gate (specification §15): original hash identical, undo/redo, recipe restart,
+preview/render golden tests, format matrix, real export file. Order:
+
+1. Viewer (LIB-02.5; IN PROGRESS, first part on `claude/m2-viewer`): full-size preview derivative (longer edge 2048 px, cached like
+   thumbnails), full screen, zoom and pan, next/previous, filmstrip, slideshow, video
+   playback of browser-playable originals (range requests), compare two media.
+2. Render engine (EDIT-01, ADR 0033): libvips (subprocess) decodes the original with
+   orientation applied into a 16-bit or float intermediate at the needed size; the
+   edit operations run in Rust on linear float pixels (no new dependencies, untrusted
+   formats are still decoded out of process); libvips encodes the result. The same
+   code renders preview and export, so both match; golden tests on synthetic images.
+3. Edit recipes and revisions (CAT-06, EDIT-01): versioned, deterministic recipe JSON
+   per asset, revisions (undo/redo across restarts), reset, several variants;
+   original byte-identical; smart album criterion "edited" (LIB-03.2).
+4. Editor UI: geometry (rotate, flip, straighten, crop with aspect ratios), light,
+   colour (temperature/tint, saturation, vibrance, black and white, curves), details
+   (sharpen, noise reduction, vignette), live histogram, numeric inputs, reset per
+   control, before/after, classic auto tone.
+5. Export of edited photos (EDIT-01): JPEG, PNG, TIFF, WebP; size, quality, colour
+   profile (sRGB), metadata options incl. removing GPS; never over an original.
+6. Presets: save, import/export as JSON, apply to many photos (batch job).
+7. Format matrix (MED-01.1/.2): fixtures for WebP, TIFF, GIF, HEIC; RAW stays
+   "unverified" until licensed samples exist; public support matrix in the docs.
+8. XMP sidecars (LIB-04.2/04.3): ratings, tags, descriptions written to sidecars next to
+   managed files (atomic, unknown namespaces kept); read-only sources get them in a
+   protected area and in exports.
+9. Similar photos (LIB-03.5): classic perceptual hash (dHash) computed from the
+   thumbnail, grouping with a threshold, never automatic deletion.
+10. Map view (LIB-02.6): GPS positions on an offline world outline; online map tiles
+   only after explicit consent (open decision for the owner: tile provider).
+11. Fuzzing (QA-06): parsers for XMP, EXIF and paths; needs a decision on `cargo-fuzz`
+   (nightly toolchain) or `proptest` (new dependency) before it starts.
+
 ## Requirements
 
 ### Operating models (§3)
@@ -194,7 +229,7 @@ LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
 | LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | Implemented: virtualized grouped grid and list view, size, keyboard, sort and filters, range and multi-select |
-| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | Planned |
+| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | In Progress (viewer with 2048 px preview, full screen, zoom/pan, next/previous, filmstrip, slideshow, compare two, video playback of MP4/MOV/WebM with byte ranges; before/after comes with the editor, Live/Motion pairs with M3) |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |

@@ -462,6 +462,12 @@ export function upsertJob(jobs: readonly Job[], job: Job): Job[] {
   return next;
 }
 
+export function previewUrl(asset: string): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/preview`;
+}
+export function videoUrl(asset: string): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/video`;
+}
 export function thumbnailUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/thumbnail`;
 }

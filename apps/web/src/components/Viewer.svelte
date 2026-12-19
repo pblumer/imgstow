@@ -1,0 +1,424 @@
+<script lang="ts">
+  // Viewer (LIB-02.5): one medium at a time over the whole window, or two side
+  // by side. Zoom and pan, previous/next in the order of the grid, a filmstrip,
+  // a slideshow and full screen. Images show the 2048 px preview (the
+  // thumbnail first, so there is never an empty frame); videos play the
+  // original when the browser can.
+  import { previewUrl, thumbnailUrl, videoUrl } from '../lib/api';
+  import type { AssetSummary } from '../lib/api-types';
+  import { formatCapture } from '../lib/format';
+  import { app } from '../lib/state.svelte';
+  import { clampZoom, zoomAt, type Zoom } from '../lib/viewer';
+  import Icon from './Icon.svelte';
+
+  const SLIDE_MS = 4000;
+  const STRIP = 7;
+
+  let root = $state<HTMLElement>();
+  let stage = $state<HTMLElement>();
+  let zoom = $state<Zoom>({ scale: 1, x: 0, y: 0 });
+  let slideshow = $state(false);
+  let loaded = $state<Record<string, boolean>>({});
+  let failedVideo = $state<Record<string, boolean>>({});
+  let drag: { x: number; y: number; zx: number; zy: number } | null = null;
+  let returnFocus: HTMLElement | null = null;
+
+  const v = $derived(app.viewer);
+  const single = $derived(v?.kind === 'single' ? v : null);
+  const current = $derived<AssetSummary | undefined>(single ? app.assetAt(single.index) : undefined);
+  const panes = $derived<AssetSummary[]>(v?.kind === 'compare' ? v.assets : current ? [current] : []);
+  const strip = $derived.by(() => {
+    if (!single) return [];
+    const first = Math.max(0, single.index - STRIP);
+    const last = Math.min(app.total - 1, single.index + STRIP);
+    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  });
+
+  // Open: focus the viewer, remember where focus was; closed: give it back.
+  $effect(() => {
+    if (v && root) {
+      returnFocus ??= document.activeElement as HTMLElement | null;
+      root.focus({ preventScroll: true });
+    }
+  });
+
+  // A new medium starts fitted.
+  $effect(() => {
+    void single?.index;
+    zoom = { scale: 1, x: 0, y: 0 };
+  });
+
+  // Slideshow: next item every few seconds; a playing video sets its own pace.
+  $effect(() => {
+    if (!slideshow || !single || current?.kind === 'video') return;
+    const timer = setTimeout(() => advance(), SLIDE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function advance() {
+    if (!single) return;
+    if (single.index + 1 >= app.total) slideshow = false;
+    else app.viewAt(single.index + 1);
+  }
+
+  function close() {
+    slideshow = false;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    app.closeViewer();
+    const target = returnFocus;
+    returnFocus = null;
+    target?.focus({ preventScroll: true });
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void root?.requestFullscreen?.().catch(() => {});
+  }
+
+  function zoomBy(factor: number, cx?: number, cy?: number) {
+    const rect = stage?.getBoundingClientRect();
+    if (!rect) return;
+    const px = (cx ?? rect.left + rect.width / 2) - rect.left - rect.width / 2;
+    const py = (cy ?? rect.top + rect.height / 2) - rect.top - rect.height / 2;
+    zoom = zoomAt(zoom, factor, px, py);
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    const key = event.key;
+    if (key === 'Escape') {
+      // Full screen ends by itself on Escape; the viewer closes on the next one.
+      if (!document.fullscreenElement) close();
+      event.preventDefault();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (single && (key === 'ArrowRight' || key === 'ArrowLeft' || key === 'Home' || key === 'End')) {
+      const next =
+        key === 'ArrowRight' ? single.index + 1 : key === 'ArrowLeft' ? single.index - 1 : key === 'Home' ? 0 : app.total - 1;
+      app.viewAt(next);
+    } else if (key === '+' || key === '=') zoomBy(1.5);
+    else if (key === '-') zoomBy(1 / 1.5);
+    else if (key === '0') zoom = { scale: 1, x: 0, y: 0 };
+    else if (key === 'f') toggleFullscreen();
+    else if (key === 's' && single) slideshow = !slideshow;
+    else return;
+    event.preventDefault();
+  }
+
+  function onWheel(event: WheelEvent) {
+    event.preventDefault();
+    zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, event.clientX, event.clientY);
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if (zoom.scale <= 1 || event.button !== 0) return;
+    drag = { x: event.clientX, y: event.clientY, zx: zoom.x, zy: zoom.y };
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (!drag) return;
+    zoom = clampZoom({ scale: zoom.scale, x: drag.zx + event.clientX - drag.x, y: drag.zy + event.clientY - drag.y });
+  }
+
+  function onDoubleClick(event: MouseEvent) {
+    if (zoom.scale > 1) zoom = { scale: 1, x: 0, y: 0 };
+    else zoomBy(2.5, event.clientX, event.clientY);
+  }
+
+  function label(asset: AssetSummary): string {
+    return app.t('grid.item', { name: asset.file_name, date: formatCapture(app.locale, asset.capture_local, 'short') });
+  }
+</script>
+
+{#if v}
+  <div
+    class="viewer"
+    bind:this={root}
+    role="dialog"
+    aria-modal="true"
+    aria-label={app.t('viewer.title')}
+    tabindex="-1"
+    onkeydown={onKeydown}
+  >
+    <header class="bar">
+      <div class="title">
+        {#if v.kind === 'compare'}
+          {app.t('viewer.compare')}
+        {:else if current}
+          <strong>{current.file_name}</strong>
+          <span class="muted">{formatCapture(app.locale, current.capture_local, 'long')}</span>
+          <span class="muted">{app.t('viewer.position', { index: single!.index + 1, count: app.total })}</span>
+        {/if}
+      </div>
+      <div class="tools">
+        <button class="icon-button" type="button" aria-label={app.t('viewer.zoomOut')} onclick={() => zoomBy(1 / 1.5)}>
+          <Icon name="zoom-out" />
+        </button>
+        <span class="zoom" aria-live="polite">{Math.round(zoom.scale * 100)} %</span>
+        <button class="icon-button" type="button" aria-label={app.t('viewer.zoomIn')} onclick={() => zoomBy(1.5)}>
+          <Icon name="zoom-in" />
+        </button>
+        {#if single}
+          <button
+            class="icon-button"
+            type="button"
+            aria-label={slideshow ? app.t('viewer.stopSlideshow') : app.t('viewer.slideshow')}
+            aria-pressed={slideshow}
+            onclick={() => (slideshow = !slideshow)}
+          >
+            <Icon name={slideshow ? 'pause' : 'play'} />
+          </button>
+        {/if}
+        <button class="icon-button" type="button" aria-label={app.t('viewer.fullscreen')} onclick={toggleFullscreen}>
+          <Icon name="fullscreen" />
+        </button>
+        <button class="icon-button" type="button" aria-label={app.t('viewer.close')} onclick={close}>
+          <Icon name="close" />
+        </button>
+      </div>
+    </header>
+
+    <div
+      class="stage"
+      class:split={panes.length === 2}
+      class:zoomed={zoom.scale > 1}
+      bind:this={stage}
+      role="presentation"
+      onwheel={onWheel}
+      onpointerdown={onPointerDown}
+      onpointermove={onPointerMove}
+      onpointerup={() => (drag = null)}
+      onpointercancel={() => (drag = null)}
+      ondblclick={onDoubleClick}
+    >
+      {#each panes as asset (asset.id)}
+        <figure class="pane">
+          {#if asset.kind === 'video' && !failedVideo[asset.id]}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              src={videoUrl(asset.id)}
+              poster={previewUrl(asset.id)}
+              controls
+              autoplay={slideshow}
+              aria-label={label(asset)}
+              onended={() => slideshow && advance()}
+              onerror={() => (failedVideo = { ...failedVideo, [asset.id]: true })}
+            ></video>
+          {:else}
+            <div class="frame" style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})">
+              <img class="low" src={thumbnailUrl(asset.id)} alt="" draggable="false" />
+              <img
+                class="high"
+                class:ready={loaded[asset.id]}
+                src={previewUrl(asset.id)}
+                alt={label(asset)}
+                draggable="false"
+                onload={() => (loaded = { ...loaded, [asset.id]: true })}
+              />
+            </div>
+            {#if asset.kind === 'video'}
+              <figcaption class="note">{app.t('viewer.notPlayable')}</figcaption>
+            {/if}
+          {/if}
+          {#if panes.length === 2}<figcaption class="caption">{asset.file_name}</figcaption>{/if}
+        </figure>
+      {/each}
+      {#if single}
+        <button
+          class="nav prev"
+          type="button"
+          aria-label={app.t('viewer.previous')}
+          disabled={single.index <= 0}
+          onclick={() => app.viewAt(single.index - 1)}
+        >
+          <Icon name="chevron-left" size={28} />
+        </button>
+        <button
+          class="nav next"
+          type="button"
+          aria-label={app.t('viewer.next')}
+          disabled={single.index >= app.total - 1}
+          onclick={() => app.viewAt(single.index + 1)}
+        >
+          <Icon name="chevron-right" size={28} />
+        </button>
+      {/if}
+    </div>
+
+    {#if single}
+      <nav class="strip" aria-label={app.t('viewer.filmstrip')}>
+        {#each strip as index (index)}
+          {@const asset = app.assetAt(index)}
+          <button
+            type="button"
+            class="thumb"
+            aria-current={index === single.index ? 'true' : undefined}
+            aria-label={asset ? label(asset) : app.t('viewer.loading')}
+            onclick={() => app.viewAt(index)}
+          >
+            {#if asset}<img src={thumbnailUrl(asset.id)} alt="" loading="lazy" />{/if}
+          </button>
+        {/each}
+      </nav>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: #111;
+    color: #eee;
+    outline: none;
+  }
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+  .title {
+    display: flex;
+    gap: var(--space-3);
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .title strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .muted {
+    color: #aaa;
+    font-size: 13px;
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .tools .icon-button {
+    color: #eee;
+  }
+  .zoom {
+    min-width: 4.5ch;
+    text-align: center;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stage {
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    min-height: 0;
+    touch-action: none;
+  }
+  .stage.split {
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
+  .stage.zoomed {
+    cursor: grab;
+  }
+  .pane {
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+  }
+  .frame {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: center;
+  }
+  .frame img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+  }
+  .high {
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .high.ready {
+    opacity: 1;
+  }
+  video {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .note,
+  .caption {
+    position: absolute;
+    bottom: var(--space-3);
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgb(0 0 0 / 0.6);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-small);
+    font-size: 13px;
+  }
+  .nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    border: 0;
+    background: rgb(0 0 0 / 0.35);
+    color: #eee;
+    border-radius: 999px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .nav:disabled {
+    opacity: 0.25;
+    cursor: default;
+  }
+  .prev {
+    left: var(--space-3);
+  }
+  .next {
+    right: var(--space-3);
+  }
+  .strip {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    padding: var(--space-2);
+    overflow: hidden;
+  }
+  .thumb {
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: var(--radius-small);
+    background: #222;
+    cursor: pointer;
+    overflow: hidden;
+    flex: none;
+  }
+  .thumb[aria-current='true'] {
+    border-color: var(--accent);
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+</style>

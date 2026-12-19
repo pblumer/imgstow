@@ -88,12 +88,24 @@
         return;
       }
     }
+    if (event.key === 'Enter' && !modifier(event) && (app.selected >= 0 || app.selection.size === 2)) {
+      event.preventDefault();
+      void app.openViewer();
+      return;
+    }
     const next = navigate(event.key, Math.max(0, app.selected), grid, height);
     if (next === null) return;
     event.preventDefault();
     reveal(next);
     if (event.shiftKey) void app.selectRange(next);
     else app.selectOnly(next);
+  }
+
+  function onDoubleClick(event: MouseEvent) {
+    const tile = (event.target as Element | null)?.closest<HTMLElement>('[data-index]');
+    if (!tile) return;
+    app.selectOnly(Number(tile.dataset.index));
+    void app.openViewer(Number(tile.dataset.index));
   }
 
   // One click handler on the listbox instead of one per tile.
@@ -233,6 +245,7 @@
     bind:clientWidth={width}
     bind:clientHeight={height}
     onscroll={() => (scrollTop = Math.max(0, (viewport?.scrollTop ?? 0) - PADDING))}
+    ondblclick={onDoubleClick}
     onkeydown={onKeydown}
     onclick={onClick}
     ondragstart={onDragStart}

@@ -163,6 +163,10 @@ export class AppState {
 
   selected = $state<number>(-1);
   detail = $state<AssetDetail | null>(null);
+  /** The viewer (LIB-02.5): one item of the timeline, or two media side by side. */
+  viewer = $state.raw<{ kind: 'single'; index: number } | { kind: 'compare'; assets: [AssetSummary, AssetSummary] } | null>(
+    null,
+  );
   /** Error shown in a banner; cleared by the user. */
   error = $state<string | null>(null);
 
@@ -1037,6 +1041,41 @@ export class AppState {
     this.selection.set(asset.id, asset.revision);
     this.anchor = index;
     void this.select(index);
+  }
+
+  /** Opens the viewer on an item, or side by side when exactly two are selected. */
+  async openViewer(index: number = this.selected): Promise<void> {
+    if (this.selection.size === 2) {
+      const ids = [...this.selection.keys()];
+      const found = await Promise.all(ids.map((id) => this.findLoaded(id)));
+      if (found[0] && found[1]) {
+        this.viewer = { kind: 'compare', assets: [found[0], found[1]] };
+        return;
+      }
+    }
+    if (index < 0 || index >= this.total) return;
+    this.viewer = { kind: 'single', index };
+  }
+
+  /** Moves the viewer to another item and keeps the grid selection in step. */
+  viewAt(index: number): void {
+    if (index < 0 || index >= this.total) return;
+    this.ensureRange(Math.max(0, index - 20), Math.min(this.total - 1, index + 20));
+    this.viewer = { kind: 'single', index };
+    this.selectOnly(index);
+  }
+
+  closeViewer(): void {
+    this.viewer = null;
+  }
+
+  private async findLoaded(id: string): Promise<AssetSummary | undefined> {
+    void this.pagesVersion;
+    for (const page of this.pages.values()) {
+      const hit = page.find((a) => a.id === id);
+      if (hit) return hit;
+    }
+    return undefined;
   }
 
   /** Ctrl/Cmd+click: adds or removes one item. */
