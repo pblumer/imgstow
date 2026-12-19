@@ -249,6 +249,17 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
         );
         query.push(")");
     }
+    if !rule.import_sources.is_empty() {
+        // Media copied by an import from one of these folders. Imports create
+        // assets in their own library, so the outer library condition suffices
+        // (and keeps the subquery uncorrelated).
+        query.push(
+            " AND a.id IN (SELECT ii.asset_id FROM imports im JOIN import_items ii ON ii.import_id = im.id
+               WHERE ii.state = 'committed' AND ii.asset_id IS NOT NULL",
+        );
+        push_in(query, "im.source", rule.import_sources.iter().cloned());
+        query.push(")");
+    }
 }
 
 fn order_sql(order: TimelineOrder) -> &'static str {

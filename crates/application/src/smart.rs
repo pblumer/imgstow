@@ -14,6 +14,8 @@ use utoipa::ToSchema;
 
 /// Most values in one list of a rule (cameras, lenses, formats, tags, roots).
 pub const MAX_RULE_VALUES: usize = 50;
+/// Most characters of an import source (a folder path).
+pub const MAX_IMPORT_SOURCE_CHARS: usize = 4096;
 /// Most characters of a camera or lens value.
 pub const MAX_RULE_VALUE_CHARS: usize = 200;
 
@@ -63,6 +65,10 @@ pub struct SmartRule {
     pub availability: Option<OnlineRule>,
     /// Storage roots (sources) holding a present copy, any of.
     pub storage_roots: Vec<StorageRootId>,
+    /// Import sources, any of: media copied into a managed folder by an import
+    /// from this source folder (as the import recorded it; see the facets).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub import_sources: Vec<String>,
 }
 
 impl SmartRule {
@@ -110,6 +116,18 @@ impl SmartRule {
         let mut roots = HashSet::new();
         self.storage_roots.retain(|r| roots.insert(*r));
         limit("storage_roots", self.storage_roots.len())?;
+        let mut sources = HashSet::new();
+        for source in &self.import_sources {
+            let chars = source.chars().count();
+            if chars == 0 || chars > MAX_IMPORT_SOURCE_CHARS || source.chars().any(char::is_control) {
+                return Err(format!(
+                    "import_sources: values must have 1 to {MAX_IMPORT_SOURCE_CHARS} characters"
+                ));
+            }
+        }
+        // Paths are compared exactly as recorded (no trimming).
+        self.import_sources.retain(|s| sources.insert(s.clone()));
+        limit("import_sources", self.import_sources.len())?;
         let mut keys = HashSet::new();
         let mut tags = Vec::with_capacity(self.tags.len());
         for tag in &self.tags {
@@ -204,6 +222,19 @@ pub struct Facets {
     pub cameras: Vec<CameraCount>,
     pub lenses: Vec<ValueCount>,
     pub formats: Vec<FormatCount>,
+    /// Source folders of imports with the media they brought (most recent first).
+    pub import_sources: Vec<ImportSourceCount>,
+}
+
+/// A source folder of imports into this library and the media copied from it
+/// that are still in the library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ImportSourceCount {
+    pub source: String,
+    pub count: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub last_imported_at: OffsetDateTime,
 }
 
 /// Most values per facet list.

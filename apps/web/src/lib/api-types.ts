@@ -523,6 +523,10 @@ export type ExportStatus = "running" | "finished" | "failed" | "cancelled";
 export type Facets = {
   cameras: CameraCount[];
   formats: FormatCount[];
+  /**
+   * Source folders of imports with the media they brought (most recent first).
+   */
+  import_sources: ImportSourceCount[];
   lenses: ValueCount[];
 };
 
@@ -648,6 +652,16 @@ export type ImportItemState = "planned" | "staged" | "published" | "committed" |
  * time, then the original file name).
  */
 export type ImportLayout = "year_month" | "year_month_day" | "year" | "flat";
+
+/**
+ * A source folder of imports into this library and the media copied from it
+ * that are still in the library.
+ */
+export type ImportSourceCount = {
+  count: number;
+  last_imported_at: string;
+  source: string;
+};
 
 export type ImportStatus = "planning" | "planned" | "copying" | "finished" | "failed" | "discarded";
 
@@ -864,6 +878,11 @@ export type SmartRule = {
    * File formats, any of.
    */
   formats?: MediaFormat[] | null;
+  /**
+   * Import sources, any of: media copied into a managed folder by an import
+   * from this source folder (as the import recorded it; see the facets).
+   */
+  import_sources?: string[] | null;
   kind?: KindFilter | null;
   /**
    * Lens models, any of.

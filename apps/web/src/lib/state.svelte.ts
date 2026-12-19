@@ -761,7 +761,7 @@ export class AppState {
 
   async facets(): Promise<Facets> {
     const library = this.libraryId;
-    if (!library) return { cameras: [], lenses: [], formats: [] };
+    if (!library) return { cameras: [], lenses: [], formats: [], import_sources: [] };
     return this.api.facets(library);
   }
 

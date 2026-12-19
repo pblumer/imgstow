@@ -3,7 +3,7 @@
 
 use crate::convert::*;
 use imgstow_application::model::{
-    CameraCount, Facets, FormatCount, SmartAlbum, SmartAlbumUpdate, SmartRule, ValueCount,
+    CameraCount, Facets, FormatCount, ImportSourceCount, SmartAlbum, SmartAlbumUpdate, SmartRule, ValueCount,
 };
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AlbumName, LibraryId, MediaFormat, SmartAlbumId};
@@ -162,7 +162,30 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
+    // Media still in the library (outside the trash) per import source.
+    let sources: Vec<(String, i64, String)> = sqlx::query_as(
+        "SELECT im.source, COUNT(DISTINCT a.id) AS n, MAX(im.created_at) AS last FROM imports im
+           JOIN import_items ii ON ii.import_id = im.id AND ii.state = 'committed'
+           JOIN assets a ON a.id = ii.asset_id AND a.trashed_at IS NULL
+          WHERE im.library_id = ?1
+          GROUP BY im.source ORDER BY last DESC, im.source LIMIT ?2",
+    )
+    .bind(&library)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
     Ok(Facets {
+        import_sources: sources
+            .into_iter()
+            .map(|(source, n, last)| {
+                Ok(ImportSourceCount {
+                    source,
+                    count: ucount("n", n)?,
+                    last_imported_at: parse_ts("created_at", &last)?,
+                })
+            })
+            .collect::<AppResult<_>>()?,
         cameras: cameras
             .into_iter()
             .map(|(model, make, n)| {
