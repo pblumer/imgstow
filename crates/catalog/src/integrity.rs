@@ -68,7 +68,7 @@ pub async fn other_copy(
 
 pub async fn insert_findings(pool: &SqlitePool, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()> {
     let now = now();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     for f in findings {
         sqlx::query(
             "INSERT INTO integrity_findings

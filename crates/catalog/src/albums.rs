@@ -142,7 +142,7 @@ pub async fn insert(
 ) -> AppResult<AlbumId> {
     let id = AlbumId::new();
     let now = now();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     if let Some(parent) = parent {
         check_parent(&mut tx, library, parent).await?;
         if chain(&mut tx, parent, id).await?.0 + 1 > MAX_ALBUM_DEPTH {
@@ -199,7 +199,7 @@ async fn current(tx: &mut Transaction<'_, Sqlite>, id: AlbumId, revision: u64) -
 
 pub async fn update(pool: &SqlitePool, id: AlbumId, update: &AlbumUpdate) -> AppResult<()> {
     let now = now();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let (library, kind) = current(&mut tx, id, update.revision).await?;
     if let Some(Some(cover)) = update.cover {
         if kind != AlbumKind::Album {
@@ -242,7 +242,7 @@ pub async fn update(pool: &SqlitePool, id: AlbumId, update: &AlbumUpdate) -> App
 }
 
 pub async fn delete(pool: &SqlitePool, id: AlbumId, revision: u64) -> AppResult<()> {
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let (_, kind) = current(&mut tx, id, revision).await?;
     if kind == AlbumKind::Folder {
         let children: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM albums WHERE parent_id = ?1")
@@ -282,7 +282,7 @@ pub async fn change_items(
     let library_id = library.to_string();
     let album_id = album.to_string();
     let mut result = AlbumItemsResult::default();
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let mut next: i64 =
         sqlx::query_scalar("SELECT coalesce(MAX(position), 0) + 1 FROM album_items WHERE album_id = ?1")
             .bind(&album_id)
@@ -352,7 +352,7 @@ pub async fn change_items(
 /// the album are skipped; returns how many were moved. The anchor (`before`)
 /// must be in the album and not among the media moved.
 pub async fn reorder(pool: &SqlitePool, id: AlbumId, change: &AlbumReorder) -> AppResult<u64> {
-    let mut tx = pool.begin().await.map_err(db_err)?;
+    let mut tx = crate::convert::write_tx(pool).await?;
     let (_, kind) = current(&mut tx, id, change.revision).await?;
     if kind != AlbumKind::Album {
         return Err(AppError::InvalidInput("album folders have no order of media".into()));
