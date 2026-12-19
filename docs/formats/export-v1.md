@@ -97,7 +97,9 @@ Membership is recorded with the media (`assets.jsonl`, field `albums`).
 ## smart_albums.json
 
 An array of `{ id, name, rule }`. `rule` is the smart album rule as used by the API
-(`SmartRule` in `docs/api/openapi.json`).
+(`SmartRule` in `docs/api/openapi.json`). `import_sources` holds absolute source
+paths of this computer's imports; applied to another library they are kept as they are
+and match only imports from the same paths there.
 
 ## xmp/
 

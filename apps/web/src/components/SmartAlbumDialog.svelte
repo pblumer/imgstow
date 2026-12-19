@@ -2,7 +2,16 @@
   // Create a smart album from criteria, or rename it, change its rule or delete
   // it. A live count shows how many media the rule matches while editing.
   import type { Facets, MediaFormat, SmartAlbum } from '../lib/api-types';
-  import { emptyDraft, formatLabel, invalidPeriod, isEmptyRule, toDraft, toRule, type RuleDraft } from '../lib/smart';
+  import {
+    emptyDraft,
+    formatLabel,
+    invalidPeriod,
+    isEmptyRule,
+    sourceLabel,
+    toDraft,
+    toRule,
+    type RuleDraft,
+  } from '../lib/smart';
   import { app } from '../lib/state.svelte';
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
@@ -11,7 +20,7 @@
   let editing = $state<SmartAlbum | null>(null);
   let name = $state('');
   let draft = $state<RuleDraft>(emptyDraft());
-  let facets = $state.raw<Facets>({ cameras: [], lenses: [], formats: [] });
+  let facets = $state.raw<Facets>({ cameras: [], lenses: [], formats: [], import_sources: [] });
   let open = $state(false);
   let preview = $state<number | null>(null);
   let error = $state<string | null>(null);
@@ -38,11 +47,13 @@
     ),
   );
   const lenses = $derived(withChosen(facets.lenses.map((l) => l.value), draft.lenses));
+  const importSources = $derived(withChosen(facets.import_sources.map((s) => s.source), draft.importSources));
   const counts = $derived({
     format: new Map<string, number>(facets.formats.map((f) => [f.format, f.count])),
     camera: new Map<string, number>(facets.cameras.map((c) => [c.model, c.count])),
     make: new Map<string, string>(facets.cameras.flatMap((c) => (c.make ? [[c.model, c.make] as const] : []))),
     lens: new Map<string, number>(facets.lenses.map((l) => [l.value, l.count])),
+    source: new Map<string, number>(facets.import_sources.map((s) => [s.source, s.count])),
   });
   const tagChoices = $derived(app.tags.map((t) => t.path).filter((p) => !draft.tags.some((d) => d.toLowerCase() === p.toLowerCase())));
 
@@ -79,7 +90,7 @@
     try {
       facets = await app.facets();
     } catch {
-      facets = { cameras: [], lenses: [], formats: [] };
+      facets = { cameras: [], lenses: [], formats: [], import_sources: [] };
     }
   }
 
@@ -248,6 +259,22 @@
               </label>
             {/each}
           </div>
+        </fieldset>
+        <fieldset>
+          <legend>{app.t('smart.importSources')}</legend>
+          {#if importSources.length === 0}
+            <p class="hint">{app.t('smart.noImports')}</p>
+          {:else}
+            <div class="choices scroll">
+              {#each importSources as source (source)}
+                <label class="check" title={source}>
+                  <input type="checkbox" value={source} bind:group={draft.importSources} />
+                  <span>{sourceLabel(source)}</span>
+                  <span class="count">{counts.source.get(source) ?? 0}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
         </fieldset>
         <fieldset>
           <legend>{app.t('smart.cameras')}</legend>

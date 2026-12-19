@@ -55,6 +55,14 @@ live preview while a rule is being edited.
 - **Not yet covered**: "edited" needs edit recipes (M2), and "import source" needs the
   managed import with import records (M1 item 6). Both will become further optional
   criteria. Storage roots stand in for the source of referenced folders until then.
+- **Update 2026-12-19 — import source**: `import_sources` lists source folders of
+  managed imports (as each import recorded its canonical path); a medium matches when
+  an import from one of them copied it (committed journal entry), not when it was
+  skipped there as a duplicate. The facets list every source with the media it
+  brought that are still outside the trash, most recent import first. Paths are
+  compared exactly: a card mounted under another path is another source. The field is
+  left out of a rule when empty, so stored rules and exports stay as they were.
+  Referenced folders keep using `storage_roots`.
   A smart album has no stored count; the view counts live.
 
 ## Alternatives considered

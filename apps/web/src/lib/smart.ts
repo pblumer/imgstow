@@ -26,6 +26,8 @@ export interface RuleDraft {
   tags: string[];
   availability: OnlineRule | "";
   roots: string[];
+  /** Import source folders, as recorded by the imports. */
+  importSources: string[];
 }
 
 export function emptyDraft(): RuleDraft {
@@ -43,6 +45,7 @@ export function emptyDraft(): RuleDraft {
     tags: [],
     availability: "",
     roots: [],
+    importSources: [],
   };
 }
 
@@ -61,6 +64,7 @@ export function toDraft(rule: SmartRule): RuleDraft {
     tags: [...(rule.tags ?? [])],
     availability: rule.availability ?? "",
     roots: [...(rule.storage_roots ?? [])],
+    importSources: [...(rule.import_sources ?? [])],
   };
 }
 
@@ -80,6 +84,7 @@ export function toRule(draft: RuleDraft): SmartRule {
   if (draft.tags.length) rule.tags = [...draft.tags];
   if (draft.availability) rule.availability = draft.availability;
   if (draft.roots.length) rule.storage_roots = [...draft.roots];
+  if (draft.importSources.length) rule.import_sources = [...draft.importSources];
   return rule;
 }
 
@@ -95,6 +100,12 @@ export function invalidPeriod(draft: RuleDraft): boolean {
 /** Display name of a file format, e.g. `heif` → `HEIF`. */
 export function formatLabel(format: MediaFormat): string {
   return format.toUpperCase();
+}
+
+/** Short name of an import source: its last folder name (any separator). */
+export function sourceLabel(path: string): string {
+  const parts = path.split(/[\\/]+/).filter((p) => p !== "");
+  return parts[parts.length - 1] ?? path;
 }
 
 /** Why a smart album change was refused with 409. */
@@ -148,6 +159,12 @@ export function describeRule(
     parts.push(
       t("smart.summary.roots", {
         values: rule.storage_roots.map(rootName).join(", "),
+      }),
+    );
+  if (rule.import_sources?.length)
+    parts.push(
+      t("smart.summary.importSources", {
+        values: rule.import_sources.map(sourceLabel).join(", "),
       }),
     );
   return parts;

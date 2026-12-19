@@ -6,6 +6,7 @@ import {
   invalidPeriod,
   isEmptyRule,
   smartConflict,
+  sourceLabel,
   toDraft,
   toRule,
 } from "./smart";
@@ -40,6 +41,7 @@ describe("smart album rules", () => {
       tags: ["Reisen/Italien"],
       availability: "offline",
       storage_roots: ["r1"],
+      import_sources: ["/run/media/pat/EOS_DIGITAL"],
     };
     expect(toRule(toDraft(rule))).toEqual(rule);
     // Server responses carry every field, with nulls and empty lists.
@@ -78,6 +80,7 @@ describe("smart album rules", () => {
         captured_to: "2024-02-01",
         min_rating: 3,
         storage_roots: ["r1"],
+        import_sources: ["/media/EOS_DIGITAL/", "C:\\Users\\pat\\Phone"],
       },
       (day) => `<${day}>`,
       (id) => `root ${id}`,
@@ -88,7 +91,14 @@ describe("smart album rules", () => {
       'smart.summary.between{"from":"<2024-01-01>","to":"<2024-02-01>"}',
       "view.ratingMin:3",
       'smart.summary.roots{"values":"root r1"}',
+      'smart.summary.importSources{"values":"EOS_DIGITAL, Phone"}',
     ]);
+  });
+
+  it("name import sources by their last folder", () => {
+    expect(sourceLabel("/media/card/DCIM")).toBe("DCIM");
+    expect(sourceLabel("D:\\")).toBe("D:");
+    expect(sourceLabel("/")).toBe("/");
   });
 
   it("tell name conflicts from stale revisions", () => {

@@ -4621,7 +4621,8 @@
         "required": [
           "cameras",
           "lenses",
-          "formats"
+          "formats",
+          "import_sources"
         ],
         "properties": {
           "cameras": {
@@ -4635,6 +4636,13 @@
             "items": {
               "$ref": "#/components/schemas/FormatCount"
             }
+          },
+          "import_sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportSourceCount"
+            },
+            "description": "Source folders of imports with the media they brought (most recent first)."
           },
           "lenses": {
             "type": "array",
@@ -4940,6 +4948,29 @@
           "year",
           "flat"
         ]
+      },
+      "ImportSourceCount": {
+        "type": "object",
+        "description": "A source folder of imports into this library and the media copied from it\nthat are still in the library.",
+        "required": [
+          "source",
+          "count",
+          "last_imported_at"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "last_imported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
       },
       "ImportStatus": {
         "type": "string",
@@ -5487,6 +5518,14 @@
               "$ref": "#/components/schemas/MediaFormat"
             },
             "description": "File formats, any of.",
+            "default": []
+          },
+          "import_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Import sources, any of: media copied into a managed folder by an import\nfrom this source folder (as the import recorded it; see the facets).",
             "default": []
           },
           "kind": {

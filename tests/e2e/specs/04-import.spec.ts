@@ -49,6 +49,23 @@ test('the import copies, verifies and catalogs the new file', async () => {
   expect(existsSync(join(server.root, 'Library'))).toBe(true);
 });
 
+test('a smart album finds what came from the card', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'New smart album' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New smart album' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('From the card');
+  const sources = dialog.getByRole('group', { name: 'Import source' });
+  // The card folder, with the one medium it brought (the others were there already).
+  const source = sources.getByRole('checkbox');
+  await expect(source).toHaveCount(1);
+  await source.check();
+  await expect(dialog).toContainText('1 medium matches right now.');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await nav.getByRole('button', { name: /^From the card/ }).click();
+  await expect(count(page)).toHaveText('1 item');
+  await expect(page.locator('.rule')).toContainText('Imported from:');
+});
+
 test('the memory card is only read', async () => {
   expect(snapshot(server.card)).toEqual(card);
 });

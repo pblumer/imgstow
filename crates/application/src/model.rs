@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 pub use crate::smart::{
-    CameraCount, Facets, FormatCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartAlbumUpdate, SmartRule,
-    ValueCount,
+    CameraCount, Facets, FormatCount, ImportSourceCount, LocationRule, OnlineRule, RuleMatch, SmartAlbum,
+    SmartAlbumUpdate, SmartRule, ValueCount,
 };
 use utoipa::ToSchema;
 

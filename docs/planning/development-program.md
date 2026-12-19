@@ -118,7 +118,7 @@ Order chosen by risk and dependency:
     update). Sidecars next to managed files with merge
     (LIB-04.2/04.3, milestone M1/M2) follow in M2 with the editor, which writes XMP.
 13. Albums and grid: manual album order and a cover (LIB-03.1, DONE: ADR 0023), smart album
-    criterion "import source" (LIB-03.2), list view (LIB-02.4).
+    criterion "import source" (LIB-03.2, DONE: ADR 0014 update), list view (LIB-02.4).
 14. Scans: pause and resume with checkpoints, include/exclude filters, a watcher
     where reliable (LIB-01.4); configurable worker and cache limits, metrics (PERF-05).
 15. Managed storage: removing files from managed folders through the journal

@@ -9,6 +9,7 @@ use imgstow_application::model::{
     TimelineFilter, ToolStatus,
 };
 use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
+use imgstow_application::smart::SmartRule;
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AccessMode, ImportId, JobStatus, LibraryId, MediaFormat, StorageRootId};
@@ -490,4 +491,91 @@ async fn a_plan_interrupted_by_a_crash_is_dropped() {
     assert!(matches!(app.start_import(import.id).await, Err(AppError::Conflict(_))));
     app.discard_import(import.id).await.unwrap();
     assert!(snapshot(&env.target()).is_empty());
+}
+
+#[tokio::test]
+async fn smart_albums_find_media_by_import_source() {
+    let env = env().await;
+    let card = env.source();
+    let phone = env.dirs.path().join("phone");
+    put(&card, "DCIM/IMG_1.jpg", b"one", 3);
+    put(&card, "DCIM/IMG_2.jpg", b"two", 3);
+    put(&phone, "IMG_3.jpg", b"three", 4);
+    put(&phone, "IMG_1.jpg", b"one", 4); // already imported from the card
+    let first = plan(&env, ImportLayout::YearMonth).await;
+    copy(&env.app, first.id).await;
+    let second = env
+        .app
+        .create_import(
+            env.library,
+            phone.to_str().unwrap(),
+            env.managed,
+            ImportLayout::YearMonth,
+        )
+        .await
+        .unwrap();
+    wait(&env.app, second.plan_job_id.unwrap()).await;
+    copy(&env.app, second.id).await;
+
+    // The sources with the media they brought, most recent first.
+    let facets = env.app.facets(env.library).await.unwrap();
+    let sources: Vec<_> = facets
+        .import_sources
+        .iter()
+        .map(|s| (s.source.clone(), s.count))
+        .collect();
+    let (card_source, phone_source) = (first.source.clone(), second.source.clone());
+    assert_eq!(sources, vec![(phone_source.clone(), 1), (card_source.clone(), 2)]);
+
+    let rule = |sources: Vec<String>| SmartRule {
+        import_sources: sources,
+        ..SmartRule::default()
+    };
+    let count = |r: SmartRule| {
+        let app = &env.app;
+        async move { app.preview_rule(env.library, r).await.unwrap().count }
+    };
+    assert_eq!(count(rule(vec![card_source.clone()])).await, 2);
+    assert_eq!(
+        count(rule(vec![phone_source.clone()])).await,
+        1,
+        "duplicates are not counted"
+    );
+    assert_eq!(count(rule(vec![card_source.clone(), phone_source.clone()])).await, 3);
+    assert_eq!(count(rule(vec!["/nowhere".into()])).await, 0);
+    let bad = env.app.preview_rule(env.library, rule(vec![String::new()])).await;
+    assert!(matches!(bad, Err(AppError::InvalidInput(_))), "{bad:?}");
+
+    // As a smart album, and combined with other criteria.
+    let smart = env
+        .app
+        .create_smart_album(env.library, "Von der Karte", rule(vec![card_source.clone()]))
+        .await
+        .unwrap();
+    let filter = TimelineFilter {
+        smart_album: Some(smart.id),
+        ..TimelineFilter::default()
+    };
+    let page = env
+        .app
+        .list_assets(env.library, filter, PageStart::Beginning, 10)
+        .await
+        .unwrap();
+    assert_eq!(page.total, Some(2));
+    let mut combined = rule(vec![card_source.clone()]);
+    combined.min_rating = Some(1);
+    assert_eq!(count(combined).await, 0);
+
+    // Media in the trash leave the facet count.
+    let trashed = page.items[0].id;
+    env.app.trash_assets(env.library, vec![trashed]).await.unwrap();
+    let facets = env.app.facets(env.library).await.unwrap();
+    assert_eq!(
+        facets
+            .import_sources
+            .iter()
+            .find(|s| s.source == card_source)
+            .map(|s| s.count),
+        Some(1)
+    );
 }
