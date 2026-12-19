@@ -170,6 +170,8 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/jobs/{job_id}/issues", get(routes::job_issues))
         .route("/assets/{asset_id}", get(routes::get_asset))
         .route("/assets/{asset_id}/thumbnail", get(routes::thumbnail))
+        .route("/assets/{asset_id}/preview", get(routes::preview))
+        .route("/assets/{asset_id}/video", get(routes::video))
         .route_layer(middleware::from_fn_with_state(
             sessions.clone(),
             security::require_session,

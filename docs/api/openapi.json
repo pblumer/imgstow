@@ -321,6 +321,73 @@
         ]
       }
     },
+    "/api/v1/assets/{asset_id}/preview": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "JPEG preview for the viewer (longer edge at most 2048 px, orientation\napplied), cached like thumbnails.",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (matching If-None-Match)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The original cannot be decoded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy or a media tool is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}/thumbnail": {
       "get": {
         "tags": [
@@ -372,6 +439,76 @@
           },
           "503": {
             "description": "No reachable copy or a media tool is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/video": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "The original of a video for playback (MP4, MOV, WebM), with byte ranges so\nthe player can seek. Other formats answer 422.",
+        "operationId": "video",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file"
+          },
+          "422": {
+            "description": "Not a video the viewer can play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy",
             "content": {
               "application/json": {
                 "schema": {

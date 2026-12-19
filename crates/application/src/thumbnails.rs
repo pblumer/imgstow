@@ -12,6 +12,8 @@ use tokio::sync::OwnedSemaphorePermit;
 
 /// Longer edge of grid thumbnails in pixels.
 pub const THUMBNAIL_EDGE: u32 = 320;
+/// Longer edge of the viewer's preview in pixels (LIB-02.5).
+pub const PREVIEW_EDGE: u32 = 2048;
 
 /// New thumbnails between two checks of the cache size.
 const RENDERS_PER_CHECK: u64 = 200;
@@ -36,11 +38,21 @@ impl App {
     /// Returns the path of a cached thumbnail, rendering it on demand. A cached
     /// thumbnail never waits for a render slot.
     pub async fn thumbnail(&self, asset: AssetId) -> AppResult<PathBuf> {
+        self.derivative(asset, THUMBNAIL_EDGE).await
+    }
+
+    /// The viewer's preview (longer edge [`PREVIEW_EDGE`], orientation applied),
+    /// cached like thumbnails.
+    pub async fn preview(&self, asset: AssetId) -> AppResult<PathBuf> {
+        self.derivative(asset, PREVIEW_EDGE).await
+    }
+
+    async fn derivative(&self, asset: AssetId, edge: u32) -> AppResult<PathBuf> {
         if let Some((root, _, sha256, _)) = self.inner.catalog.readable_location(asset).await?
             && sha256.len() >= 2
             && sha256.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            let cached = self.thumbnail_path(root.library_id, &sha256, THUMBNAIL_EDGE);
+            let cached = self.thumbnail_path(root.library_id, &sha256, edge);
             if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
                 self.inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
                 let path = cached.clone();
@@ -55,7 +67,7 @@ impl App {
             .acquire_owned()
             .await
             .map_err(AppError::internal)?;
-        self.render_thumbnail_with_permit(asset, THUMBNAIL_EDGE, permit).await
+        self.render_thumbnail_with_permit(asset, edge, permit).await
     }
 
     pub(crate) async fn render_thumbnail_with_permit(
@@ -264,6 +276,46 @@ pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
     }
     outcome.bytes_after = bytes;
     outcome
+}
+
+/// A video the browser can play as it is (VID-01 playback; other containers
+/// get a converted preview in M3).
+pub struct PlayableVideo {
+    pub path: PathBuf,
+    pub content_type: &'static str,
+    pub size: u64,
+}
+
+impl App {
+    /// The original of a video in a container browsers play (MP4, MOV, WebM),
+    /// for streaming to the viewer. Other media are refused.
+    pub async fn playable_video(&self, asset: AssetId) -> AppResult<PlayableVideo> {
+        use imgstow_domain::MediaFormat;
+        let (root, relative, _, format) = self
+            .inner
+            .catalog
+            .readable_location(asset)
+            .await?
+            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let content_type = match format {
+            MediaFormat::Mp4 => "video/mp4",
+            MediaFormat::Mov => "video/quicktime",
+            MediaFormat::Webm => "video/webm",
+            _ => {
+                return Err(AppError::Unsupported(format!(
+                    "{} files cannot be played in the viewer yet",
+                    format.as_str()
+                )));
+            }
+        };
+        let path = self.inner.storage.local_file(&root, &relative).await?;
+        let size = tokio::fs::metadata(&path).await.map_err(AppError::internal)?.len();
+        Ok(PlayableVideo {
+            path,
+            content_type,
+            size,
+        })
+    }
 }
 
 #[cfg(test)]

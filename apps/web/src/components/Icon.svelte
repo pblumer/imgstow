@@ -30,6 +30,14 @@
     more: 'M5 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6M12 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6M19 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6',
     history: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2',
     filter: 'M4 5h16l-6 7v6l-4 2v-8z',
+    'chevron-left': 'M15 5l-7 7 7 7',
+    'chevron-right': 'M9 5l7 7-7 7',
+    play: 'M7 5l12 7-12 7z',
+    pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
+    fullscreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+    'zoom-in': 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20M10.5 8v5M8 10.5h5',
+    'zoom-out': 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20M8 10.5h5',
+    compare: 'M4 5h7v14H4zM13 5h7v14h-7z',
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

@@ -1647,7 +1647,31 @@ pub async fn thumbnail(
     ApiPath(asset): ApiPath<AssetId>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let path = state.app.thumbnail(asset).await?;
+    serve_derivative(state.app.thumbnail(asset).await?, &headers).await
+}
+
+/// JPEG preview for the viewer (longer edge at most 2048 px, orientation
+/// applied), cached like thumbnails.
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/preview", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, content_type = "image/jpeg", body = ImageBytes),
+        (status = 304, description = "Not modified (matching If-None-Match)"),
+        (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "The original cannot be decoded"),
+        (status = 503, body = ErrorBody, description = "No reachable copy or a media tool is missing"),
+    ),
+    security(("session" = [])))]
+pub async fn preview(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    serve_derivative(state.app.preview(asset).await?, &headers).await
+}
+
+/// Serves a cached JPEG derivative with a content-derived validator.
+async fn serve_derivative(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResult<Response> {
     // The cache file name is "<sha256>-<edge>.jpg": a content-derived validator.
     let etag = path
         .file_stem()
@@ -1680,7 +1704,114 @@ pub async fn thumbnail(
     Ok(response)
 }
 
+/// The original of a video for playback (MP4, MOV, WebM), with byte ranges so
+/// the player can seek. Other formats answer 422.
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/video", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, content_type = "video/mp4", body = ImageBytes),
+        (status = 206, description = "The requested byte range"),
+        (status = 404, body = ErrorBody),
+        (status = 416, description = "The range is outside the file"),
+        (status = 422, body = ErrorBody, description = "Not a video the viewer can play"),
+        (status = 503, body = ErrorBody, description = "No reachable copy"),
+    ),
+    security(("session" = [])))]
+pub async fn video(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let video = state.app.playable_video(asset).await?;
+    let size = video.size;
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| byte_range(v, size));
+    let (status, start, len) = match range {
+        None => (StatusCode::OK, 0, size),
+        Some(Some((start, end))) => (StatusCode::PARTIAL_CONTENT, start, end - start + 1),
+        Some(None) => {
+            let mut response = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                response.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            return Ok(response);
+        }
+    };
+    let internal = |e: std::io::Error| ApiError::from(imgstow_application::AppError::internal(e));
+    let mut file = tokio::fs::File::open(&video.path).await.map_err(internal)?;
+    file.seek(std::io::SeekFrom::Start(start)).await.map_err(internal)?;
+    let stream = tokio_util::io::ReaderStream::new(file.take(len));
+    let mut response = (status, axum::body::Body::from_stream(stream)).into_response();
+    let h = response.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(video.content_type));
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    if status == StatusCode::PARTIAL_CONTENT
+        && let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{}/{size}", start + len - 1))
+    {
+        h.insert(header::CONTENT_RANGE, v);
+    }
+    Ok(response)
+}
+
+/// A single byte range (`bytes=a-b`, `bytes=a-`, `bytes=-n`) as inclusive
+/// bounds within `size`; `None` when it cannot be satisfied. Several ranges are
+/// answered with the first one.
+pub fn byte_range(header: &str, size: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
+    let (from, to) = spec.split_once('-')?;
+    if size == 0 {
+        return None;
+    }
+    let (start, end) = if from.is_empty() {
+        let n: u64 = to.parse().ok()?;
+        if n == 0 {
+            return None;
+        }
+        (size.saturating_sub(n), size - 1)
+    } else {
+        let start: u64 = from.parse().ok()?;
+        let end = if to.is_empty() {
+            size - 1
+        } else {
+            to.parse::<u64>().ok()?.min(size - 1)
+        };
+        (start, end)
+    };
+    (start <= end && start < size).then_some((start, end))
+}
+
 /// Unknown `/api/...` path.
 pub async fn api_not_found() -> ApiError {
     ApiError::not_found("no such API endpoint")
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::byte_range;
+
+    #[test]
+    fn byte_ranges_follow_rfc_9110() {
+        assert_eq!(byte_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(byte_range("bytes=900-", 1000), Some((900, 999)));
+        assert_eq!(byte_range("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(byte_range("bytes=-5000", 1000), Some((0, 999)));
+        assert_eq!(byte_range("bytes=500-99999", 1000), Some((500, 999)));
+        assert_eq!(byte_range("bytes=0-0,5-9", 1000), Some((0, 0)));
+        for bad in [
+            "bytes=1000-",
+            "bytes=5-1",
+            "bytes=-0",
+            "items=0-1",
+            "bytes=a-b",
+            "bytes=",
+        ] {
+            assert_eq!(byte_range(bad, 1000), None, "{bad}");
+        }
+        assert_eq!(byte_range("bytes=0-", 0), None);
+    }
 }
