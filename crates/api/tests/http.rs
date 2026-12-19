@@ -85,6 +85,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
             thumbnail_concurrency: 2,
             scan_concurrency: 4,
             cache_budget_bytes: 0,
+            upload_dir: None,
         },
     );
     let security = SecurityConfig::loopback(HOST.parse().unwrap(), AccessKey::from_secret(KEY).unwrap());

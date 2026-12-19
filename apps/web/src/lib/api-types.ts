@@ -393,6 +393,13 @@ export type CreateSmartAlbumRequest = {
   rule: SmartRule;
 };
 
+export type CreateUpload = {
+  /**
+   * The managed folder the files will be imported into.
+   */
+  target_root_id: StorageRootId;
+};
+
 /**
  * Media per local capture day, in the timeline order.
  */
@@ -740,6 +747,10 @@ export type ImportSummary = {
    */
   unreadable: number;
   videos: number;
+};
+
+export type ImportUpload = {
+  layout?: ImportLayout | null;
 };
 
 export type IntegrityCheckRequest = {
@@ -1231,6 +1242,30 @@ export type UpdateSmartAlbumRequest = {
    */
   revision: number;
   rule?: SmartRule | null;
+};
+
+/**
+ * A browser upload: files staged for an import into a managed folder.
+ */
+export type Upload = {
+  created_at: string;
+  id: UploadId;
+  import_id?: ImportId | null;
+  library_id: LibraryId;
+  target_root_id: StorageRootId;
+};
+
+/**
+ * Identifier of a browser upload (files staged for an import).
+ */
+export type UploadId = string;
+
+/**
+ * A file stored in an upload, under the name it got (made unique).
+ */
+export type UploadedFile = {
+  name: string;
+  size_bytes: number;
 };
 
 export type ValueCount = {

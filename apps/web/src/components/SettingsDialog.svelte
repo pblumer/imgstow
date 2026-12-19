@@ -261,7 +261,7 @@
     gap: 2px;
   }
   .path {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--mono);
     overflow-wrap: anywhere;
   }
   .hint {

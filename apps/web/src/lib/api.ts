@@ -28,6 +28,8 @@ import type {
   SmartAlbum,
   SmartRule,
   IntegrityReport,
+  Upload,
+  UploadedFile,
   MetricsReport,
   PurgePreview,
   ScanFilter,
@@ -127,19 +129,27 @@ export class Api {
 
   constructor(private readonly fetcher: Fetch = (input, init) => fetch(input, init)) {}
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    raw?: { body: Blob; signal?: AbortSignal },
+  ): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (method !== 'GET') headers[REQUEST_HEADER] = '1';
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (raw) headers['Content-Type'] = 'application/octet-stream';
+    else if (body !== undefined) headers['Content-Type'] = 'application/json';
     let response: Response;
     try {
       response = await this.fetcher(API_BASE + path, {
         method,
         headers,
         credentials: 'same-origin',
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: raw ? raw.body : body === undefined ? undefined : JSON.stringify(body),
+        signal: raw?.signal,
       });
-    } catch {
+    } catch (err) {
+      if (raw?.signal?.aborted) throw err;
       throw new ApiError(0, 'network', 'the imgstow service cannot be reached');
     }
     if (response.status === 204) return undefined as T;
@@ -336,6 +346,20 @@ export class Api {
   }
   imports(library: string): Promise<Import[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/imports`);
+  }
+  createUpload(library: string, target: string): Promise<Upload> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/uploads`, { target_root_id: target });
+  }
+  /** Sends one file; its bytes are streamed as the request body. */
+  uploadFile(upload: string, file: Blob, name: string, signal?: AbortSignal): Promise<UploadedFile> {
+    const path = `/uploads/${encodeURIComponent(upload)}/files/${encodeURIComponent(name)}`;
+    return this.request('PUT', path, undefined, { body: file, signal });
+  }
+  importUpload(upload: string, layout: ImportLayout): Promise<Import> {
+    return this.request('POST', `/uploads/${encodeURIComponent(upload)}/import`, { layout });
+  }
+  discardUpload(upload: string): Promise<void> {
+    return this.request('DELETE', `/uploads/${encodeURIComponent(upload)}`);
   }
   createImport(library: string, source: string, target: string, layout: ImportLayout): Promise<Import> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/imports`, {

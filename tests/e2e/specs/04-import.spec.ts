@@ -2,6 +2,7 @@
 // already in the library are skipped; the source is only read.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { count, setUpLibrary, snapshot, startServer, type Server } from '../support/server';
 
@@ -99,4 +100,43 @@ test('removing for good can delete the imported file, after confirmation', async
   await dialog.getByRole('button', { name: 'Remove for good' }).click();
   await expect(page.getByRole('status').filter({ hasText: '1 file deleted' })).toBeVisible();
   expect(libraryFiles()).toHaveLength(0);
+});
+
+test('files from this computer are uploaded and imported like a card', async () => {
+  const fixtures = fileURLToPath(new URL('../../fixtures/media/', import.meta.url));
+  await page.getByRole('button', { name: 'Import…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import photos and videos' });
+  await dialog.getByRole('radio', { name: 'Files from this computer' }).check();
+  // Two new photos, one already in the library, and a file that is no medium.
+  await dialog.locator('input[type="file"]').setInputFiles([
+    join(fixtures, 'iptc-latin1.jpg'),
+    join(fixtures, 'xmp-iptc.jpg'),
+    join(fixtures, 'exif-south-west.jpg'),
+    join(fixtures, 'sidecar.xmp'),
+  ]);
+  await expect(dialog).toContainText('4 files selected');
+  await dialog.getByRole('button', { name: 'Upload and prepare preview' }).click();
+  await expect(dialog.getByRole('button', { name: 'Import 2 files' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('status').filter({ hasText: '1 file was left out' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Import 2 files' }).click();
+  await expect(dialog).toContainText('2 files were imported.', { timeout: 30_000 });
+  await expect(dialog).toContainText('1 was already in the library.');
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  expect(libraryFiles().sort()).toEqual([expect.stringMatching(/iptc-latin1\.jpg$/), expect.stringMatching(/xmp-iptc\.jpg$/)]);
+});
+
+test('dropping files on the window opens the import with them', async () => {
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([0xff, 0xd8, 0xff])], 'dropped.jpg', { type: 'image/jpeg' }));
+    return data;
+  });
+  const shell = page.locator('.shell');
+  await shell.dispatchEvent('dragover', { dataTransfer: transfer });
+  await expect(page.getByText('Drop to import into the managed folder')).toBeVisible();
+  await shell.dispatchEvent('drop', { dataTransfer: transfer });
+  const dialog = page.getByRole('dialog', { name: 'Import photos and videos' });
+  await expect(dialog.getByRole('radio', { name: 'Files from this computer' })).toBeChecked();
+  await expect(dialog).toContainText('1 file selected');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 });

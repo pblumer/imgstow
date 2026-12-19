@@ -239,6 +239,10 @@ Merged as PR #24. Integrity report (OPS-01.3, ADR 0029, migration 0018
 `integrity_findings`, branch `claude/m1-integrity`): read-only job comparing catalog and
 folders (missing, changed, damaged with content check, unlisted, offline, foreign
 folder, catalog), findings with suggestions, Settings «Library check». Item 16 complete.
+Merged as PR #25 (with a client fix: job lists were read before an `await`, so a fast
+job's final event was overwritten). Browser upload (IMP-01, ADR 0030, branch
+`claude/m1-upload`): files staged in `<data>/uploads/<id>/`, then the ordinary import
+plan; «Files from this computer» and drop on the window. Item 17 complete.
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).

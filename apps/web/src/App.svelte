@@ -26,6 +26,7 @@
 
   let addFolder: AddFolderDialog | undefined = $state();
   let importDialog: ImportDialog | undefined = $state();
+  let dropping = $state(false);
   let duplicatesDialog: DuplicatesDialog | undefined = $state();
   let exportDialog: ExportDialog | undefined = $state();
   let applyExportDialog: ApplyExportDialog | undefined = $state();
@@ -58,7 +59,28 @@
 {:else if app.phase === 'onboarding'}
   <Onboarding />
 {:else}
-  <div class="shell">
+  <div
+    class="shell"
+    role="presentation"
+    ondragover={(e) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+        dropping = true;
+      }
+    }}
+    ondragleave={(e) => {
+      if (e.relatedTarget === null) dropping = false;
+    }}
+    ondrop={(e) => {
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      dropping = false;
+      void importDialog?.open([...e.dataTransfer.files]);
+    }}
+  >
+    {#if dropping}
+      <div class="drop-hint" aria-hidden="true">{app.t('import.dropToImport')}</div>
+    {/if}
     <TopBar onSettings={() => settings?.open()} />
     {#if app.error}
       <div class="banner" role="alert">
@@ -115,6 +137,18 @@
 {/if}
 
 <style>
+  .drop-hint {
+    position: fixed;
+    inset: var(--space-4);
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--accent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg, #fff) 80%, transparent);
+    font-weight: 600;
+    pointer-events: none;
+  }
   .shell {
     height: 100%;
     display: flex;
