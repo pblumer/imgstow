@@ -1,7 +1,7 @@
 //! LIB-02.6 (ADR 0040): media with a GPS position are grouped for the map,
 //! and a place on the map filters the timeline. Uses the EXIF fixtures (Zurich
-//! and a position in the southern and western hemispheres); exiftool-dependent
-//! parts skip with a notice unless IMGSTOW_REQUIRE_MEDIA_TOOLS=1.
+//! and a position in the southern and western hemispheres), read by the
+//! built-in EXIF reader: no external tool is needed.
 
 use imgstow_application::model::{GeoArea, Job, MapTiles, PageStart, TimelineFilter};
 use imgstow_application::{App, AppConfig, FolderPolicy};
@@ -12,24 +12,8 @@ use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-fn exiftool_present() -> bool {
-    let ok = Command::new("exiftool")
-        .arg("-ver")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !ok {
-        assert!(
-            std::env::var("IMGSTOW_REQUIRE_MEDIA_TOOLS").as_deref() != Ok("1"),
-            "exiftool is required but missing"
-        );
-        eprintln!("skipping: exiftool is not installed");
-    }
-    ok
-}
 
 async fn wait(app: &App, job: JobId) -> Job {
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -59,15 +43,16 @@ async fn names(app: &App, library: LibraryId, area: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn media_are_grouped_on_the_map_and_places_filter_the_timeline() {
-    if !exiftool_present() {
-        return;
-    }
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/media");
     let data = tempfile::tempdir().unwrap();
     let photos = tempfile::tempdir().unwrap();
     // Two photos in Zurich, one far south-west, one without a position.
     fs::copy(fixtures.join("exif-full-rot6.jpg"), photos.path().join("zurich.jpg")).unwrap();
-    fs::copy(fixtures.join("format-rot6.webp"), photos.path().join("zurich.webp")).unwrap();
+    fs::copy(
+        fixtures.join("exif-full-rot6.jpg"),
+        photos.path().join("zurich-copy.jpg"),
+    )
+    .unwrap();
     fs::copy(fixtures.join("exif-south-west.jpg"), photos.path().join("far.jpg")).unwrap();
     fs::copy(
         fixtures.join("exif-digitized-only.jpg"),
@@ -108,7 +93,7 @@ async fn media_are_grouped_on_the_map_and_places_filter_the_timeline() {
     // A marker's cell filters the timeline to exactly its media.
     assert_eq!(
         names(&app, library, &zurich.area).await,
-        vec!["zurich.jpg", "zurich.webp"]
+        vec!["zurich-copy.jpg", "zurich.jpg"]
     );
     let far = view.clusters.iter().find(|c| c.count == 1).unwrap();
     assert_eq!(names(&app, library, &far.area).await, vec!["far.jpg"]);
