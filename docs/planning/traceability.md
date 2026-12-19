@@ -88,6 +88,6 @@ Recorded evidence runs:
 | UX-07 | `AssetGrid.svelte` (empty states), `StatusBar.svelte`, `IssuesDialog.svelte` | — | E1 | Implemented |
 | QA-01 | `tests/integration` | `scan_is_idempotent_and_never_touches_originals` (bytes + mtime snapshot), `folder_to_timeline_with_real_metadata_and_thumbnails`, `headless_server_runs_the_media_slice` | L1, CI | Verified |
 | QA-02 | `.github/workflows/ci.yml` | — | CI | Verified |
-| QA-04 | `tests/e2e` (Playwright) | `e2e:` all specs: first start, organize, trash and duplicates, import, export, access and offline; `web:` `api.test.ts` (final job state kept) | E2, CI | In Progress (web; desktop open) |
+| QA-04 | `tests/e2e` (Playwright), `tests/desktop/smoke.mjs` (WebDriver) | `e2e:` all specs: first start, organize, trash and duplicates, import, export, access and offline, library check; `desktop-e2e:` first start in the Tauri window, native folder dialog offered, onboarding scan; `web:` `api.test.ts` (final job state kept) | E2, CI | Implemented (web suite; desktop smoke test on Linux) |
 | QA-05 | CI matrix | — | CI | In Progress |
 | LEG-01 | `docs/legal/license-inventory.md`, `deny.toml` | cargo-deny licenses | CI | Implemented |

@@ -240,8 +240,10 @@ Merged as PR #24. Integrity report (OPS-01.3, ADR 0029, migration 0018
 folders (missing, changed, damaged with content check, unlisted, offline, foreign
 folder, catalog), findings with suggestions, Settings «Library check». Item 16 complete.
 Next: items 14 (rest)–18 of "Completing M1" in the development
-program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
-no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).
+program, then M2. Item 18 (desktop E2E, branch `claude/m1-desktop-e2e`):
+`tests/desktop/smoke.mjs` speaks WebDriver to tauri-driver with Node's fetch; CI job
+`desktop-e2e` on Ubuntu (`webkit2gtk-driver`, `xvfb`, `cargo install tauri-driver
+2.2.0`). Arch has no WebKitWebDriver, so it runs in CI only.
 
 ## Environment notes
 

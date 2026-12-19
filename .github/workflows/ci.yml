@@ -105,6 +105,44 @@ jobs:
         working-directory: tests/e2e
         run: npx playwright test
 
+  desktop-e2e:
+    # Desktop smoke test (QA-04): the Tauri app with its embedded API, driven over
+    # WebDriver (tauri-driver + WebKitWebDriver; Linux only, Arch has no WebKitWebDriver).
+    name: desktop e2e (Tauri, WebKitWebDriver, Ubuntu)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install WebKitGTK, its WebDriver and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev \
+            webkit2gtk-driver xvfb libvips-tools
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Build the web UI and the desktop app
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          cargo build -p imgstow-desktop --locked
+      - name: Desktop smoke test
+        run: xvfb-run -a node tests/desktop/smoke.mjs
+        env:
+          IMGSTOW_DESKTOP_ARTIFACTS: ${{ runner.temp }}
+      - name: Keep the screenshot of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-e2e-failure
+          path: ${{ runner.temp }}/failure.png
+          if-no-files-found: ignore
+
   portable:
     # Builds and tests the core on the other desktop platforms. Media tools are not
     # installed there yet, so tool-dependent tests skip with a notice.

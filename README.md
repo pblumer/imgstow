@@ -98,6 +98,11 @@ npm run check && npm run lint && npm test && npm run check:api && npm run build
 cargo build -p imgstow-server
 cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test
 
+# Desktop smoke test (Linux; needs tauri-driver and WebKitWebDriver, e.g. Ubuntu's
+# webkit2gtk-driver; no npm packages)
+cargo build -p imgstow-desktop
+xvfb-run -a node tests/desktop/smoke.mjs
+
 # Benchmarks with 100'000 generated files (release build; results in poc-results.md)
 cargo build --release -p imgstow-server
 node tests/benchmarks/real-files.mjs --count 100000   # scan, rescan, memory, search, warm start
@@ -108,7 +113,8 @@ After an API change, regenerate the OpenAPI document and the TypeScript types:
 `IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi`, then
 `npm run gen:api` in `apps/web`. CI (`.github/workflows/ci.yml`) runs all of the above
 on Arch Linux with real media tools, the core tests on macOS and Windows, the browser
-end-to-end tests on Ubuntu, and `cargo-deny`. See `tests/e2e/README.md`.
+end-to-end tests and the desktop smoke test on Ubuntu, and `cargo-deny`. See
+`tests/e2e/README.md`.
 
 ## Repository layout
 
@@ -125,6 +131,7 @@ apps/desktop         Tauri 2 host
 apps/web             Svelte 5 + TypeScript SPA
 tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
 tests/e2e            browser end-to-end tests (Playwright) against the real server
+tests/desktop        desktop smoke test over WebDriver (tauri-driver)
 tests/benchmarks     scan, start, search and scrolling benchmarks with generated files
 docs/                specification, planning, architecture, ADRs, security, design, legal
 ```
