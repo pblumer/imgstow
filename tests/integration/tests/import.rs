@@ -77,6 +77,7 @@ fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
             cache_dir: data.join("cache"),
             thumbnail_concurrency: 2,
             scan_concurrency: 4,
+            cache_budget_bytes: 0,
         },
     )
 }

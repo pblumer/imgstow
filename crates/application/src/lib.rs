@@ -11,6 +11,7 @@ pub mod events;
 pub mod export;
 pub mod import;
 pub mod localtime;
+pub mod metrics;
 pub mod model;
 pub mod ports;
 pub mod scan;

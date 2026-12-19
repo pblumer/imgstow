@@ -3602,6 +3602,31 @@
           }
         ]
       }
+    },
+    "/api/v1/system/metrics": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Runtime metrics since the start: limits, thumbnail cache hit ratio and size,\nprocessing times (median, p95), catalog round trips and the memory peak.",
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsReport"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -4386,6 +4411,39 @@
               "$ref": "#/components/schemas/AssetVersion"
             },
             "description": "Changed assets with their new revision."
+          }
+        }
+      },
+      "CacheMetrics": {
+        "type": "object",
+        "required": [
+          "bytes",
+          "budget_bytes",
+          "evicted_files",
+          "evicted_bytes"
+        ],
+        "properties": {
+          "budget_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the thumbnail cache at its last check.",
+            "minimum": 0
+          },
+          "evicted_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "evicted_files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Thumbnails removed to stay within the budget since the start.",
+            "minimum": 0
           }
         }
       },
@@ -5462,6 +5520,33 @@
         "format": "uuid",
         "description": "Identifier of a library."
       },
+      "Limits": {
+        "type": "object",
+        "description": "Configured limits, as reported with the metrics.",
+        "required": [
+          "scan_workers",
+          "thumbnail_workers",
+          "cache_budget_bytes"
+        ],
+        "properties": {
+          "cache_budget_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size the thumbnail cache is kept below (0: no limit).",
+            "minimum": 0
+          },
+          "scan_workers": {
+            "type": "integer",
+            "description": "Files a scan or import processes at the same time.",
+            "minimum": 0
+          },
+          "thumbnail_workers": {
+            "type": "integer",
+            "description": "Thumbnails rendered at the same time.",
+            "minimum": 0
+          }
+        }
+      },
       "LocationId": {
         "type": "string",
         "format": "uuid",
@@ -5520,6 +5605,47 @@
           "raw",
           "video"
         ]
+      },
+      "MetricsReport": {
+        "type": "object",
+        "description": "Runtime metrics since the start of the application.",
+        "required": [
+          "limits",
+          "thumbnails",
+          "scan_files",
+          "cache",
+          "db_round_trips"
+        ],
+        "properties": {
+          "cache": {
+            "$ref": "#/components/schemas/CacheMetrics"
+          },
+          "db_round_trips": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog database round trips: statements outside a transaction and\ntransactions, each counted once.",
+            "minimum": 0
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "memory_peak_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Peak resident memory of the process, where the platform reports it.",
+            "minimum": 0
+          },
+          "scan_files": {
+            "$ref": "#/components/schemas/Timing",
+            "description": "Processing time per file in scans (stat check, hash and metadata as needed)."
+          },
+          "thumbnails": {
+            "$ref": "#/components/schemas/ThumbnailMetrics"
+          }
+        }
       },
       "OnlineRule": {
         "type": "string",
@@ -5912,6 +6038,39 @@
           }
         }
       },
+      "ThumbnailMetrics": {
+        "type": "object",
+        "required": [
+          "hits",
+          "misses",
+          "render"
+        ],
+        "properties": {
+          "hit_ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "hits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Thumbnails served from the cache.",
+            "minimum": 0
+          },
+          "misses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Thumbnails that had to be rendered (or could not be).",
+            "minimum": 0
+          },
+          "render": {
+            "$ref": "#/components/schemas/Timing",
+            "description": "Render time per thumbnail."
+          }
+        }
+      },
       "Timeline": {
         "type": "object",
         "description": "Shape of a timeline: the days with media and their counts. Clients use it\nfor group headers, the scroll height and random access ([`PageStart::Day`]).",
@@ -5941,6 +6100,36 @@
           "oldest",
           "manual"
         ]
+      },
+      "Timing": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Measurements since the start.",
+            "minimum": 0
+          },
+          "median_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Median of the recent measurements, in milliseconds."
+          },
+          "p95_ms": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "95th percentile of the recent measurements, in milliseconds."
+          }
+        }
       },
       "ToolStatus": {
         "type": "object",

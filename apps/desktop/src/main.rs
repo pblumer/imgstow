@@ -70,6 +70,7 @@ fn main() {
                 folder_policy: FolderPolicy::AnyLocalFolder,
                 tools_dir,
                 access_key: AccessKey::generate(),
+                limits: imgstow_server::Limits::default(),
             };
             let host = match tauri::async_runtime::block_on(imgstow_server::start(options, std::future::pending())) {
                 Ok(host) => host,

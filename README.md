@@ -76,7 +76,10 @@ cargo run -p imgstow-desktop
 
 Server options: `--bind` (loopback only, default `127.0.0.1:8787`), a repeatable
 `--media-root` (folders that libraries may reference), `--tools-dir` (bundled media
-tools), and `IMGSTOW_ACCESS_KEY` (a fixed key, read from the environment only).
+tools), `--scan-workers` and `--thumbnail-workers` (parallel work; default from the CPU
+count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit), and
+`IMGSTOW_ACCESS_KEY` (a fixed key, read from the environment only). The settings show
+the limits and runtime metrics under "Performance".
 
 UI development with hot reload: start the server as above, then run `npm run dev` in
 `apps/web`. Vite proxies `/api` to `127.0.0.1:8787`.

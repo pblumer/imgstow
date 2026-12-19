@@ -14,6 +14,10 @@ use tokio_util::sync::CancellationToken;
 /// Relational catalog: the authoritative view of libraries, assets and jobs.
 #[async_trait]
 pub trait CatalogRepository: Send + Sync {
+    /// Database round trips since the start, for the metrics (0 if not counted).
+    fn round_trips(&self) -> u64 {
+        0
+    }
     async fn create_library(&self, library: &Library) -> AppResult<()>;
     async fn list_libraries(&self) -> AppResult<Vec<Library>>;
     async fn get_library(&self, id: LibraryId) -> AppResult<Option<Library>>;

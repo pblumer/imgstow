@@ -13,6 +13,12 @@ export function formatBytes(locale: Locale, bytes: number): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)} ${units[unit]}`;
 }
 
+/** Milliseconds of a processing time: one decimal below 10 ms, whole above. */
+export function formatMs(locale: Locale, ms: number): string {
+  const digits = ms < 10 ? 1 : 0;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(ms)} ms`;
+}
+
 /** Duration as m:ss or h:mm:ss. */
 export function formatDuration(ms: number): string {
   const total = Math.round(ms / 1000);

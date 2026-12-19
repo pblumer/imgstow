@@ -18,6 +18,7 @@ import type {
   KindFilter,
   Library,
   TagCount,
+  MetricsReport,
   ScanFilter,
   StorageRoot,
   SystemInfo,
@@ -434,6 +435,15 @@ export class AppState {
       if (!this.events) this.schedulePoll();
     } catch (err) {
       this.error = this.describeError(err);
+    }
+  }
+
+  /** Runtime metrics of the server (PERF-05), or null when unavailable. */
+  async loadMetrics(): Promise<MetricsReport | null> {
+    try {
+      return await this.api.metrics();
+    } catch {
+      return null;
     }
   }
 

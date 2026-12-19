@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatCapture, formatCoordinate, formatDuration } from './format';
+import { formatBytes, formatCapture, formatCoordinate, formatDuration, formatMs } from './format';
 
 describe('format', () => {
   it('formats sizes', () => {
@@ -30,5 +30,13 @@ describe('format', () => {
 
   it('formats coordinates', () => {
     expect(formatCoordinate('en', 47.3769, 8.5417)).toBe('47.37690, 8.54170');
+  });
+});
+
+describe('formatMs', () => {
+  it('keeps one decimal only for short times', () => {
+    expect(formatMs('en', 2.345)).toBe('2.3 ms');
+    expect(formatMs('en', 42.6)).toBe('43 ms');
+    expect(formatMs('en', 1234)).toBe('1,234 ms');
   });
 });

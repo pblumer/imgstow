@@ -4,7 +4,7 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
-use imgstow_server::{HostOptions, start};
+use imgstow_server::{HostOptions, Limits, start};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -30,6 +30,18 @@ struct Args {
     /// searched before PATH.
     #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
     tools_dir: Option<PathBuf>,
+
+    /// Files a scan or import processes at the same time (default: from the CPU count, 2–8).
+    #[arg(long, env = "IMGSTOW_SCAN_WORKERS", value_parser = clap::value_parser!(u16).range(1..=64))]
+    scan_workers: Option<u16>,
+
+    /// Thumbnails rendered at the same time (default: from the CPU count, 1–4).
+    #[arg(long, env = "IMGSTOW_THUMBNAIL_WORKERS", value_parser = clap::value_parser!(u16).range(1..=64))]
+    thumbnail_workers: Option<u16>,
+
+    /// Size in MiB the thumbnail cache is kept below, least recently used first (0: no limit).
+    #[arg(long, env = "IMGSTOW_CACHE_SIZE_MB", default_value_t = imgstow_server::DEFAULT_CACHE_SIZE_MB)]
+    cache_size_mb: u64,
 }
 
 #[tokio::main]
@@ -67,6 +79,11 @@ async fn main() -> anyhow::Result<()> {
             folder_policy: FolderPolicy::AllowList(media_roots),
             tools_dir: args.tools_dir,
             access_key,
+            limits: Limits {
+                scan_workers: args.scan_workers.map(usize::from),
+                thumbnail_workers: args.thumbnail_workers.map(usize::from),
+                cache_size_mb: args.cache_size_mb,
+            },
         },
         shutdown_signal(),
     )

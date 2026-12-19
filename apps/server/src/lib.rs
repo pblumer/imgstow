@@ -25,6 +25,34 @@ pub struct HostOptions {
     /// Directory with bundled media tools, searched before `PATH`.
     pub tools_dir: Option<PathBuf>,
     pub access_key: AccessKey,
+    pub limits: Limits,
+}
+
+/// Resource limits of the host (PERF-05, ADR 0025). `None` picks a default
+/// from the number of CPUs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Files a scan or import processes at the same time.
+    pub scan_workers: Option<usize>,
+    /// Thumbnails rendered at the same time.
+    pub thumbnail_workers: Option<usize>,
+    /// Size the thumbnail cache is kept below, in MiB (0: no limit).
+    pub cache_size_mb: u64,
+}
+
+/// Default thumbnail cache budget: about 100,000 thumbnails.
+pub const DEFAULT_CACHE_SIZE_MB: u64 = 4096;
+/// Upper bound of the configurable worker counts.
+pub const MAX_WORKERS: usize = 64;
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            scan_workers: None,
+            thumbnail_workers: None,
+            cache_size_mb: DEFAULT_CACHE_SIZE_MB,
+        }
+    }
 }
 
 /// A running API listener.
@@ -63,7 +91,13 @@ impl RunningHost {
 
 /// Creates the application with the SQLite catalog, the file system provider
 /// and the external media tools.
-pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: Option<&Path>) -> anyhow::Result<App> {
+pub async fn build_app(
+    data_dir: &Path,
+    folder_policy: FolderPolicy,
+    tools_dir: Option<&Path>,
+    limits: Limits,
+) -> anyhow::Result<App> {
+    let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
     prepare_data_dir(data_dir)?;
     let data_dir = dunce::canonicalize(data_dir)
         .with_context(|| format!("cannot resolve data directory {}", data_dir.display()))?;
@@ -78,12 +112,28 @@ pub async fn build_app(data_dir: &Path, folder_policy: FolderPolicy, tools_dir: 
         AppConfig {
             folder_policy,
             cache_dir: data_dir.join("cache"),
-            thumbnail_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4)),
+            thumbnail_concurrency: limits
+                .thumbnail_workers
+                .unwrap_or_else(|| cpus.clamp(1, 4))
+                .clamp(1, MAX_WORKERS),
             // I/O and subprocess bound; leave headroom for thumbnails and the UI.
-            scan_concurrency: std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8)),
+            scan_concurrency: limits
+                .scan_workers
+                .unwrap_or_else(|| cpus.clamp(2, 8))
+                .clamp(1, MAX_WORKERS),
+            cache_budget_bytes: limits.cache_size_mb.saturating_mul(1024 * 1024),
         },
     );
     app.recover().await?;
+    // Measures the cache and brings it within the budget, in the background.
+    app.check_cache_budget();
+    let limits = app.metrics().limits;
+    tracing::info!(
+        scan_workers = limits.scan_workers,
+        thumbnail_workers = limits.thumbnail_workers,
+        cache_budget_mb = limits.cache_budget_bytes / (1024 * 1024),
+        "resource limits"
+    );
     for tool in app.media_tools().await {
         if tool.available {
             tracing::info!(tool = %tool.name, version = tool.version.as_deref().unwrap_or("?"), "media tool found");
@@ -139,7 +189,13 @@ pub async fn start(
             options.bind
         );
     }
-    let app = build_app(&options.data_dir, options.folder_policy, options.tools_dir.as_deref()).await?;
+    let app = build_app(
+        &options.data_dir,
+        options.folder_policy,
+        options.tools_dir.as_deref(),
+        options.limits,
+    )
+    .await?;
     let listener = tokio::net::TcpListener::bind(options.bind)
         .await
         .with_context(|| format!("cannot listen on {}", options.bind))?;

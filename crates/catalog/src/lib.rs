@@ -37,6 +37,9 @@ pub const LOCK_FILE: &str = "imgstow.lock";
 #[derive(Clone)]
 pub struct SqliteCatalog {
     pool: SqlitePool,
+    /// Connection checkouts: one per statement outside a transaction, one per
+    /// transaction (PERF-05 metrics).
+    round_trips: Arc<std::sync::atomic::AtomicU64>,
     path: PathBuf,
     /// Exclusive OS lock on [`LOCK_FILE`], held until [`SqliteCatalog::close`]
     /// or until the process ends (the OS releases it even after a crash).
@@ -96,8 +99,19 @@ impl SqliteCatalog {
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(10))
             .pragma("trusted_schema", "OFF");
+        let round_trips = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let counter = round_trips.clone();
+        let fresh = round_trips.clone();
         let pool = SqlitePoolOptions::new()
             .max_connections(8)
+            .before_acquire(move |_, _| {
+                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Box::pin(async { Ok(true) })
+            })
+            .after_connect(move |_, _| {
+                fresh.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Box::pin(async { Ok(()) })
+            })
             .connect_with(options)
             .await
             .map_err(|e| AppError::Internal(format!("cannot open catalog {}: {e}", path.display())))?;
@@ -108,6 +122,7 @@ impl SqliteCatalog {
         tracing::info!(path = %path.display(), "catalog opened");
         Ok(Self {
             pool,
+            round_trips,
             path,
             lock: Arc::new(Mutex::new(Some(lock))),
         })
