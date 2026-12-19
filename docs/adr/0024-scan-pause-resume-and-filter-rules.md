@@ -16,9 +16,11 @@ does not want in the catalog: exports, thumbnails of other programs, private sub
 
 ## Decision
 
-- **Pause** (`POST /jobs/{id}/pause`) stops a running scan at the next file, like a
-  cancel, but ends the job with the new status `paused`. Everything cataloged so far is
-  kept; nothing is marked missing (the walk was incomplete).
+- **Pause** (`POST /jobs/{id}/pause`) stops a running scan: the walk stops, the files
+  in progress (at most the scan's worker count) are finished and counted, and the job
+  ends with the new status `paused`. Everything cataloged so far is kept; nothing is
+  marked missing (the walk was incomplete). A cancel aborts the files in progress
+  instead, but still counts those that were already finished.
 - **Resume** (`POST /jobs/{id}/resume`) continues a `paused` or `interrupted` scan **as
   the same job**. The checkpoints are the existing per-file marks
   `asset_locations.last_seen_job`: a file already marked by this job with unchanged size,

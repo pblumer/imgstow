@@ -84,34 +84,16 @@ pub(crate) async fn run_scan(
     while events_open || !tasks.is_empty() {
         tokio::select! {
             () = cancel.cancelled() => {
-                tasks.abort_all();
+                // A pause lets the files in progress finish, so that every file
+                // this job marked as seen is also counted (resume skips them).
+                let pausing = inner.pausing.lock().is_ok_and(|p| p.contains(&job));
+                if !pausing {
+                    tasks.abort_all();
+                }
                 break;
             }
             Some(joined) = tasks.join_next(), if !tasks.is_empty() => {
-                let (item, result) = match joined {
-                    Ok((file, result)) => (file.path.as_str().to_owned(), result),
-                    Err(err) => ("(scan task)".to_owned(), Err(AppError::internal(err))),
-                };
-                match result {
-                    Ok(Outcome::Added(asset)) => {
-                        progress.added += 1;
-                        prewarm_thumbnail(&app, asset);
-                    }
-                    Ok(Outcome::Updated(asset)) => {
-                        progress.updated += 1;
-                        prewarm_thumbnail(&app, asset);
-                    }
-                    Ok(Outcome::Unchanged) => progress.unchanged += 1,
-                    Ok(Outcome::AlreadySeen) => {}
-                    Err(err) => {
-                        progress.error_count += 1;
-                        let _ = inner
-                            .catalog
-                            .add_job_issue(job, IssueSeverity::Error, &item, &err.to_string())
-                            .await;
-                    }
-                }
-                progress.processed += 1;
+                tally(&app, job, &mut progress, joined).await;
             }
             event = rx.recv(), if events_open && tasks.len() < concurrency => match event {
                 None => events_open = false,
@@ -146,8 +128,14 @@ pub(crate) async fn run_scan(
             last_report = Instant::now();
         }
     }
-    // Wait for aborted tasks, so that no write of this scan happens after it ends.
-    while tasks.join_next().await.is_some() {}
+    // Wait for the remaining tasks, so that no write of this scan happens after
+    // it ends; files that were finished still count.
+    while let Some(joined) = tasks.join_next().await {
+        if joined.as_ref().is_err_and(tokio::task::JoinError::is_cancelled) {
+            continue;
+        }
+        tally(&app, job, &mut progress, joined).await;
+    }
     // Drain the walker. A cancelled walker returns quickly.
     drop(rx);
     let walk_result = walker.await;
@@ -246,6 +234,40 @@ pub(crate) async fn run_scan(
             }),
         )
         .await;
+}
+
+/// Counts the outcome of one file task.
+async fn tally(
+    app: &App,
+    job: JobId,
+    progress: &mut JobProgress,
+    joined: Result<(DiscoveredFile, Result<Outcome, AppError>), tokio::task::JoinError>,
+) {
+    let inner = &app.inner;
+    let (item, result) = match joined {
+        Ok((file, result)) => (file.path.as_str().to_owned(), result),
+        Err(err) => ("(scan task)".to_owned(), Err(AppError::internal(err))),
+    };
+    match result {
+        Ok(Outcome::Added(asset)) => {
+            progress.added += 1;
+            prewarm_thumbnail(app, asset);
+        }
+        Ok(Outcome::Updated(asset)) => {
+            progress.updated += 1;
+            prewarm_thumbnail(app, asset);
+        }
+        Ok(Outcome::Unchanged) => progress.unchanged += 1,
+        Ok(Outcome::AlreadySeen) => {}
+        Err(err) => {
+            progress.error_count += 1;
+            let _ = inner
+                .catalog
+                .add_job_issue(job, IssueSeverity::Error, &item, &err.to_string())
+                .await;
+        }
+    }
+    progress.processed += 1;
 }
 
 /// Marks present files this scan did not see as missing, except files the
