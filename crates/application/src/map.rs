@@ -226,4 +226,77 @@ mod tests {
             assert!(GeoArea::parse(bad).is_err(), "{bad}");
         }
     }
+
+    use proptest::prelude::*;
+
+    /// Template-like text from fragments that matter to a URL or a policy.
+    fn template() -> impl Strategy<Value = String> {
+        let fragment = prop_oneof![
+            "[a-z0-9.-]{1,8}",
+            Just("{z}".to_owned()),
+            Just("{x}".to_owned()),
+            Just("{y}".to_owned()),
+            Just("/".to_owned()),
+            Just(":8443".to_owned()),
+            prop::sample::select(vec![
+                ";", ",", " ", "'", "\"", "@", "?", "#", "*", "{", "}", "\\", "\n", "%20"
+            ])
+            .prop_map(str::to_owned),
+            "\\PC{1,2}",
+        ];
+        let loose = (
+            prop::sample::select(vec!["https://", "http://", "https:/", ""]),
+            prop::collection::vec(fragment.clone(), 0..12),
+        )
+            .prop_map(|(scheme, parts)| format!("{scheme}{}", parts.concat()));
+        // Nearly valid: a host and the three placeholders, with anything
+        // between them.
+        let near = (
+            "[a-z0-9.-]{1,10}(:[0-9]{2,5})?",
+            prop::collection::vec(prop::collection::vec(fragment, 0..3).prop_map(|p| p.concat()), 4),
+        )
+            .prop_map(|(host, gaps)| {
+                format!(
+                    "https://{host}/{}{{z}}{}{{x}}{}{{y}}{}",
+                    gaps[0], gaps[1], gaps[2], gaps[3]
+                )
+            });
+        prop_oneof![loose, near]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 2048, ..ProptestConfig::default() })]
+
+        /// An accepted template only ever widens the page's policy by one plain
+        /// https origin.
+        #[test]
+        fn accepted_templates_give_a_plain_origin(url in template()) {
+            let tiles = custom(&url);
+            if tiles.check().is_ok() {
+                let origin = tiles.origin().expect("an accepted template has an origin");
+                let host = origin.strip_prefix("https://").expect("https only");
+                prop_assert!(!host.is_empty());
+                prop_assert!(host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')), "{origin}");
+                prop_assert!(url.starts_with(&format!("{origin}/")), "{url} {origin}");
+                for part in ["{z}", "{x}", "{y}"] {
+                    prop_assert_eq!(url.matches(part).count(), 1);
+                }
+            }
+        }
+
+        #[test]
+        fn areas_never_panic_and_stay_in_range(text in prop_oneof![
+            "\\PC{0,40}",
+            prop::collection::vec(prop_oneof![any::<f64>().prop_map(|v| v.to_string()), "-?[0-9]{1,4}(\\.[0-9]{0,8})?".prop_map(|s| s), Just("NaN".to_owned()), Just("inf".to_owned())], 0..6)
+                .prop_map(|v| v.join(",")),
+        ]) {
+            if let Ok(area) = GeoArea::parse(&text) {
+                prop_assert!((-90_000_000..=90_000_000).contains(&area.south) && area.south <= area.north && area.north <= 90_000_000);
+                prop_assert!((-180_000_000..=180_000_000).contains(&area.west) && (-180_000_000..=180_000_000).contains(&area.east));
+                // The six decimals the map sends back parse to the same area.
+                let (s, w, n, e) = area.degrees();
+                prop_assert_eq!(GeoArea::parse(&format!("{s:.6},{w:.6},{n:.6},{e:.6}")).unwrap(), area);
+            }
+        }
+    }
 }

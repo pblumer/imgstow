@@ -26,7 +26,11 @@ const MAX_TEXT_CHARS: usize = 120;
 /// Returns `Ok(None)` when the file has no EXIF block.
 pub fn read_file(path: &Path) -> std::io::Result<Option<ExifData>> {
     let file = std::fs::File::open(path)?;
-    let mut reader = BufReader::new(file);
+    read_from(&mut BufReader::new(file))
+}
+
+/// Reads EXIF from a container (any of the formats of [`read_file`]).
+pub fn read_from<R: std::io::BufRead + std::io::Seek>(mut reader: R) -> std::io::Result<Option<ExifData>> {
     let parsed = exif::Reader::new()
         .continue_on_error(true)
         .read_from_container(&mut reader);

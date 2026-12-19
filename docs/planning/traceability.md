@@ -99,4 +99,5 @@ Recorded evidence runs:
 | QA-02 | `.github/workflows/ci.yml` | — | CI | Verified |
 | QA-04 | `tests/e2e` (Playwright), `tests/desktop/smoke.mjs` (WebDriver) | `e2e:` all specs: first start, organize, trash and duplicates, import, export, access and offline, library check; `desktop-e2e:` first start in the Tauri window, native folder dialog offered, onboarding scan; `web:` `api.test.ts` (final job state kept) | E2, CI | Implemented (web suite; desktop smoke test on Linux) |
 | QA-05 | CI matrix | — | CI | In Progress |
+| QA-06 | `crates/metadata/tests/properties.rs`, `crates/domain/tests/properties.rs`, `crates/application/src/map.rs` (properties), `exif::read_from`, `sidecar::merge` (tags with a pipe) (ADR 0041) | 19 properties over XMP, IPTC, EXIF containers, sidecar merge, tool output, paths, tags, albums, search, globs, map areas and tile URLs; regression seeds in `*.proptest-regressions`; `sidecar: tags_with_a_pipe_stay_out_of_lightroom_levels` | L1, CI (all platforms) | Implemented |
 | LEG-01 | `docs/legal/license-inventory.md`, `deny.toml` | cargo-deny licenses | CI | Implemented |
