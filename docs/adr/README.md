@@ -34,6 +34,7 @@ corrections are fine.
 | [0025](0025-resource-limits-cache-budget-and-metrics.md) | Resource limits, thumbnail cache budget and metrics | Accepted |
 | [0026](0026-periodic-reconciliation.md) | Periodic reconciliation of referenced folders | Accepted |
 | [0027](0027-checks-before-writing-to-storage.md) | Checks before writing to storage | Accepted |
+| [0028](0028-deleting-files-from-managed-folders.md) | Deleting files from managed folders | Accepted |
 
 Template:
 

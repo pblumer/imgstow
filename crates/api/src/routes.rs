@@ -17,9 +17,9 @@ use imgstow_application::metrics::MetricsReport;
 use imgstow_application::model::Export;
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
-    FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout, Job, JobItemIssue, KindFilter, Library,
-    PageStart, RuleMatch, SmartAlbum, SmartRule, StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder,
-    ToolStatus, TrashResult,
+    FileDeletionEntry, FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout, Job, JobItemIssue,
+    KindFilter, Library, PageStart, PurgePreview, RuleMatch, SmartAlbum, SmartRule, StorageRoot, TagCount, Timeline,
+    TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_domain::{
@@ -1262,12 +1262,24 @@ pub async fn restore_assets(
     Ok(Json(state.app.restore_assets(library, request.ids).await?))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurgeRequest {
+    /// 1 to 5000 media of the library.
+    pub ids: Vec<AssetId>,
+    /// Also delete their copies in managed folders (never in referenced folders).
+    #[serde(default)]
+    pub delete_files: bool,
+}
+
 /// Removes media in the trash from the catalog for good (media outside the
-/// trash are ignored). Their files stay in the folder; scans leave them out
-/// while they are unchanged.
+/// trash are ignored). Files in referenced folders stay; scans leave them out
+/// while they are unchanged. With `delete_files`, copies in managed folders are
+/// deleted when they still are the cataloged files (ADR 0028); a medium whose
+/// file could not be deleted stays in the trash.
 #[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/purge", tag = "assets",
     params(("library_id" = LibraryId, Path)),
-    request_body = TrashRequest,
+    request_body = PurgeRequest,
     responses(
         (status = 200, body = TrashResult),
         (status = 400, body = ErrorBody, description = "Empty or too large, duplicates"),
@@ -1277,21 +1289,77 @@ pub async fn restore_assets(
 pub async fn purge_assets(
     State(state): State<ApiState>,
     ApiPath(library): ApiPath<LibraryId>,
-    ApiJson(request): ApiJson<TrashRequest>,
+    ApiJson(request): ApiJson<PurgeRequest>,
 ) -> ApiResult<Json<TrashResult>> {
-    Ok(Json(state.app.purge_assets(library, request.ids).await?))
+    Ok(Json(
+        state
+            .app
+            .purge_assets(library, request.ids, request.delete_files)
+            .await?,
+    ))
 }
 
-/// Removes every medium in the trash from the catalog.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EmptyTrashQuery {
+    /// Also delete the copies in managed folders (never in referenced folders).
+    #[serde(default)]
+    pub delete_files: bool,
+}
+
+/// Removes every medium in the trash from the catalog (see `trash/purge`).
 #[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/empty", tag = "assets",
-    params(("library_id" = LibraryId, Path)),
+    params(("library_id" = LibraryId, Path), EmptyTrashQuery),
     responses((status = 200, body = TrashResult), (status = 404, body = ErrorBody)),
     security(("session" = [])))]
 pub async fn empty_trash(
     State(state): State<ApiState>,
     ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<EmptyTrashQuery>,
 ) -> ApiResult<Json<TrashResult>> {
-    Ok(Json(state.app.empty_trash(library).await?))
+    Ok(Json(state.app.empty_trash(library, query.delete_files).await?))
+}
+
+/// The journal of files deleted from managed folders, newest first.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/file-deletions", tag = "assets",
+    params(("library_id" = LibraryId, Path), LimitQuery),
+    responses((status = 200, body = Vec<FileDeletionEntry>), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn file_deletions(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(query): ApiQuery<LimitQuery>,
+) -> ApiResult<Json<Vec<FileDeletionEntry>>> {
+    Ok(Json(
+        state.app.file_deletions(library, query.limit.unwrap_or(200)).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurgePreviewRequest {
+    /// 1 to 5000 media of the library; absent or null for the whole trash.
+    #[serde(default)]
+    pub ids: Option<Vec<AssetId>>,
+}
+
+/// What removing media for good would touch: how many media, and their copies
+/// in managed folders (which can be deleted) and in referenced folders (never).
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/trash/purge-preview", tag = "assets",
+    params(("library_id" = LibraryId, Path)),
+    request_body = PurgePreviewRequest,
+    responses(
+        (status = 200, body = PurgePreview),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn purge_preview(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<PurgePreviewRequest>,
+) -> ApiResult<Json<PurgePreview>> {
+    Ok(Json(state.app.purge_preview(library, request.ids).await?))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

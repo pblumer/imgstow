@@ -114,6 +114,12 @@ impl App {
             Ok(count) => tracing::warn!(count, "recovered interrupted imports"),
             Err(err) => tracing::error!(error = %err, "import recovery failed"),
         }
+        // Deletions from managed folders cut off by the stop.
+        match self.recover_file_deletions().await {
+            Ok(0) => {}
+            Ok(count) => tracing::warn!(count, "closed interrupted file deletions"),
+            Err(err) => tracing::error!(error = %err, "closing interrupted file deletions failed"),
+        }
         // Exports: remove the unfinished folders of interrupted exports.
         match self.recover_exports().await {
             Ok(0) => {}

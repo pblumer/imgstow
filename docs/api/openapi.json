@@ -2380,6 +2380,64 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/file-deletions": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "The journal of files deleted from managed folders, newest first.",
+        "operationId": "file_deletions",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of entries.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileDeletionEntry"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/folders": {
       "get": {
         "tags": [
@@ -3263,7 +3321,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "Removes every medium in the trash from the catalog.",
+        "summary": "Removes every medium in the trash from the catalog (see `trash/purge`).",
         "operationId": "empty_trash",
         "parameters": [
           {
@@ -3272,6 +3330,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/LibraryId"
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "description": "Also delete the copies in managed folders (never in referenced folders).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -3307,7 +3374,7 @@
         "tags": [
           "assets"
         ],
-        "summary": "Removes media in the trash from the catalog for good (media outside the\ntrash are ignored). Their files stay in the folder; scans leave them out\nwhile they are unchanged.",
+        "summary": "Removes media in the trash from the catalog for good (media outside the\ntrash are ignored). Files in referenced folders stay; scans leave them out\nwhile they are unchanged. With `delete_files`, copies in managed folders are\ndeleted when they still are the cataloged files (ADR 0028); a medium whose\nfile could not be deleted stays in the trash.",
         "operationId": "purge_assets",
         "parameters": [
           {
@@ -3323,7 +3390,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrashRequest"
+                "$ref": "#/components/schemas/PurgeRequest"
               }
             }
           },
@@ -3335,6 +3402,70 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TrashResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/trash/purge-preview": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "What removing media for good would touch: how many media, and their copies\nin managed folders (which can be deleted) and in referenced folders (never).",
+        "operationId": "purge_preview",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgePreview"
                 }
               }
             }
@@ -4981,6 +5112,48 @@
           }
         }
       },
+      "FileDeletionEntry": {
+        "type": "object",
+        "description": "One entry of the deletion journal (ADR 0028).",
+        "required": [
+          "asset_id",
+          "storage_root_id",
+          "relative_path",
+          "size_bytes",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "asset_id": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "relative_path": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`planned`, `deleted`, `gone`, `kept` or `failed`."
+          },
+          "storage_root_id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          }
+        }
+      },
       "Flag": {
         "type": "string",
         "description": "Pick/reject decision while culling.",
@@ -5764,6 +5937,77 @@
           "filesystem"
         ]
       },
+      "PurgePreview": {
+        "type": "object",
+        "description": "What removing media for good would do to files (ADR 0028).",
+        "required": [
+          "media",
+          "managed_files",
+          "managed_bytes",
+          "referenced_files"
+        ],
+        "properties": {
+          "managed_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "managed_files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their copies in managed folders, which can be deleted with them.",
+            "minimum": 0
+          },
+          "media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in the trash that would be removed.",
+            "minimum": 0
+          },
+          "referenced_files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their copies in referenced folders, which are never deleted.",
+            "minimum": 0
+          }
+        }
+      },
+      "PurgePreviewRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "1 to 5000 media of the library; absent or null for the whole trash."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PurgeRequest": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "delete_files": {
+            "type": "boolean",
+            "description": "Also delete their copies in managed folders (never in referenced folders)."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "1 to 5000 media of the library."
+          }
+        },
+        "additionalProperties": false
+      },
       "ResolveDuplicatesRequest": {
         "type": "object",
         "required": [
@@ -6274,6 +6518,24 @@
             "type": "integer",
             "format": "int64",
             "description": "Media whose state changed (others were already in the requested state,\nunknown, or, for removal, not in the trash).",
+            "minimum": 0
+          },
+          "files_deleted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files deleted from managed folders (removal with `delete_files`).",
+            "minimum": 0
+          },
+          "files_failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files that could not be deleted; their media stay in the trash.",
+            "minimum": 0
+          },
+          "files_kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files left in place: changed since they were cataloged, or already gone.",
             "minimum": 0
           }
         }

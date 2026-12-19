@@ -278,6 +278,18 @@ pub trait CatalogRepository: Send + Sync {
     async fn set_auto_scan(&self, root: StorageRootId, minutes: Option<u32>) -> AppResult<()>;
     /// Storage roots of every library with automatic rescans.
     async fn auto_scan_roots(&self) -> AppResult<Vec<StorageRoot>>;
+    /// Present copies of trashed media (`None`: the whole trash) in managed folders.
+    async fn managed_copies(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<Vec<ManagedCopy>>;
+    /// What removing these trashed media for good would touch.
+    async fn purge_preview(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<PurgePreview>;
+    /// Journals files about to be deleted (state `planned`); returns journal ids.
+    async fn plan_file_deletions(&self, library: LibraryId, copies: &[ManagedCopy]) -> AppResult<Vec<i64>>;
+    /// Closes a journaled deletion: `deleted`, `gone`, `kept` or `failed`.
+    async fn finish_file_deletion(&self, id: i64, state: &str, message: Option<&str>) -> AppResult<()>;
+    /// The deletion journal of a library, newest first.
+    async fn file_deletions(&self, library: LibraryId, limit: u32) -> AppResult<Vec<FileDeletionEntry>>;
+    /// Closes deletions left open by an interrupted run as `failed`.
+    async fn close_open_file_deletions(&self, message: &str) -> AppResult<u64>;
     /// Size of one present copy of every medium of a library (the bytes a full
     /// export copies), trashed media included on request.
     async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64>;
@@ -431,6 +443,16 @@ pub trait StorageProvider: Send + Sync {
 
     /// What a managed root's folder says about its identity (ADR 0027).
     async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker>;
+
+    /// Deletes a file of a managed root when it still has the cataloged size and
+    /// modification time; never follows links, never touches referenced roots.
+    async fn delete_managed_file(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        size_bytes: u64,
+        modified_at: Option<time::OffsetDateTime>,
+    ) -> AppResult<FileDeletion>;
 
     /// Writes the identity marker into the existing work area of a managed root.
     async fn write_root_marker(&self, root: &StorageRoot) -> AppResult<()>;

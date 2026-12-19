@@ -1,6 +1,6 @@
 // Import from a memory card into a managed folder (QA-04: import). Duplicates
 // already in the library are skipped; the source is only read.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { count, setUpLibrary, snapshot, startServer, type Server } from '../support/server';
@@ -68,4 +68,35 @@ test('a smart album finds what came from the card', async () => {
 
 test('the memory card is only read', async () => {
   expect(snapshot(server.card)).toEqual(card);
+});
+
+/** Media files in the managed folder (its hidden work area left out). */
+function libraryFiles(): string[] {
+  const root = join(server.root, 'Library');
+  return (readdirSync(root, { recursive: true }) as string[])
+    .map((p) => p.replaceAll('\\', '/'))
+    .filter((p) => !p.startsWith('.imgstow') && /\.(jpe?g|png|heic|mp4|mov|avif)$/i.test(p));
+}
+
+test('removing for good can delete the imported file, after confirmation', async () => {
+  expect(libraryFiles()).toHaveLength(1);
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await nav.getByRole('button', { name: /^From the card/ }).click();
+  await page.locator('[role="listbox"][aria-multiselectable="true"]').getByRole('option').first().click();
+  await details.getByRole('button', { name: 'Move to trash' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to trash' }).click();
+  expect(libraryFiles()).toHaveLength(1);
+
+  await nav.getByRole('button', { name: /^Trash/ }).click();
+  await page.locator('[role="listbox"][aria-multiselectable="true"]').getByRole('option').first().click();
+  await details.getByRole('button', { name: 'Remove for good' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove 1 medium for good?' });
+  const option = dialog.getByRole('checkbox', { name: /Also delete its file in the managed folder/ });
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await expect(dialog).toContainText('their files in managed folders are deleted');
+  await dialog.getByRole('button', { name: 'Remove for good' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '1 file deleted' })).toBeVisible();
+  expect(libraryFiles()).toHaveLength(0);
 });

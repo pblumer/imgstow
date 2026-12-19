@@ -479,6 +479,62 @@ pub struct TrashResult {
     /// Media whose state changed (others were already in the requested state,
     /// unknown, or, for removal, not in the trash).
     pub changed: u64,
+    /// Files deleted from managed folders (removal with `delete_files`).
+    #[serde(default)]
+    pub files_deleted: u64,
+    /// Files left in place: changed since they were cataloged, or already gone.
+    #[serde(default)]
+    pub files_kept: u64,
+    /// Files that could not be deleted; their media stay in the trash.
+    #[serde(default)]
+    pub files_failed: u64,
+}
+
+/// What removing media for good would do to files (ADR 0028).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PurgePreview {
+    /// Media in the trash that would be removed.
+    pub media: u64,
+    /// Their copies in managed folders, which can be deleted with them.
+    pub managed_files: u64,
+    pub managed_bytes: u64,
+    /// Their copies in referenced folders, which are never deleted.
+    pub referenced_files: u64,
+}
+
+/// One entry of the deletion journal (ADR 0028).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FileDeletionEntry {
+    pub asset_id: AssetId,
+    pub storage_root_id: StorageRootId,
+    pub relative_path: String,
+    pub size_bytes: u64,
+    /// `planned`, `deleted`, `gone`, `kept` or `failed`.
+    pub state: String,
+    pub message: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: OffsetDateTime,
+}
+
+/// A copy of a trashed medium in a managed folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagedCopy {
+    pub asset_id: AssetId,
+    pub storage_root_id: StorageRootId,
+    pub relative_path: RelativeMediaPath,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
+}
+
+/// Outcome of deleting one file from a managed folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileDeletion {
+    Deleted,
+    /// The file was not there any more.
+    Gone,
+    /// Size or modification time differ from the catalog: not the cataloged file.
+    Changed,
 }
 
 /// A file removed from the catalog that scans leave out while it is unchanged.

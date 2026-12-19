@@ -19,6 +19,8 @@ import type {
   Library,
   TagCount,
   MetricsReport,
+  PurgePreview,
+  TrashResult,
   ScanFilter,
   StorageRoot,
   SystemInfo,
@@ -657,8 +659,28 @@ export class AppState {
     if (this.trashCount > 0) this.trashAction = { kind: 'empty', count: this.trashCount };
   }
 
-  /** Runs the confirmed trash action. */
-  async confirmTrash(): Promise<void> {
+  /** What the pending removal would do to files, or null when unknown. */
+  async purgePreview(action: TrashAction): Promise<PurgePreview | null> {
+    const library = this.libraryId;
+    if (!library || action.kind === 'trash') return null;
+    try {
+      return await this.api.purgePreview(library, action.kind === 'purge' ? action.ids : null);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Notice after removing media for good, with what happened to files. */
+  private noticePurge(result: TrashResult): void {
+    const parts = [this.tp('trash.purged', result.changed)];
+    if (result.files_deleted) parts.push(this.tp('trash.filesDeleted', result.files_deleted));
+    if (result.files_kept) parts.push(this.tp('trash.filesKept', result.files_kept));
+    this.showNotice(parts.join(' · '));
+    if (result.files_failed) this.error = this.tp('trash.filesFailed', result.files_failed);
+  }
+
+  /** Runs the confirmed trash action; `deleteFiles` also deletes copies in managed folders. */
+  async confirmTrash(deleteFiles = false): Promise<void> {
     const action = this.trashAction;
     this.trashAction = null;
     const library = this.libraryId;
@@ -669,12 +691,12 @@ export class AppState {
         this.showNotice(this.tp('trash.moved', result.changed));
         await this.afterTrashChanged(action.ids);
       } else if (action.kind === 'purge') {
-        const result = await this.api.purge(library, action.ids);
-        this.showNotice(this.tp('trash.purged', result.changed));
+        const result = await this.api.purge(library, action.ids, deleteFiles);
+        this.noticePurge(result);
         await this.afterTrashChanged(action.ids);
       } else {
-        const result = await this.api.emptyTrash(library);
-        this.showNotice(this.tp('trash.purged', result.changed));
+        const result = await this.api.emptyTrash(library, deleteFiles);
+        this.noticePurge(result);
         await this.afterTrashChanged(null);
       }
     } catch (err) {
