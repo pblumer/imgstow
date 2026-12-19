@@ -21,6 +21,8 @@ pub mod preset;
 pub mod scan;
 pub mod service;
 pub mod sidecars;
+pub mod similar;
+pub mod similar_index;
 pub mod smart;
 pub mod thumbnails;
 pub mod trash;

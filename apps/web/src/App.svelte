@@ -22,6 +22,7 @@
   import TrashDialog from './components/TrashDialog.svelte';
   import ImportDialog from './components/ImportDialog.svelte';
   import DuplicatesDialog from './components/DuplicatesDialog.svelte';
+  import SimilarDialog from './components/SimilarDialog.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import PhotoExportDialog from './components/PhotoExportDialog.svelte';
   import ApplyPresetDialog from './components/ApplyPresetDialog.svelte';
@@ -32,6 +33,7 @@
   let importDialog: ImportDialog | undefined = $state();
   let dropping = $state(false);
   let duplicatesDialog: DuplicatesDialog | undefined = $state();
+  let similarDialog: SimilarDialog | undefined = $state();
   let exportDialog: ExportDialog | undefined = $state();
   let applyExportDialog: ApplyExportDialog | undefined = $state();
   let albumDialog: AlbumDialog | undefined = $state();
@@ -103,6 +105,7 @@
         onAddFolder={() => addFolder?.open()}
         onImport={() => void importDialog?.open()}
         onDuplicates={() => void duplicatesDialog?.open()}
+        onSimilar={() => void similarDialog?.open()}
         onExport={() => void exportDialog?.open()}
         onNewAlbum={(kind, parent) => albumDialog?.create(kind, parent)}
         onEditAlbum={(album) => albumDialog?.edit(album)}
@@ -133,6 +136,7 @@
   <TrashDialog />
   <ImportDialog bind:this={importDialog} />
   <DuplicatesDialog bind:this={duplicatesDialog} />
+  <SimilarDialog bind:this={similarDialog} />
   <ExportDialog bind:this={exportDialog} onApply={() => applyExportDialog?.open()} />
   <ApplyExportDialog bind:this={applyExportDialog} />
   <PhotoExportDialog />

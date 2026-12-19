@@ -103,6 +103,40 @@ subprocess.run(["exiftool", "-q", "-o", str(sidecar),
 # The same picture as exif-full-rot6.jpg (stored 64x48 with a blue marker top-left,
 # EXIF orientation 6, a capture time and a camera) in every other photo format, so
 # one set of expectations checks reading, orientation and rendering per format.
+def scene(size, shapes, shift=(0, 0)):
+    """A picture with a sky gradient and shapes, enough structure for a perceptual hash."""
+    from PIL import ImageDraw
+    w, h = size
+    im = Image.new("RGB", size)
+    px = im.load()
+    for y in range(h):
+        for x in range(w):
+            px[x, y] = (60 + 120 * y // h, 110 + 90 * y // h, 200 - 60 * x // w)
+    draw = ImageDraw.Draw(im)
+    dx, dy = shift
+    for kind, box, colour in shapes:
+        box = [box[0] * w // 100 + dx, box[1] * h // 100 + dy, box[2] * w // 100 + dx, box[3] * h // 100 + dy]
+        (draw.ellipse if kind == "o" else draw.rectangle)(box, fill=colour)
+    return im
+
+
+def similar_set():
+    """Similar photos (ADR 0039): one scene, its variants and an unrelated one."""
+    from PIL import ImageEnhance
+    shapes = [("o", (8, 10, 30, 40), (250, 220, 90)), ("r", (0, 62, 100, 100), (40, 90, 40)),
+              ("r", (55, 30, 75, 70), (120, 60, 50)), ("o", (70, 50, 95, 90), (20, 40, 30))]
+    base = scene((480, 320), shapes)
+    base.save(OUT / "similar-base.jpg", quality=90)
+    base.resize((240, 160)).save(OUT / "similar-small.jpg", quality=55)
+    ImageEnhance.Brightness(base).enhance(1.08).save(OUT / "similar-bright.jpg", quality=85)
+    base.crop((10, 7, 470, 313)).save(OUT / "similar-crop.jpg", quality=85)
+    # The next moment of a series: the shapes moved a little (about 1 %).
+    scene((480, 320), shapes, shift=(6, 3)).save(OUT / "similar-burst.jpg", quality=90)
+    other = [("r", (5, 5, 45, 95), (230, 230, 230)), ("o", (50, 5, 95, 50), (10, 10, 60)),
+             ("r", (55, 60, 95, 95), (200, 40, 40))]
+    scene((480, 320), other).save(OUT / "similar-other.jpg", quality=90)
+
+
 def format_matrix():
     base = Image.open(OUT / "exif-full-rot6.jpg")
     exif = base.getexif()
@@ -130,3 +164,4 @@ def format_matrix():
 
 
 format_matrix()
+similar_set()

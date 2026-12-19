@@ -44,6 +44,9 @@ import type {
   DuplicatePage,
   DuplicateResolution,
   DuplicateSummary,
+  SimilarLevel,
+  SimilarPage,
+  SimilarSummary,
   Export,
   EditRecipe,
   EditRevision,
@@ -314,6 +317,19 @@ export class Api {
   }
   ignoreDuplicates(library: string, sha256: string, ignored: boolean): Promise<void> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/duplicates/ignore`, { sha256, ignored });
+  }
+  similarSummary(library: string, level: SimilarLevel): Promise<SimilarSummary> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/similar/summary?level=${level}`);
+  }
+  /** Groups of similar photos, newest first. */
+  similar(library: string, level: SimilarLevel, cursor: string | null, limit: number, ignored = false): Promise<SimilarPage> {
+    const params = new URLSearchParams({ level, limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    if (ignored) params.set('ignored', 'true');
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/similar?${params}`);
+  }
+  ignoreSimilar(library: string, contents: string[], ignored: boolean): Promise<void> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/similar/ignore`, { contents, ignored });
   }
   setTrashRetention(library: string, days: number): Promise<Library> {
     return this.request('PATCH', `/libraries/${encodeURIComponent(library)}`, { trash_retention_days: days });

@@ -524,3 +524,51 @@ async fn format_matrix_renders_thumbnails_and_edits() {
     .unwrap();
     assert_eq!(dimensions(&edited), (40, 30));
 }
+
+/// Similar photos (ADR 0039): variants of one picture are within the close
+/// level (6 bits), a slightly moved series picture within the loose level
+/// (11 bits), an unrelated picture far away.
+#[tokio::test]
+async fn perceptual_hashes_tell_variants_from_other_pictures() {
+    if !have("vipsthumbnail") {
+        return;
+    }
+    let r = renderer().await;
+    let scratch = tempfile::tempdir().unwrap();
+    let mut hashes = std::collections::HashMap::new();
+    for name in ["base", "small", "bright", "crop", "burst", "other"] {
+        let file = fixture(&format!("similar-{name}.jpg"));
+        let hash = r
+            .perceptual_hash(&file, MediaFormat::Jpeg, scratch.path())
+            .await
+            .unwrap();
+        hashes.insert(name, hash);
+    }
+    let d = |a: &str, b: &str| (hashes[a] ^ hashes[b]).count_ones();
+    for name in ["small", "bright", "crop", "burst", "other"] {
+        eprintln!("base ↔ {name}: {}", d("base", name));
+    }
+    for variant in ["small", "bright", "crop"] {
+        assert!(d("base", variant) <= 6, "{variant}: {}", d("base", variant));
+    }
+    assert!(d("base", "burst") <= 11, "burst: {}", d("base", "burst"));
+    assert!(d("base", "other") > 11, "other: {}", d("base", "other"));
+    // Rotated pictures are compared upright: the EXIF-rotated fixture and its
+    // HEIC copy agree, and nothing is left in the scratch folder.
+    let jpeg = r
+        .perceptual_hash(&fixture("exif-full-rot6.jpg"), MediaFormat::Jpeg, scratch.path())
+        .await
+        .unwrap();
+    let webp = r
+        .perceptual_hash(&fixture("format-rot6.webp"), MediaFormat::Webp, scratch.path())
+        .await
+        .unwrap();
+    assert!((jpeg ^ webp).count_ones() <= 4, "{jpeg:064b} {webp:064b}");
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
+    // A video is not compared.
+    let err = r
+        .perceptual_hash(&fixture("video-rot90.mp4"), MediaFormat::Mp4, scratch.path())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Unsupported(_)), "{err}");
+}

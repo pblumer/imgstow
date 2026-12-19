@@ -131,6 +131,25 @@ pub trait CatalogRepository: Send + Sync {
         at: OffsetDateTime,
     ) -> AppResult<u64>;
 
+    // ----- similar photos (LIB-03.5, ADR 0039) -----------------------------------
+
+    /// Media (photos) of any library whose content has no perceptual hash yet,
+    /// in content order from `from` on. A content may come more than once.
+    async fn unhashed_photos(&self, from: &str, limit: u32) -> AppResult<Vec<UnhashedPhoto>>;
+    /// Stores a content's perceptual hash, or why it could not be computed.
+    async fn put_perceptual_hash(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        result: Result<u64, &str>,
+        generator: &str,
+    ) -> AppResult<()>;
+    /// Hashed photo contents of a library with their media outside the trash.
+    async fn similar_candidates(&self, library: LibraryId) -> AppResult<Vec<SimilarCandidate>>;
+    async fn similar_progress(&self, library: LibraryId) -> AppResult<SimilarProgress>;
+    async fn similar_ignored(&self, library: LibraryId) -> AppResult<std::collections::HashSet<String>>;
+    async fn set_similar_ignored(&self, library: LibraryId, contents: &[String], ignored: bool) -> AppResult<()>;
+
     // ----- metadata export (LIB-04.4) ---------------------------------------------
 
     async fn insert_export(&self, export: &Export) -> AppResult<()>;
@@ -770,6 +789,15 @@ pub trait ThumbnailRenderer: Send + Sync {
     ) -> AppResult<()> {
         Err(crate::AppError::Unavailable(
             "this renderer cannot export edited photos".into(),
+        ))
+    }
+    /// Perceptual hash (dHash, 64 bits) of a photo for finding similar
+    /// pictures (LIB-03.5, ADR 0039): the picture, upright, shrunk on load to 9×8
+    /// grey values; bit `8·row + column` is set when a value is brighter than
+    /// its right neighbour. Temporary files go into `scratch`.
+    async fn perceptual_hash(&self, _file: &Path, _format: MediaFormat, _scratch: &Path) -> AppResult<u64> {
+        Err(crate::AppError::Unavailable(
+            "this renderer cannot compare pictures".into(),
         ))
     }
     /// Availability of the external tools this renderer relies on.

@@ -87,6 +87,10 @@ impl App {
     pub(crate) fn publish_assets(&self, library: LibraryId, ids: Vec<AssetId>) {
         // Marks may have changed: sidecars next to managed files follow (ADR 0038).
         self.request_sidecar_sync();
+        // Media came, went or moved to the trash: groups of similar photos change (ADR 0039).
+        self.inner
+            .similar_generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.inner.events.receiver_count() > 0 {
             let _ = self.inner.events.send(AppEvent::Assets {
                 library_id: library,
