@@ -189,7 +189,9 @@ impl Check {
         }
         if root.access_mode == AccessMode::ReadWrite {
             let marker = inner.storage.root_marker(root).await?;
-            if marker != RootMarker::Matches {
+            // Unmarked: set up before markers existed, its work area shows it is
+            // the real folder (as for imports, ADR 0027).
+            if matches!(marker, RootMarker::Other(_) | RootMarker::Missing) {
                 // Another folder is mounted here: comparing its files with this
                 // folder's catalog would report everything as missing.
                 return self

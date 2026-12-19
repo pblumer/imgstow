@@ -1,7 +1,7 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, upsertJob, type TimelineQuery } from './api';
+import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, mergeJobs, upsertJob, type TimelineQuery } from './api';
 import type {
   AssetDetail,
   AssetSummary,
@@ -447,7 +447,10 @@ export class AppState {
     const library = this.libraryId;
     if (!library) return;
     try {
-      this.jobs = upsertJob(this.jobs, await this.api.startIntegrityCheck(library, verifyContent));
+      // Await first: events that arrived meanwhile must stay in the list.
+      const job = await this.api.startIntegrityCheck(library, verifyContent);
+      this.jobs = upsertJob(this.jobs, job);
+      this.schedulePollWithoutEvents();
     } catch (err) {
       this.error = this.describeError(err);
     }
@@ -473,7 +476,8 @@ export class AppState {
   async pause(job: string): Promise<void> {
     this.cancelling.add(job);
     try {
-      this.jobs = upsertJob(this.jobs, await this.api.pauseJob(job));
+      const paused = await this.api.pauseJob(job);
+      this.jobs = upsertJob(this.jobs, paused);
     } catch (err) {
       this.cancelling.delete(job);
       this.error = this.describeError(err);
@@ -483,7 +487,8 @@ export class AppState {
   /** Resumes a paused or interrupted scan as the same job. */
   async resume(job: string): Promise<void> {
     try {
-      this.jobs = upsertJob(this.jobs, await this.api.resumeJob(job));
+      const resumed = await this.api.resumeJob(job);
+      this.jobs = upsertJob(this.jobs, resumed);
       if (!this.events) this.schedulePoll();
     } catch (err) {
       this.error = this.describeError(err);
@@ -522,7 +527,7 @@ export class AppState {
     this.jobLimit = HISTORY_JOBS;
     try {
       const jobs = await this.api.jobs(library, HISTORY_JOBS);
-      if (library === this.libraryId) this.jobs = jobs;
+      if (library === this.libraryId) this.jobs = mergeJobs(this.jobs, jobs);
     } catch (err) {
       this.error = this.describeError(err);
     }
@@ -1523,7 +1528,7 @@ export class AppState {
       const jobs = await this.api.jobs(library, this.jobLimit);
       if (library !== this.libraryId) return;
       const finished = this.jobs.some((old) => isActive(old) && !jobs.find((j) => j.id === old.id && isActive(j)));
-      this.jobs = jobs;
+      this.jobs = mergeJobs(this.jobs, jobs);
       for (const id of [...this.cancelling]) {
         if (!jobs.some((j) => j.id === id && isActive(j))) this.cancelling.delete(id);
       }

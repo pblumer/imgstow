@@ -116,7 +116,9 @@
               ? app.t('status.cancel')
               : job.kind === 'export'
                 ? app.t('status.export.cancel')
-                : app.t('status.import.cancel')}
+                : job.kind === 'integrity'
+                  ? app.t('status.integrity.cancel')
+                  : app.t('status.import.cancel')}
         </button>
       {/if}
     </div>
