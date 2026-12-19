@@ -84,3 +84,14 @@ written (ADR 0004). Managed folders are written only through the import journal
 - Exports write outside storage roots. This is a new write path (threat model T-26):
   confined to a new folder below an allowed, non-library folder, with names
   validated as relative paths.
+
+## Update 2026-12-19: full export and roundtrip
+
+- Applying an export to a library is decided in ADR 0022.
+- The full export is the same job with `include_originals`: `kind` `full`, a copy of
+  every file under `originals/` in the library's folder layout, listed in the
+  manifest with checksums read back from disk and compared with the bytes read from
+  the original. Unreadable originals are skipped with a warning; a failed write ends
+  the export and removes the unfinished folder. Format version 1 is kept: `kind`
+  `full` is new, readers that know only `metadata` refuse it, and the new fields
+  (`original`, `counts.originals*`) are optional.

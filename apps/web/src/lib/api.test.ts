@@ -85,9 +85,9 @@ describe('Api', () => {
     expect(calls[12]!.init?.body).toBe('{"decisions":[{"sha256":"s","keep":"a","trash":["b"]}],"merge":false}');
     await api.ignoreDuplicates('l', 's', true);
     expect(calls[13]!.init?.body).toBe('{"sha256":"s","ignored":true}');
-    await api.createExport('l', '/media/out', true);
+    await api.createExport('l', '/media/out', true, true);
     expect(calls[14]!.input).toBe('/api/v1/libraries/l/exports');
-    expect(calls[14]!.init?.body).toBe('{"parent":"/media/out","include_trashed":true}');
+    expect(calls[14]!.init?.body).toBe('{"parent":"/media/out","include_trashed":true,"include_originals":true}');
   });
 });
 

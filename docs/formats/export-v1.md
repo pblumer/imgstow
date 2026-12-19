@@ -1,6 +1,6 @@
 # Metadata export, format version 1
 
-- Identifier: `imgstow.export`, `format_version` 1, `kind` `metadata`
+- Identifier: `imgstow.export`, `format_version` 1, `kind` `metadata` or `full`
 - Written by: imgstow 0.1 (M1), ADR 0018
 - Types in code: `crates/application/src/export.rs` (`ExportManifest`, `ExportAssetRecord`,
   `ExportAlbumRecord`)
@@ -34,12 +34,12 @@ format version. Removing or changing the meaning of a field increments
 
 | Field | Meaning |
 | --- | --- |
-| `format`, `format_version`, `kind` | `imgstow.export`, `1`, `metadata` |
+| `format`, `format_version`, `kind` | `imgstow.export`, `1`, `metadata` (organisation only) or `full` (with a copy of every original under `originals/`) |
 | `generator` | `imgstow <version>` |
 | `created_at` | Start of the export (UTC) |
 | `library` | `{ id, name }` |
 | `include_trashed` | Whether media in the trash were included |
-| `counts` | `assets`, `locations`, `albums`, `smart_albums`, `sidecars`, `sidecars_skipped` |
+| `counts` | `assets`, `locations`, `albums`, `smart_albums`, `sidecars`, `sidecars_skipped`, `originals`, `originals_skipped` (0 in a metadata export) |
 | `roots` | Folders of the library: `id`, `display_name`, `location` (absolute path on the exporting machine), `access_mode` (`read_only` referenced, `read_write` managed), `sidecar_folder` (folder below `xmp/`) |
 | `files` | Every other file of the export (not the manifest itself): `path` (with `/`), `size`, `sha256`; sorted by path. Checksums are computed by reading the files back after they were written and flushed |
 
@@ -65,7 +65,7 @@ One JSON object per line and per medium, ordered by `id`.
 | `albums` | Ids of the albums containing the medium (see `albums.json`) |
 | `trashed_at` | When it was moved to the trash, or null |
 | `revision` | Change counter of the medium |
-| `locations` | Files of the medium: `root_id`, `relative_path` (with `/`), `size_bytes`, `sha256`, `presence` (`present`, `missing`), `sidecar` (path of its XMP file in this export, or null if none was written) |
+| `locations` | Files of the medium: `root_id`, `relative_path` (with `/`), `size_bytes`, `sha256`, `presence` (`present`, `missing`), `sidecar` (path of its XMP file in this export, or null if none was written), `original` (path of the copy of the file in a full export, or null) |
 
 ## assets.csv
 
@@ -127,7 +127,20 @@ lists it as a warning, and its `sidecar` field is null.
 
 ## Not part of version 1
 
-- Originals ("full export"), edit recipes (no edits exist yet), people and places.
+- Edit recipes (no edits exist yet), people and places.
+
+## Full export
+
+With `kind` `full` the export also holds a copy of every file of every medium at
+`originals/<sidecar_folder>/<relative path>`, in the folder layout of the library,
+with the modification time of the original. The copies are listed in `files` with
+size and SHA-256 read back from disk, like every other file, and the export fails if
+a copy differs from the bytes read from the original. A file missing at the last
+scan, not readable now (folder offline) or colliding with another name is skipped
+and listed as a warning of the job; its `original` stays null. A file that changed
+since the last scan is copied with its current content and listed as a warning: its
+`sha256` in `assets.jsonl` is the catalog's, the one in `files` the copy's. Originals
+are only read, never changed. The export needs as much free space as the library.
 
 ## Applying an export
 

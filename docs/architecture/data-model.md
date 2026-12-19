@@ -99,6 +99,7 @@ erDiagram
         text folder "partial, then final name"
         text status "running | finished | failed | cancelled"
         int include_trashed
+        int include_originals
     }
     search_docs {
         int id PK "rowid of the FTS5 index search_index"

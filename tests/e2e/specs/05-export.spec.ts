@@ -1,6 +1,7 @@
 // Metadata export (QA-04: export). The export folder is complete, its
 // checksums match, and the library folders are refused as targets. Applying
-// the export back restores marks and tags that were cleared (LIB-04.4).
+// the export back restores marks and tags that were cleared, and a full export
+// copies every original (LIB-04.4).
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -107,6 +108,29 @@ test('applying the export restores cleared marks and tags', async () => {
   expect(detail.rating).toBe(5);
   expect(detail.tags).toEqual(['Roundtrip']);
   await apply.getByRole('button', { name: 'Close' }).click();
+});
+
+test('a full export copies every original, verified by checksum', async () => {
+  const parent = join(server.root, 'full');
+  mkdirSync(parent);
+  await page.getByRole('button', { name: 'Export…' }).click();
+  await dialog().locator('#export-parent').fill(parent);
+  await dialog().getByRole('checkbox', { name: /Include the originals/ }).check();
+  await dialog().getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(dialog().getByRole('status')).toContainText('8 media exported with their originals to', {
+    timeout: 30_000,
+  });
+  const [folder] = readdirSync(parent);
+  const root = join(parent, folder);
+  const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
+  expect(manifest.kind).toBe('full');
+  const originals = manifest.files.filter((f: { path: string }) => f.path.startsWith('originals/'));
+  expect(originals).toHaveLength(manifest.counts.originals);
+  expect(manifest.counts.originals).toBeGreaterThanOrEqual(8);
+  for (const file of originals) {
+    const sha = createHash('sha256').update(readFileSync(join(root, file.path))).digest('hex');
+    expect(sha, file.path).toBe(file.sha256);
+  }
 });
 
 test('originals are still unchanged', async () => {

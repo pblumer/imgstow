@@ -156,12 +156,17 @@ async fn metadata_export_writes_documented_files_and_never_touches_originals() {
     // Never into a library folder, never a missing folder.
     for bad in [media.clone(), media.join("2024"), dirs.path().join("missing")] {
         assert!(
-            app.start_export(library, bad.to_str().unwrap(), false).await.is_err(),
+            app.start_export(library, bad.to_str().unwrap(), false, false)
+                .await
+                .is_err(),
             "{bad:?}"
         );
     }
 
-    let export = app.start_export(library, out.to_str().unwrap(), false).await.unwrap();
+    let export = app
+        .start_export(library, out.to_str().unwrap(), false, false)
+        .await
+        .unwrap();
     assert_eq!(export.status, ExportStatus::Running);
     let job = wait(&app, export.job_id).await;
     assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
@@ -259,7 +264,10 @@ async fn metadata_export_writes_documented_files_and_never_touches_originals() {
     );
 
     // With the trash, the trashed medium is exported too; the name is not reused.
-    let second = app.start_export(library, out.to_str().unwrap(), true).await.unwrap();
+    let second = app
+        .start_export(library, out.to_str().unwrap(), true, false)
+        .await
+        .unwrap();
     wait(&app, second.job_id).await;
     let second = app.get_export(second.id).await.unwrap();
     assert_eq!(second.assets, 4);
@@ -308,6 +316,7 @@ async fn an_export_interrupted_by_a_crash_is_removed_at_start() {
             folder: partial.clone(),
             status: ExportStatus::Running,
             include_trashed: false,
+            include_originals: false,
             assets: 0,
             files: 0,
             bytes: 0,
@@ -336,4 +345,91 @@ async fn an_export_interrupted_by_a_crash_is_removed_at_start() {
 
 fn path_string(path: &Path) -> String {
     path.to_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn full_export_copies_and_verifies_originals() {
+    let data = tempfile::tempdir().unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let media = dirs.path().join("Fotos");
+    write(&media, "a.jpg", b"photo a");
+    write(&media, "2024/b.jpg", b"photo b");
+    write(&media, "c.jpg", b"photo c");
+    let out = dirs.path().join("Exports");
+    fs::create_dir_all(&out).unwrap();
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let app = app_on(catalog, data.path());
+    let library = app.create_library("Familie").await.unwrap().id;
+    let root = app
+        .add_referenced_folder(library, media.to_str().unwrap())
+        .await
+        .unwrap();
+    let job = app.start_scan(root.id).await.unwrap();
+    wait(&app, job.id).await;
+    // After the scan: b changes, c disappears.
+    fs::write(media.join("2024/b.jpg"), b"photo b, edited").unwrap();
+    fs::remove_file(media.join("c.jpg")).unwrap();
+    let before = snapshot(&media);
+
+    let export = app
+        .start_export(library, out.to_str().unwrap(), false, true)
+        .await
+        .unwrap();
+    assert!(export.include_originals);
+    let job = wait(&app, export.job_id).await;
+    assert_eq!(job.status, JobStatus::CompletedWithErrors, "{job:?}");
+    let issues = app.job_issues(job.id, 100).await.unwrap();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    let export = app.get_export(export.id).await.unwrap();
+    assert_eq!(export.status, ExportStatus::Finished);
+    let dir = out.join(&export.folder);
+
+    let manifest: ExportManifest = serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest.kind, "full");
+    assert_eq!((manifest.counts.originals, manifest.counts.originals_skipped), (2, 1));
+    let folder = &manifest.roots[0].sidecar_folder;
+    let copy = dir.join("originals").join(folder);
+    assert_eq!(fs::read(copy.join("a.jpg")).unwrap(), b"photo a");
+    assert_eq!(fs::read(copy.join("2024/b.jpg")).unwrap(), b"photo b, edited");
+    assert!(!copy.join("c.jpg").exists());
+    assert_eq!(
+        fs::metadata(copy.join("a.jpg")).unwrap().modified().unwrap(),
+        fs::metadata(media.join("a.jpg")).unwrap().modified().unwrap(),
+        "the copy keeps the modification time"
+    );
+    let on_disk = FilesystemStorage::new().export_checksums(&dir).await.unwrap();
+    let listed: Vec<_> = on_disk.into_iter().filter(|f| f.path != "manifest.json").collect();
+    assert_eq!(listed, manifest.files, "originals are listed with their checksums");
+    assert!(
+        listed
+            .iter()
+            .any(|f| f.path == format!("originals/{folder}/2024/b.jpg"))
+    );
+    let records: Vec<ExportAssetRecord> = fs::read_to_string(dir.join("assets.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let originals: Vec<Option<String>> = records
+        .iter()
+        .flat_map(|r| r.locations.iter().map(|l| l.original.clone()))
+        .collect();
+    assert_eq!(originals.iter().filter(|o| o.is_some()).count(), 2);
+    assert!(
+        fs::read_to_string(dir.join("README.txt"))
+            .unwrap()
+            .starts_with("imgstow full export")
+    );
+    assert_eq!(snapshot(&media), before, "originals are never changed");
+
+    // A full export applies like a metadata export.
+    let preview = app
+        .preview_apply_export(library, dir.to_str().unwrap(), Default::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        (preview.records, preview.matched),
+        (3, 3),
+        "matched by the catalog checksums"
+    );
 }

@@ -112,8 +112,10 @@ Order chosen by risk and dependency:
     (also renamed or moved files), with a preview, `fill` and `export_wins` modes for
     marks, albums and smart albums added by structure and name, and every left-out
     medium listed; only adds, idempotent (LIB-04.4; ADR 0022).
-12b. Full export with originals: the metadata export plus a copy of every original,
-    verified by checksum (LIB-04.4 rest). Sidecars next to managed files with merge
+12b. DONE — full export: the metadata export plus a copy of every original in the
+    library's folder layout, read back and verified by checksum, unreadable files
+    skipped with a warning; it applies like a metadata export (LIB-04.4; ADR 0018
+    update). Sidecars next to managed files with merge
     (LIB-04.2/04.3, milestone M1/M2) follow in M2 with the editor, which writes XMP.
 13. Albums and grid: manual album order and a cover (LIB-03.1), smart album
     criterion "import source" (LIB-03.2), list view (LIB-02.4).
@@ -189,7 +191,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | In Progress (catalog changes; sidecars generated into exports; sidecars next to managed files open) |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |
-| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | In Progress (metadata-only export v1 and its roundtrip into a library done, ADR 0022; full export open) |
+| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Verified (metadata and full export, format v1; roundtrip into a library, ADR 0022) |
 
 ### Photo and video workshop (§7)
 

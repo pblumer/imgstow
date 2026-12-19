@@ -14,6 +14,7 @@
   let dialog: Dialog;
   let parent = $state('');
   let includeTrashed = $state(false);
+  let includeOriginals = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let current = $state<Export | null>(null);
@@ -25,6 +26,7 @@
   export async function open() {
     error = null;
     includeTrashed = false;
+    includeOriginals = false;
     dialog.open();
     await loadRecent();
     current = recent.find((e) => e.status === 'running') ?? null;
@@ -61,7 +63,7 @@
     busy = true;
     error = null;
     try {
-      current = await app.api.createExport(library, parent.trim(), includeTrashed);
+      current = await app.api.createExport(library, parent.trim(), includeTrashed, includeOriginals);
       app.followNewJob();
     } catch (err) {
       error = app.describeError(err);
@@ -96,7 +98,7 @@
     </div>
   {:else if current && current.status === 'finished'}
     <div class="result" role="status">
-      <strong>{app.tp('export.done', current.assets)}</strong>
+      <strong>{app.tp(current.include_originals ? 'export.doneFull' : 'export.done', current.assets)}</strong>
       <code>{path(current)}</code>
       <span class="muted">{app.tp('export.files', current.files, { size: formatBytes(app.locale, current.bytes) })}</span>
       {#if job && job.warning_count > 0}
@@ -113,6 +115,10 @@
       <label class="check">
         <input type="checkbox" bind:checked={includeTrashed} />
         {app.t('export.includeTrashed')}
+      </label>
+      <label class="check">
+        <input type="checkbox" bind:checked={includeOriginals} />
+        <span>{app.t('export.includeOriginals')}<br /><span class="muted">{app.t('export.includeOriginalsHint')}</span></span>
       </label>
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <div class="actions">
@@ -166,7 +172,7 @@
   }
   .check {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-2);
   }
   .actions {

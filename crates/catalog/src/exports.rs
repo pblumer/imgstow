@@ -10,7 +10,7 @@ use sqlx::sqlite::SqliteRow;
 
 macro_rules! export_columns {
     () => {
-        "id, library_id, job_id, parent, folder, status, include_trashed, assets, files, bytes, message,
+        "id, library_id, job_id, parent, folder, status, include_trashed, include_originals, assets, files, bytes, message,
          created_at, finished_at"
     };
 }
@@ -25,6 +25,7 @@ fn export_from_row(row: &SqliteRow) -> AppResult<Export> {
         folder: get(row, "folder")?,
         status: get_enum(row, "status", ExportStatus::parse)?,
         include_trashed: get::<bool>(row, "include_trashed")?,
+        include_originals: get::<bool>(row, "include_originals")?,
         assets: c("assets")?,
         files: c("files")?,
         bytes: c("bytes")?,
@@ -38,9 +39,9 @@ fn export_from_row(row: &SqliteRow) -> AppResult<Export> {
 
 pub async fn insert(pool: &SqlitePool, export: &Export) -> AppResult<()> {
     sqlx::query(
-        "INSERT INTO exports (id, library_id, job_id, parent, folder, status, include_trashed, assets, files,
-                              bytes, message, created_at, finished_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL)",
+        "INSERT INTO exports (id, library_id, job_id, parent, folder, status, include_trashed, include_originals,
+                              assets, files, bytes, message, created_at, finished_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL)",
     )
     .bind(export.id.to_string())
     .bind(export.library_id.to_string())
@@ -49,6 +50,7 @@ pub async fn insert(pool: &SqlitePool, export: &Export) -> AppResult<()> {
     .bind(&export.folder)
     .bind(export.status.as_str())
     .bind(export.include_trashed)
+    .bind(export.include_originals)
     .bind(count(export.assets))
     .bind(count(export.files))
     .bind(count(export.bytes))

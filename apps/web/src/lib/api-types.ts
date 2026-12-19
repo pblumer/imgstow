@@ -316,6 +316,10 @@ export type CreateAlbumRequest = {
 
 export type CreateExport = {
   /**
+   * Full export: also copy every original, verified by checksum (default false).
+   */
+  include_originals?: boolean | null;
+  /**
    * Also export media in the trash (default false).
    */
   include_trashed?: boolean | null;
@@ -468,6 +472,10 @@ export type Export = {
    */
   folder: string;
   id: ExportId;
+  /**
+   * A full export: originals are copied too.
+   */
+  include_originals: boolean;
   include_trashed: boolean;
   job_id: JobId;
   library_id: LibraryId;

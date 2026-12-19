@@ -561,6 +561,8 @@ pub struct Export {
     pub folder: String,
     pub status: ExportStatus,
     pub include_trashed: bool,
+    /// A full export: originals are copied too.
+    pub include_originals: bool,
     /// Media written.
     pub assets: u64,
     /// Files written (data files and XMP sidecars).

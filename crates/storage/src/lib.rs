@@ -472,6 +472,58 @@ fn write_export_file(base: &Path, write: &ExportWrite) -> AppResult<Option<Strin
     }
 }
 
+/// Copies `from` to the new file `to` (full export). Reading problems are
+/// `Ok(Err(reason))`: the copy is removed and the original skipped; writing
+/// problems are errors and end the export.
+fn copy_original(from: &Path, to: &Path, rel: &str) -> AppResult<Result<ExportFileSum, String>> {
+    use std::io::Write;
+    let mut input = match std::fs::File::open(from) {
+        Ok(input) => input,
+        Err(err) => return Ok(Err(format!("the original cannot be read ({err})"))),
+    };
+    let mut output = match std::fs::OpenOptions::new().write(true).create_new(true).open(to) {
+        Ok(output) => output,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok(Err(
+                "a file with this name was already written (names that differ only by case collide on this file system)"
+                    .into(),
+            ));
+        }
+        Err(err) => return Err(io_err("cannot create the copy of an original", err)),
+    };
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; HASH_BUFFER];
+    let mut size = 0u64;
+    loop {
+        let n = match input.read(&mut buffer) {
+            Ok(n) => n,
+            Err(err) => {
+                drop(output);
+                let _ = std::fs::remove_file(to);
+                return Ok(Err(format!("the original cannot be read ({err})")));
+            }
+        };
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        size += n as u64;
+        if let Err(err) = output.write_all(&buffer[..n]) {
+            drop(output);
+            let _ = std::fs::remove_file(to);
+            return Err(io_err("cannot write the copy of an original", err));
+        }
+    }
+    if let Ok(modified) = input.metadata().and_then(|m| m.modified()) {
+        let _ = output.set_modified(modified);
+    }
+    Ok(Ok(ExportFileSum {
+        path: rel.to_owned(),
+        size,
+        sha256: hex::encode(hasher.finalize()),
+    }))
+}
+
 /// Every file below `dir`, flushed and hashed, sorted by relative path.
 fn checksums(dir: &Path) -> AppResult<Vec<ExportFileSum>> {
     let mut out = Vec::new();
@@ -592,6 +644,52 @@ impl StorageProvider for FilesystemStorage {
         let root = root.clone();
         let path = path.clone();
         blocking(move || confined_file(&root, &path)).await
+    }
+
+    async fn copy_into_export(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        dir: &Path,
+        rel: &str,
+    ) -> AppResult<Result<ExportFileSum, String>> {
+        let (root, path, dir, rel) = (root.clone(), path.clone(), dir.to_path_buf(), rel.to_owned());
+        blocking(move || {
+            let from = match confined_file(&root, &path) {
+                Ok(from) => from,
+                Err(AppError::Forbidden(reason)) => return Ok(Err(reason)),
+                Err(err) => return Ok(Err(format!("the original cannot be read ({err})"))),
+            };
+            let target = RelativeMediaPath::new(&rel)
+                .map_err(|e| AppError::InvalidInput(format!("invalid export path '{rel}': {e}")))?;
+            let parent = match confined_parent(&dir, &target) {
+                Ok(parent) => parent,
+                // A file where a folder is needed: names that differ only by case.
+                Err(AppError::Conflict(reason)) => return Ok(Err(reason)),
+                Err(err) => return Err(err),
+            };
+            let to = parent.join(file_name_of(&target)?);
+            copy_original(&from, &to, &rel)
+        })
+        .await
+    }
+
+    async fn flush_export_file(&self, dir: &Path, rel: &str) -> AppResult<()> {
+        let (dir, rel) = (dir.to_path_buf(), rel.to_owned());
+        blocking(move || {
+            let target = RelativeMediaPath::new(&rel)
+                .map_err(|e| AppError::InvalidInput(format!("invalid export path '{rel}': {e}")))?;
+            let parent = confined_parent(&dir, &target)?;
+            let file = parent.join(file_name_of(&target)?);
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&file)
+                .and_then(|f| f.sync_all())
+                .map_err(|e| io_err("cannot flush export file", e))?;
+            sync_dir(&parent).map_err(|e| io_err("cannot flush export folder", e))
+        })
+        .await
     }
 
     async fn read_export_file(&self, folder: &Path, name: &str, max_bytes: u64) -> AppResult<(Vec<u8>, String)> {

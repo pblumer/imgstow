@@ -178,7 +178,10 @@ async fn an_export_is_applied_to_another_library_by_content() {
     )
     .await
     .unwrap();
-    let export = app.start_export(from, out.to_str().unwrap(), false).await.unwrap();
+    let export = app
+        .start_export(from, out.to_str().unwrap(), false, false)
+        .await
+        .unwrap();
     wait(&app, export.job_id).await;
     let export = app.get_export(export.id).await.unwrap();
     let folder = out.join(&export.folder);

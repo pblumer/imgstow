@@ -216,10 +216,11 @@ export class Api {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/exports`);
   }
   /** Starts a metadata export into a new folder inside `parent`. */
-  createExport(library: string, parent: string, includeTrashed: boolean): Promise<Export> {
+  createExport(library: string, parent: string, includeTrashed: boolean, includeOriginals = false): Promise<Export> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/exports`, {
       parent,
       include_trashed: includeTrashed,
+      include_originals: includeOriginals,
     });
   }
   getExport(id: string): Promise<Export> {
