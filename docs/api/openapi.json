@@ -4,7 +4,8 @@
     "title": "imgstow API",
     "description": "Local and self-hosted HTTP API of imgstow. State-changing requests need the header `X-Imgstow-Request: 1`; all endpoints except health and session need the session cookie.",
     "license": {
-      "name": ""
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
     },
     "version": "0.1.0-m0"
   },
