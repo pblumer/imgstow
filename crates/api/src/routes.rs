@@ -13,6 +13,7 @@ use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::apply_export::{ApplyExportSummary, ApplyMode};
 use imgstow_application::events::{AppEvent, Delivery};
+use imgstow_application::metrics::MetricsReport;
 use imgstow_application::model::Export;
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
@@ -163,6 +164,15 @@ pub async fn system(State(state): State<ApiState>) -> Json<SystemInfo> {
         media_roots,
         tools: state.app.media_tools().await,
     })
+}
+
+/// Runtime metrics since the start: limits, thumbnail cache hit ratio and size,
+/// processing times (median, p95), catalog round trips and the memory peak.
+#[utoipa::path(get, path = "/api/v1/system/metrics", tag = "system",
+    responses((status = 200, body = MetricsReport)),
+    security(("session" = [])))]
+pub async fn metrics(State(state): State<ApiState>) -> Json<MetricsReport> {
+    Json(state.app.metrics())
 }
 
 // ----- libraries and folders ---------------------------------------------------

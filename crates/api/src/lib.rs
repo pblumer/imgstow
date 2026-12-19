@@ -41,6 +41,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
 
     let protected = Router::new()
         .route("/system", get(routes::system))
+        .route("/system/metrics", get(routes::metrics))
         .route("/libraries", get(routes::list_libraries).post(routes::create_library))
         .route("/libraries/{library_id}", patch(routes::update_library))
         .route(

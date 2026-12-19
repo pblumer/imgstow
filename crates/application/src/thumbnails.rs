@@ -5,11 +5,21 @@ use crate::error::{AppError, AppResult};
 use crate::model::{DerivativeRecord, DerivativeStatus};
 use crate::service::App;
 use imgstow_domain::{AssetId, LibraryId};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::OwnedSemaphorePermit;
 
 /// Longer edge of grid thumbnails in pixels.
 pub const THUMBNAIL_EDGE: u32 = 320;
+
+/// New thumbnails between two checks of the cache size.
+const RENDERS_PER_CHECK: u64 = 200;
+/// A cached thumbnail used again is marked as recently used at most this often
+/// (one metadata write instead of one per request).
+const TOUCH_AFTER: Duration = Duration::from_secs(3600);
+/// Eviction removes thumbnails until the cache is at this share of the budget.
+const EVICT_TO_PERCENT: u64 = 90;
 
 impl App {
     fn thumbnail_path(&self, library: LibraryId, sha256: &str, edge: u32) -> PathBuf {
@@ -23,8 +33,21 @@ impl App {
             .join(format!("{sha256}-{edge}.jpg"))
     }
 
-    /// Returns the path of a cached thumbnail, rendering it on demand.
+    /// Returns the path of a cached thumbnail, rendering it on demand. A cached
+    /// thumbnail never waits for a render slot.
     pub async fn thumbnail(&self, asset: AssetId) -> AppResult<PathBuf> {
+        if let Some((root, _, sha256, _)) = self.inner.catalog.readable_location(asset).await?
+            && sha256.len() >= 2
+            && sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            let cached = self.thumbnail_path(root.library_id, &sha256, THUMBNAIL_EDGE);
+            if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
+                self.inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
+                let path = cached.clone();
+                tokio::task::spawn_blocking(move || touch(&path));
+                return Ok(cached);
+            }
+        }
         let permit = self
             .inner
             .thumbnail_slots
@@ -52,8 +75,10 @@ impl App {
         }
         let output = self.thumbnail_path(root.library_id, &sha256, edge);
         if tokio::fs::try_exists(&output).await.unwrap_or(false) {
+            // Rendered by another request while this one waited for a slot.
             return Ok(output);
         }
+        inner.metrics.thumbnail_misses.fetch_add(1, Ordering::Relaxed);
 
         let variant = format!("thumb-{edge}");
         let generator = inner.renderer.generator();
@@ -75,11 +100,16 @@ impl App {
         tokio::fs::create_dir_all(parent).await.map_err(AppError::internal)?;
         let temp = parent.join(format!(".{}.{}.tmp.jpg", sha256, imgstow_domain::JobId::new()));
 
+        let started = Instant::now();
         let result = inner.renderer.render(&source, format, edge, &temp).await;
         drop(permit);
+        crate::metrics::Metrics::time(&inner.metrics.thumbnail_render, started.elapsed());
         match result {
             Ok(()) => {
                 tokio::fs::rename(&temp, &output).await.map_err(AppError::internal)?;
+                if inner.renders_since_check.fetch_add(1, Ordering::Relaxed) + 1 >= RENDERS_PER_CHECK {
+                    self.check_cache_budget();
+                }
                 inner
                     .catalog
                     .put_derivative(
@@ -117,5 +147,179 @@ impl App {
                 Err(err)
             }
         }
+    }
+}
+
+impl App {
+    /// Keeps the thumbnail cache within its budget in the background; at most
+    /// one check runs at a time. Also measures the cache size for the metrics.
+    pub fn check_cache_budget(&self) {
+        let inner = &self.inner;
+        if inner.cache_check.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        inner.renders_since_check.store(0, Ordering::Relaxed);
+        let app = self.clone();
+        tokio::spawn(async move {
+            let dir = app.inner.config.cache_dir.clone();
+            let budget = app.inner.config.cache_budget_bytes;
+            match tokio::task::spawn_blocking(move || enforce_budget(&dir, budget)).await {
+                Ok(outcome) => {
+                    let m = &app.inner.metrics;
+                    m.cache_bytes.store(outcome.bytes_after, Ordering::Relaxed);
+                    m.cache_evicted_files
+                        .fetch_add(outcome.evicted_files, Ordering::Relaxed);
+                    m.cache_evicted_bytes
+                        .fetch_add(outcome.evicted_bytes, Ordering::Relaxed);
+                    if outcome.evicted_files > 0 {
+                        tracing::info!(
+                            files = outcome.evicted_files,
+                            bytes = outcome.evicted_bytes,
+                            "removed least recently used thumbnails to stay within the cache budget"
+                        );
+                    }
+                }
+                Err(err) => tracing::warn!(error = %err, "thumbnail cache check failed"),
+            }
+            app.inner.cache_check.store(false, Ordering::Release);
+        });
+    }
+}
+
+/// Marks a cached thumbnail as recently used (its modification time), unless
+/// that happened within [`TOUCH_AFTER`].
+fn touch(path: &Path) {
+    let Ok(meta) = std::fs::metadata(path) else { return };
+    let now = SystemTime::now();
+    if meta
+        .modified()
+        .is_ok_and(|m| now.duration_since(m).unwrap_or_default() < TOUCH_AFTER)
+    {
+        return;
+    }
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(now);
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Eviction {
+    pub(crate) bytes_after: u64,
+    pub(crate) evicted_files: u64,
+    pub(crate) evicted_bytes: u64,
+}
+
+/// Measures the thumbnails below `cache_dir/<library>/thumbnails` and, when
+/// they exceed `budget` (0: no limit), removes the least recently used ones
+/// until they take at most [`EVICT_TO_PERCENT`] of it. Only finished
+/// thumbnails (`*.jpg`, not hidden temporary files) are considered; nothing
+/// outside the cache is touched.
+pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    let Ok(libraries) = std::fs::read_dir(cache_dir) else {
+        return Eviction::default();
+    };
+    for library in libraries.flatten() {
+        let Ok(shards) = std::fs::read_dir(library.path().join("thumbnails")) else {
+            continue;
+        };
+        for shard in shards.flatten() {
+            let Ok(entries) = std::fs::read_dir(shard.path()) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.starts_with('.') || !name.ends_with(".jpg") {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else { continue };
+                if meta.is_file() {
+                    files.push((
+                        meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                        meta.len(),
+                        entry.path(),
+                    ));
+                }
+            }
+        }
+    }
+    let mut bytes: u64 = files.iter().map(|f| f.1).sum();
+    let mut outcome = Eviction::default();
+    if budget == 0 || bytes <= budget {
+        outcome.bytes_after = bytes;
+        return outcome;
+    }
+    let target = budget / 100 * EVICT_TO_PERCENT;
+    files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    for (_, len, path) in files {
+        if bytes <= target {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            bytes -= len;
+            outcome.evicted_files += 1;
+            outcome.evicted_bytes += len;
+        }
+    }
+    outcome.bytes_after = bytes;
+    outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(dir: &Path, name: &str, len: usize, age_secs: u64) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![0u8; len]).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(age_secs))
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn the_least_recently_used_thumbnails_go_first() {
+        let dir = std::env::temp_dir().join(format!("imgstow-evict-{}", imgstow_domain::JobId::new()));
+        let oldest = put(&dir, "lib/thumbnails/aa/aa1-320.jpg", 400, 4000);
+        let old = put(&dir, "lib/thumbnails/bb/bb1-320.jpg", 400, 3000);
+        let recent = put(&dir, "lib/thumbnails/cc/cc1-320.jpg", 400, 10);
+        let temp = put(&dir, "lib/thumbnails/aa/.aa2.x.tmp.jpg", 5000, 9000);
+        let other = put(&dir, "lib/previews/aa/aa1-2048.jpg", 5000, 9000);
+
+        // Within the budget (or without one) nothing is removed.
+        assert_eq!(enforce_budget(&dir, 0).bytes_after, 1200);
+        assert_eq!(enforce_budget(&dir, 1200).evicted_files, 0);
+
+        // 1200 bytes against a budget of 1000: down to at most 900, oldest first.
+        let outcome = enforce_budget(&dir, 1000);
+        assert_eq!(
+            outcome,
+            Eviction {
+                bytes_after: 800,
+                evicted_files: 1,
+                evicted_bytes: 400
+            }
+        );
+        assert!(!oldest.exists());
+        assert!(old.exists() && recent.exists(), "more recently used thumbnails stay");
+        // A smaller budget removes the next oldest.
+        assert_eq!(enforce_budget(&dir, 500).evicted_files, 1);
+        assert!(!old.exists() && recent.exists());
+        assert!(
+            temp.exists() && other.exists(),
+            "temporary and other files are not touched"
+        );
+
+        // Touching marks a thumbnail as used now.
+        let again = put(&dir, "lib/thumbnails/dd/dd1-320.jpg", 10, 99_999);
+        touch(&again);
+        let age = SystemTime::now()
+            .duration_since(std::fs::metadata(&again).unwrap().modified().unwrap())
+            .unwrap_or_default();
+        assert!(age < Duration::from_secs(60));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

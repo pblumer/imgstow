@@ -84,6 +84,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 2,
             scan_concurrency: 4,
+            cache_budget_bytes: 0,
         },
     );
     let security = SecurityConfig::loopback(HOST.parse().unwrap(), AccessKey::from_secret(KEY).unwrap());
@@ -978,6 +979,21 @@ async fn media_slice_over_http() {
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(reply.error_code(), "unsupported");
+
+    // Metrics count what happened so far (PERF-05).
+    let metrics = send(r, Method::GET, "/api/v1/system/metrics", Req::default().cookie(&cookie))
+        .await
+        .json();
+    assert_eq!(metrics["limits"]["scan_workers"], 4);
+    let thumbs = &metrics["thumbnails"];
+    assert!(thumbs["hits"].as_u64().unwrap() >= 1, "{metrics}");
+    assert!(thumbs["misses"].as_u64().unwrap() >= 1, "{metrics}");
+    assert!(thumbs["render"]["count"].as_u64().unwrap() >= 1, "{metrics}");
+    assert!(metrics["scan_files"]["count"].as_u64().unwrap() >= 2, "{metrics}");
+    assert!(metrics["scan_files"]["median_ms"].is_number(), "{metrics}");
+    assert!(metrics["db_round_trips"].as_u64().unwrap() > 0, "{metrics}");
+    let reply = send(r, Method::GET, "/api/v1/system/metrics", Req::default()).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
 
     // The thumbnail needs a session too.
     let reply = send(r, Method::GET, &uri, Req::default()).await;

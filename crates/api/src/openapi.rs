@@ -32,6 +32,7 @@ use utoipa::{Modify, OpenApi};
         routes::login,
         routes::logout,
         routes::system,
+        routes::metrics,
         routes::list_libraries,
         routes::create_library,
         routes::list_folders,
@@ -88,6 +89,8 @@ use utoipa::{Modify, OpenApi};
     ),
     components(schemas(
         ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
+        imgstow_application::metrics::MetricsReport, imgstow_application::metrics::Limits, imgstow_application::metrics::Timing,
+        imgstow_application::metrics::ThumbnailMetrics, imgstow_application::metrics::CacheMetrics,
         Library, CreateLibrary, AddFolder, StorageRoot, imgstow_domain::ScanFilter, FolderNode, ProviderKind, Job, JobKind, JobItemIssue, IssueSeverity,
         AssetPage, AssetSummary, AssetDetail, AssetLocationView, Timeline, DayCount, TimelineOrder, KindFilter,
         AssetChangeRequest, AssetVersion, BatchUpdateResult, TagCount, Flag,

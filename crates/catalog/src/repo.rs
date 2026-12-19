@@ -423,6 +423,10 @@ fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
 
 #[async_trait]
 impl CatalogRepository for SqliteCatalog {
+    fn round_trips(&self) -> u64 {
+        self.round_trips.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     async fn create_library(&self, library: &Library) -> AppResult<()> {
         sqlx::query("INSERT INTO libraries (id, name, trash_retention_days, created_at) VALUES (?1, ?2, ?3, ?4)")
             .bind(library.id.to_string())

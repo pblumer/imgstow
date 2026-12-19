@@ -96,6 +96,7 @@ async fn env() -> Env {
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 1,
             scan_concurrency: 2,
+            cache_budget_bytes: 0,
         },
     );
     let library = app.create_library("Test").await.unwrap().id;

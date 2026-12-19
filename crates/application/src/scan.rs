@@ -101,7 +101,9 @@ pub(crate) async fn run_scan(
                     progress.discovered += 1;
                     let (app, root, inserts) = (app.clone(), root.clone(), inserts.clone());
                     tasks.spawn(async move {
+                        let started = std::time::Instant::now();
                         let result = process_file(&app, job, &root, &file, &inserts).await;
+                        crate::metrics::Metrics::time(&app.inner.metrics.scan_file, started.elapsed());
                         (file, result)
                     });
                 }

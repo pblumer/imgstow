@@ -221,8 +221,10 @@ export and roundtrip (ADR 0023, branch `claude/m1-albums-list`). Merged as PR #1
 Smart album criterion "import source" (source folders of imports, ADR 0014 update,
 branch `claude/m1-import-source`). List view (grid/list switch, `claude/m1-list-view`), which completes item 13.
 Scan pause/resume with per-file checkpoints and filter rules per folder (ADR 0024,
-migration 0015, branch `claude/m1-scan-control`); the watcher and PERF-05 limits/metrics
-of item 14 are still open.
+migration 0015, branch `claude/m1-scan-control`), merged as PR #20. Resource limits (`--scan-workers`, `--thumbnail-workers`,
+`--cache-size-mb`), LRU thumbnail cache budget and runtime metrics (`/system/metrics`,
+settings "Performance"; ADR 0025, branch `claude/m1-perf-limits`); the folder watcher of
+item 14 is still open.
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).

@@ -125,7 +125,9 @@ Order chosen by risk and dependency:
 14. Scans: pause and resume with checkpoints, include/exclude filters (LIB-01.4, DONE:
     ADR 0024; paused and interrupted scans continue as the same job, filter rules per
     folder never mark left-out media missing), a watcher where reliable (LIB-01.4);
-    configurable worker and cache limits, metrics (PERF-05).
+    configurable worker and cache limits, metrics (PERF-05, DONE: ADR 0025; worker
+    options, LRU thumbnail cache budget, cached thumbnails without waiting, metrics
+    endpoint and settings view).
 15. Managed storage: removing files from managed folders through the journal
     (LIB-03.6), free space, permission and volume checks before writing (STO-01.2).
 16. Integrity report with safe repair suggestions (OPS-01.3).
@@ -277,7 +279,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | PERF-02 | Warm start < 2 s to usable library (documented hardware) | M1 | Verified on the reference laptop: 19–24 ms to the first timeline page with 100'000 media (41–51 ms under load); desktop window start not measured separately |
 | PERF-03 | Search p95 < 200 ms on 100k | M1 | Verified: text search p95 36–124 ms over HTTP on 100'000 real files, filters ≤ 67 ms; under heavy machine load a term that matches every medium reached 279 ms (poc-results) |
 | PERF-04 | 60 FPS scrolling with cached thumbnails | M1 | Verified in headless Chromium: 100k grid with real cached thumbnails, p95 frame 16.7–16.8 ms, no frame over 25 ms (`tests/benchmarks/scroll.mjs`); a reference device with GPU and the desktop WebViews open |
-| PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | In Progress |
+| PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | Implemented (ADR 0025): worker and cache options, LRU budget, metrics; memory peak on Linux only |
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
 | QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |

@@ -27,6 +27,7 @@ import type {
   SessionState,
   SmartAlbum,
   SmartRule,
+  MetricsReport,
   ScanFilter,
   StorageRoot,
   SystemInfo,
@@ -170,6 +171,9 @@ export class Api {
   }
   system(): Promise<SystemInfo> {
     return this.request('GET', '/system');
+  }
+  metrics(): Promise<MetricsReport> {
+    return this.request('GET', '/system/metrics');
   }
   libraries(): Promise<Library[]> {
     return this.request('GET', '/libraries');

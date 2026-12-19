@@ -89,6 +89,7 @@ async fn env_with(files: &[&str], metadata: Arc<dyn MetadataReader>) -> Env {
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 2,
             scan_concurrency: 4,
+            cache_budget_bytes: 0,
         },
     );
     let library = app.create_library("Test").await.unwrap().id;
@@ -345,6 +346,7 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
             cache_dir: data.path().join("cache"),
             thumbnail_concurrency: 1,
             scan_concurrency: 4,
+            cache_budget_bytes: 0,
         },
     );
     let library = app.create_library("T").await.unwrap().id;

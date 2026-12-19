@@ -32,6 +32,9 @@ pub struct AppConfig {
     pub thumbnail_concurrency: usize,
     /// Maximum number of files a scan hashes and reads metadata of at the same time.
     pub scan_concurrency: usize,
+    /// The thumbnail cache is kept below this size, least recently used first
+    /// (0: no limit; ADR 0025).
+    pub cache_budget_bytes: u64,
 }
 
 pub(crate) struct Inner {
@@ -44,6 +47,11 @@ pub(crate) struct Inner {
     /// Running jobs asked to pause (their token is cancelled too).
     pub(crate) pausing: Mutex<std::collections::HashSet<JobId>>,
     pub(crate) thumbnail_slots: Arc<Semaphore>,
+    pub(crate) metrics: crate::metrics::Metrics,
+    /// Renders since the cache size was last checked; a check is running when
+    /// `cache_check` is set.
+    pub(crate) renders_since_check: std::sync::atomic::AtomicU64,
+    pub(crate) cache_check: std::sync::atomic::AtomicBool,
     pub(crate) events: tokio::sync::broadcast::Sender<crate::events::AppEvent>,
     /// Cancelled when the host shuts down: ends open event streams, which would
     /// otherwise keep a graceful shutdown waiting forever.
@@ -77,6 +85,9 @@ impl App {
                 running: Mutex::new(HashMap::new()),
                 pausing: Mutex::new(std::collections::HashSet::new()),
                 thumbnail_slots: Arc::new(Semaphore::new(slots)),
+                metrics: crate::metrics::Metrics::default(),
+                renders_since_check: std::sync::atomic::AtomicU64::new(0),
+                cache_check: std::sync::atomic::AtomicBool::new(false),
                 events: tokio::sync::broadcast::channel(crate::events::EVENT_BUFFER).0,
                 events_closed: CancellationToken::new(),
             }),
@@ -110,6 +121,19 @@ impl App {
 
     pub fn config(&self) -> &AppConfig {
         &self.inner.config
+    }
+
+    /// Runtime metrics since the start (PERF-05).
+    pub fn metrics(&self) -> crate::metrics::MetricsReport {
+        let config = &self.inner.config;
+        self.inner.metrics.report(
+            crate::metrics::Limits {
+                scan_workers: config.scan_concurrency.max(1),
+                thumbnail_workers: config.thumbnail_concurrency.max(1),
+                cache_budget_bytes: config.cache_budget_bytes,
+            },
+            self.inner.catalog.round_trips(),
+        )
     }
 
     // ----- libraries -------------------------------------------------------

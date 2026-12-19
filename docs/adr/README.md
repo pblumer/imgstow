@@ -31,6 +31,7 @@ corrections are fine.
 | [0022](0022-applying-an-export-to-a-library.md) | Applying an export to a library | Accepted |
 | [0023](0023-manual-album-order-and-covers.md) | Manual album order and covers | Accepted |
 | [0024](0024-scan-pause-resume-and-filter-rules.md) | Scan pause and resume, and filter rules per folder | Accepted |
+| [0025](0025-resource-limits-cache-budget-and-metrics.md) | Resource limits, thumbnail cache budget and metrics | Accepted |
 
 Template:
 

@@ -319,6 +319,19 @@ export type BatchUpdateResult = {
   updated: AssetVersion[];
 };
 
+export type CacheMetrics = {
+  budget_bytes: number;
+  /**
+   * Size of the thumbnail cache at its last check.
+   */
+  bytes: number;
+  evicted_bytes: number;
+  /**
+   * Thumbnails removed to stay within the budget since the start.
+   */
+  evicted_files: number;
+};
+
 /**
  * A camera model with its make and the number of media taken with it.
  */
@@ -762,6 +775,24 @@ export type Library = {
 export type LibraryId = string;
 
 /**
+ * Configured limits, as reported with the metrics.
+ */
+export type Limits = {
+  /**
+   * Size the thumbnail cache is kept below (0: no limit).
+   */
+  cache_budget_bytes: number;
+  /**
+   * Files a scan or import processes at the same time.
+   */
+  scan_workers: number;
+  /**
+   * Thumbnails rendered at the same time.
+   */
+  thumbnail_workers: number;
+};
+
+/**
  * Identifier of one physical copy (file or object) of an asset.
  */
 export type LocationId = string;
@@ -785,6 +816,28 @@ export type LoginRequest = {
 export type MediaFormat = "jpeg" | "png" | "webp" | "tiff" | "heif" | "avif" | "gif" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" | "mp4" | "mov" | "mkv" | "webm" | "avi";
 
 export type MediaKind = "image" | "raw" | "video";
+
+/**
+ * Runtime metrics since the start of the application.
+ */
+export type MetricsReport = {
+  cache: CacheMetrics;
+  /**
+   * Catalog database round trips: statements outside a transaction and
+   * transactions, each counted once.
+   */
+  db_round_trips: number;
+  limits: Limits;
+  /**
+   * Peak resident memory of the process, where the platform reports it.
+   */
+  memory_peak_bytes?: number | null;
+  /**
+   * Processing time per file in scans (stat check, hash and metadata as needed).
+   */
+  scan_files: Timing;
+  thumbnails: ThumbnailMetrics;
+};
 
 /**
  * Whether an original can be read now.
@@ -960,6 +1013,22 @@ export type TagCount = {
   path: string;
 };
 
+export type ThumbnailMetrics = {
+  hit_ratio?: number | null;
+  /**
+   * Thumbnails served from the cache.
+   */
+  hits: number;
+  /**
+   * Thumbnails that had to be rendered (or could not be).
+   */
+  misses: number;
+  /**
+   * Render time per thumbnail.
+   */
+  render: Timing;
+};
+
 /**
  * Shape of a timeline: the days with media and their counts. Clients use it
  * for group headers, the scroll height and random access ([`PageStart::Day`]).
@@ -975,6 +1044,21 @@ export type Timeline = {
  * (ADR 0011); `manual` follows an album's own order (ADR 0023).
  */
 export type TimelineOrder = "newest" | "oldest" | "manual";
+
+export type Timing = {
+  /**
+   * Measurements since the start.
+   */
+  count: number;
+  /**
+   * Median of the recent measurements, in milliseconds.
+   */
+  median_ms?: number | null;
+  /**
+   * 95th percentile of the recent measurements, in milliseconds.
+   */
+  p95_ms?: number | null;
+};
 
 /**
  * Availability of an external media tool.
