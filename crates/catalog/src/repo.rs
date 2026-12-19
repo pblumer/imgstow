@@ -1571,6 +1571,35 @@ impl CatalogRepository for SqliteCatalog {
         crate::trash::finish_file_deletion(&self.pool, id, state, message).await
     }
 
+    async fn root_files(&self, root: StorageRootId, after: Option<&str>, limit: u32) -> AppResult<Vec<CatalogedFile>> {
+        crate::integrity::root_files(&self.pool, root, after, limit).await
+    }
+
+    async fn other_copy(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        except: LocationId,
+    ) -> AppResult<Option<(String, String)>> {
+        crate::integrity::other_copy(&self.pool, library, sha256, except).await
+    }
+
+    async fn insert_findings(&self, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()> {
+        crate::integrity::insert_findings(&self.pool, job, findings).await
+    }
+
+    async fn findings(&self, job: JobId, kind: Option<FindingKind>, limit: u32) -> AppResult<Vec<IntegrityFinding>> {
+        crate::integrity::findings(&self.pool, job, kind, limit).await
+    }
+
+    async fn finding_counts(&self, job: JobId) -> AppResult<Vec<FindingCount>> {
+        crate::integrity::finding_counts(&self.pool, job).await
+    }
+
+    async fn quick_check(&self) -> AppResult<Vec<String>> {
+        crate::integrity::quick_check(&self.pool).await
+    }
+
     async fn file_deletions(&self, library: LibraryId, limit: u32) -> AppResult<Vec<FileDeletionEntry>> {
         crate::trash::file_deletions(&self.pool, library, limit).await
     }

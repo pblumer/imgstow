@@ -738,3 +738,103 @@ async fn journal(env: &Env) -> Vec<(String, String)> {
     rows.reverse();
     rows
 }
+
+#[tokio::test]
+async fn the_integrity_report_finds_problems_and_changes_nothing() {
+    use imgstow_application::model::FindingKind;
+    let env = env().await;
+    for (i, name) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+        put(
+            &env.source(),
+            &format!("DCIM/{name}.jpg"),
+            format!("photo {name}").as_bytes(),
+            i as u32 + 1,
+        );
+    }
+    let import = plan(&env, ImportLayout::Flat).await;
+    let (_, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded);
+    let media = media_by_name(&env).await;
+
+    // A clean library has nothing to report.
+    let check = env.app.start_integrity_check(env.library, true).await.unwrap();
+    let done = wait(&env.app, check.id).await;
+    assert_eq!(done.status, JobStatus::Succeeded, "{:?}", done.message);
+    assert!(
+        env.app
+            .integrity_report(check.id, None, 100)
+            .await
+            .unwrap()
+            .findings
+            .is_empty()
+    );
+
+    // a: gone (its source copy is not a library folder: no other copy).
+    fs::remove_file(&media["a.jpg"].1).unwrap();
+    // b: edited by another program.
+    fs::write(&media["b.jpg"].1, b"edited elsewhere, longer").unwrap();
+    // c: same size and time, other content (bit rot).
+    let c = &media["c.jpg"].1;
+    let time = fs::metadata(c).unwrap().modified().unwrap();
+    fs::write(c, b"photo X").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(c)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    // An unknown media file next to them.
+    fs::write(env.target().join("stray.jpg"), b"not cataloged").unwrap();
+    let before = snapshot(&env.target());
+    let assets_before = library_total(&env).await;
+
+    let check = env.app.start_integrity_check(env.library, true).await.unwrap();
+    let done = wait(&env.app, check.id).await;
+    assert_eq!(done.status, JobStatus::CompletedWithErrors);
+    let report = env.app.integrity_report(check.id, None, 100).await.unwrap();
+    let mut found: Vec<(FindingKind, String)> = report
+        .findings
+        .iter()
+        .map(|f| (f.kind, f.relative_path.clone().unwrap_or_default()))
+        .map(|(k, p)| (k, p.rsplit('/').next().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            (FindingKind::Missing, "a.jpg".into()),
+            (FindingKind::Changed, "b.jpg".into()),
+            (FindingKind::Damaged, "c.jpg".into()),
+            (FindingKind::Unlisted, "stray.jpg".into()),
+        ]
+    );
+    assert!(report.findings.iter().all(|f| !f.suggestion.is_empty()));
+    assert_eq!(report.counts.iter().map(|c| c.count).sum::<u64>(), 4);
+    let only_missing = env
+        .app
+        .integrity_report(check.id, Some(FindingKind::Missing), 100)
+        .await
+        .unwrap();
+    assert_eq!(only_missing.findings.len(), 1);
+
+    // Without content verification the damaged file is not read.
+    let quick = env.app.start_integrity_check(env.library, false).await.unwrap();
+    wait(&env.app, quick.id).await;
+    let report = env.app.integrity_report(quick.id, None, 100).await.unwrap();
+    assert!(report.findings.iter().all(|f| f.kind != FindingKind::Damaged));
+
+    // Another drive mounted at the managed folder's place: files are not compared.
+    let marker = env.target().join(".imgstow/root-id");
+    let original = fs::read_to_string(&marker).unwrap();
+    fs::write(&marker, "another-root\n").unwrap();
+    let foreign = env.app.start_integrity_check(env.library, false).await.unwrap();
+    wait(&env.app, foreign.id).await;
+    let report = env.app.integrity_report(foreign.id, None, 100).await.unwrap();
+    let kinds: Vec<_> = report.findings.iter().map(|f| f.kind).collect();
+    assert_eq!(kinds, vec![FindingKind::ForeignFolder]);
+    fs::write(&marker, original).unwrap();
+
+    // Nothing was changed: not the files, not the catalog.
+    assert_eq!(snapshot(&env.target()), before);
+    assert_eq!(library_total(&env).await, assets_before);
+}

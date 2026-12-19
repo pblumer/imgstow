@@ -120,6 +120,17 @@ erDiagram
         int modified_at_ns
         text excluded_at
     }
+    integrity_findings {
+        int id PK
+        text job_id FK
+        text kind "catalog | offline | foreign_folder | missing | changed | damaged | unlisted"
+        text storage_root_id
+        text relative_path
+        text asset_id
+        text detail
+        text suggestion
+        text created_at
+    }
     file_deletions {
         int id PK
         text library_id FK
@@ -208,6 +219,7 @@ erDiagram
 | `search_docs` | `UNIQUE (asset_id)`; FTS5 `search_index` (trigram, diacritics removed) over `text` | text search; triggers on assets, locations, tags, albums keep it current (ADR 0020) |
 | `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
 | `file_deletions` | `file_deletions_planned (id) WHERE state = 'planned'` | journal of files deleted from managed folders; open rows closed at start (ADR 0028) |
+| `integrity_findings` | `integrity_findings_job (job_id, kind, id)` | findings of read-only integrity checks, removed with their job (ADR 0029) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
 | all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |
 

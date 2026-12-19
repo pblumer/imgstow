@@ -566,6 +566,16 @@ export type FileDeletionEntry = {
   storage_root_id: StorageRootId;
 };
 
+export type FindingCount = {
+  count: number;
+  kind: FindingKind;
+};
+
+/**
+ * What an integrity check can find (ADR 0029).
+ */
+export type FindingKind = "catalog" | "offline" | "foreign_folder" | "missing" | "changed" | "damaged" | "unlisted";
+
 /**
  * Pick/reject decision while culling.
  */
@@ -732,6 +742,39 @@ export type ImportSummary = {
   videos: number;
 };
 
+export type IntegrityCheckRequest = {
+  /**
+   * Also read every present file and compare its SHA-256 (slow).
+   */
+  verify_content?: boolean | null;
+};
+
+/**
+ * One finding of an integrity check, with a safe suggestion.
+ */
+export type IntegrityFinding = {
+  asset_id?: AssetId | null;
+  /**
+   * What was found.
+   */
+  detail: string;
+  kind: FindingKind;
+  relative_path?: string | null;
+  storage_root_id?: StorageRootId | null;
+  /**
+   * What can be done about it; nothing is done automatically.
+   */
+  suggestion: string;
+};
+
+/**
+ * Findings of an integrity check: counts per kind and the first findings.
+ */
+export type IntegrityReport = {
+  counts: FindingCount[];
+  findings: IntegrityFinding[];
+};
+
 export type IssueSeverity = "warning" | "error";
 
 export type Job = {
@@ -770,7 +813,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity";
 
 /**
  * Lifecycle state of a durable job.

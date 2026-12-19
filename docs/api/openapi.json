@@ -1016,6 +1016,70 @@
         ]
       }
     },
+    "/api/v1/jobs/{job_id}/integrity-report": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Findings of an integrity check: counts per kind and the findings.",
+        "operationId": "integrity_report",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only findings of this kind.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FindingKind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of findings (1 to 1000, default 200).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrityReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/jobs/{job_id}/issues": {
       "get": {
         "tags": [
@@ -2689,6 +2753,70 @@
           },
           "503": {
             "description": "The managed folder is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/integrity-checks": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Starts an integrity check of the library's catalog and folders. It only\nreads: nothing is changed, findings come with suggestions (OPS-01.3).",
+        "operationId": "start_integrity_check",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrityCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A check of this library is already running",
             "content": {
               "application/json": {
                 "schema": {
@@ -5154,6 +5282,36 @@
           }
         }
       },
+      "FindingCount": {
+        "type": "object",
+        "required": [
+          "kind",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FindingKind"
+          }
+        }
+      },
+      "FindingKind": {
+        "type": "string",
+        "description": "What an integrity check can find (ADR 0029).",
+        "enum": [
+          "catalog",
+          "offline",
+          "foreign_folder",
+          "missing",
+          "changed",
+          "damaged",
+          "unlisted"
+        ]
+      },
       "Flag": {
         "type": "string",
         "description": "Pick/reject decision while culling.",
@@ -5576,6 +5734,86 @@
           }
         }
       },
+      "IntegrityCheckRequest": {
+        "type": "object",
+        "properties": {
+          "verify_content": {
+            "type": "boolean",
+            "description": "Also read every present file and compare its SHA-256 (slow)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "IntegrityFinding": {
+        "type": "object",
+        "description": "One finding of an integrity check, with a safe suggestion.",
+        "required": [
+          "kind",
+          "detail",
+          "suggestion"
+        ],
+        "properties": {
+          "asset_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "description": "What was found."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FindingKind"
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "storage_root_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageRootId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "What can be done about it; nothing is done automatically."
+          }
+        }
+      },
+      "IntegrityReport": {
+        "type": "object",
+        "description": "Findings of an integrity check: counts per kind and the first findings.",
+        "required": [
+          "counts",
+          "findings"
+        ],
+        "properties": {
+          "counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingCount"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrityFinding"
+            }
+          }
+        }
+      },
       "IssueSeverity": {
         "type": "string",
         "enum": [
@@ -5715,7 +5953,8 @@
           "import_plan",
           "import",
           "export",
-          "apply_export"
+          "apply_export",
+          "integrity"
         ]
       },
       "JobStatus": {

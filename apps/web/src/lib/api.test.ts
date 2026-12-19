@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody } from './api';
-import { eventsUrl, upsertJob } from './api';
+import { eventsUrl, mergeJobs, upsertJob } from './api';
 
 type Call = { input: string; init: RequestInit | undefined };
 
@@ -122,6 +122,16 @@ describe('job events', () => {
       ['b', 'succeeded'],
     ]);
     expect(list[0]!.status).toBe('running');
+  });
+
+  it('keeps finished jobs finished when a fetched list is older', () => {
+    const current = [job('b', 'succeeded'), job('a', 'running')];
+    const fetched = [job('b', 'running'), job('a', 'succeeded'), job('c', 'failed')];
+    expect(mergeJobs(current, fetched).map((j) => [j.id, j.status])).toEqual([
+      ['b', 'succeeded'],
+      ['a', 'succeeded'],
+      ['c', 'failed'],
+    ]);
   });
 
   it('keeps the final state when an older running snapshot arrives late', () => {

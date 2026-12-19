@@ -286,6 +286,20 @@ pub trait CatalogRepository: Send + Sync {
     async fn plan_file_deletions(&self, library: LibraryId, copies: &[ManagedCopy]) -> AppResult<Vec<i64>>;
     /// Closes a journaled deletion: `deleted`, `gone`, `kept` or `failed`.
     async fn finish_file_deletion(&self, id: i64, state: &str, message: Option<&str>) -> AppResult<()>;
+    /// Cataloged files of a root in path order, after `after` (integrity check).
+    async fn root_files(&self, root: StorageRootId, after: Option<&str>, limit: u32) -> AppResult<Vec<CatalogedFile>>;
+    /// Another present copy with this content in the library: folder name and path.
+    async fn other_copy(
+        &self,
+        library: LibraryId,
+        sha256: &str,
+        except: LocationId,
+    ) -> AppResult<Option<(String, String)>>;
+    async fn insert_findings(&self, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()>;
+    async fn findings(&self, job: JobId, kind: Option<FindingKind>, limit: u32) -> AppResult<Vec<IntegrityFinding>>;
+    async fn finding_counts(&self, job: JobId) -> AppResult<Vec<FindingCount>>;
+    /// The database's own consistency check; `["ok"]` when sound.
+    async fn quick_check(&self) -> AppResult<Vec<String>>;
     /// The deletion journal of a library, newest first.
     async fn file_deletions(&self, library: LibraryId, limit: u32) -> AppResult<Vec<FileDeletionEntry>>;
     /// Closes deletions left open by an interrupted run as `failed`.
@@ -456,6 +470,14 @@ pub trait StorageProvider: Send + Sync {
 
     /// Writes the identity marker into the existing work area of a managed root.
     async fn write_root_marker(&self, root: &StorageRoot) -> AppResult<()>;
+
+    /// Size and modification time of a file below a root, `None` when there is
+    /// no regular file (missing, or a link in its place). Links are not followed.
+    async fn stat_file(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+    ) -> AppResult<Option<(u64, Option<time::OffsetDateTime>)>>;
 
     /// Free bytes for this user on the volume holding `dir`; `None` where the
     /// platform is not supported yet.

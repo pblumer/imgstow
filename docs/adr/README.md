@@ -35,6 +35,7 @@ corrections are fine.
 | [0026](0026-periodic-reconciliation.md) | Periodic reconciliation of referenced folders | Accepted |
 | [0027](0027-checks-before-writing-to-storage.md) | Checks before writing to storage | Accepted |
 | [0028](0028-deleting-files-from-managed-folders.md) | Deleting files from managed folders | Accepted |
+| [0029](0029-integrity-report.md) | Integrity report | Accepted |
 
 Template:
 

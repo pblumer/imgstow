@@ -27,6 +27,7 @@ import type {
   SessionState,
   SmartAlbum,
   SmartRule,
+  IntegrityReport,
   MetricsReport,
   PurgePreview,
   ScanFilter,
@@ -175,6 +176,14 @@ export class Api {
   }
   metrics(): Promise<MetricsReport> {
     return this.request('GET', '/system/metrics');
+  }
+  startIntegrityCheck(library: string, verifyContent: boolean): Promise<Job> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/integrity-checks`, {
+      verify_content: verifyContent,
+    });
+  }
+  integrityReport(job: string, limit = 200): Promise<IntegrityReport> {
+    return this.request('GET', `/jobs/${encodeURIComponent(job)}/integrity-report?limit=${limit}`);
   }
   libraries(): Promise<Library[]> {
     return this.request('GET', '/libraries');
@@ -406,6 +415,17 @@ export function eventsUrl(library: string): string {
 }
 
 /** Applies a job update to a list (newest first), replacing an older state. */
+/**
+ * Takes a fetched job list, but keeps the final state of jobs that finished
+ * while the list was on its way (the fetched copy is an older snapshot).
+ */
+export function mergeJobs(current: readonly Job[], fetched: readonly Job[]): Job[] {
+  return fetched.map((job) => {
+    const known = current.find((j) => j.id === job.id);
+    return known && !isActive(known) && isActive(job) ? known : job;
+  });
+}
+
 export function upsertJob(jobs: readonly Job[], job: Job): Job[] {
   const index = jobs.findIndex((j) => j.id === job.id);
   if (index < 0) return [job, ...jobs];

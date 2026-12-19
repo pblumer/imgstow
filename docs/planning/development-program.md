@@ -134,7 +134,8 @@ Order chosen by risk and dependency:
     (LIB-03.6, DONE: ADR 0028; explicit option on removal, marker and size/time
     check, journal `file_deletions`), free space, permission and volume checks before writing (STO-01.2,
     DONE: ADR 0027; identity marker, write probe, free space on Linux/macOS).
-16. Integrity report with safe repair suggestions (OPS-01.3).
+16. Integrity report with safe repair suggestions (OPS-01.3, DONE: ADR 0029;
+    read-only job, findings with suggestions, Settings «Library check»).
 17. Browser upload and drag and drop into a managed folder (IMP-01).
 18. Desktop E2E on Linux (QA-04); needs `tauri-driver` and WebKitWebDriver, to be
     approved by the owner before installing.
@@ -251,7 +252,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | In Progress: threat model, cargo-deny, npm audit; SBOM/notices M7 |
 | OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | In Progress: consistent catalog snapshot (`backup_to`) verified |
 | OPS-01.2 | Verified restore tests, documented backup responsibilities | M5 | | Planned |
-| OPS-01.3 | Reconciliation and integrity report, safe repair suggestions, never delete unknown files | M1 | | In Progress: `integrity_check`; reconciliation verified |
+| OPS-01.3 | Reconciliation and integrity report, safe repair suggestions, never delete unknown files | M1 | | Implemented: read-only integrity job and report (ADR 0029) |
 
 ### Interfaces (§4)
 

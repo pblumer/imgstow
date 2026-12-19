@@ -235,6 +235,10 @@ Merged as PR #23. Deleting files from managed folders on explicit request (LIB-0
 ADR 0028, migration 0017 `file_deletions`, branch `claude/m1-managed-delete`): option in
 the removal confirmation with count and size, marker and size/time check, journal,
 media with a failed deletion stay in the trash. Item 15 complete.
+Merged as PR #24. Integrity report (OPS-01.3, ADR 0029, migration 0018
+`integrity_findings`, branch `claude/m1-integrity`): read-only job comparing catalog and
+folders (missing, changed, damaged with content check, unlisted, offline, foreign
+folder, catalog), findings with suggestions, Settings «Library check». Item 16 complete.
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).
