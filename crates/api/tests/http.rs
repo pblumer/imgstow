@@ -50,6 +50,18 @@ impl ThumbnailRenderer for StubRenderer {
             .await
             .map_err(AppError::internal)
     }
+    async fn render_edit(
+        &self,
+        _file: &Path,
+        _format: MediaFormat,
+        recipe: &imgstow_domain::EditRecipe,
+        max_edge: Option<u32>,
+        output: &Path,
+    ) -> AppResult<()> {
+        // Echoes what reached the renderer.
+        let body = format!("edit {} {:?}", recipe.light.exposure, max_edge);
+        tokio::fs::write(output, body).await.map_err(AppError::internal)
+    }
     async fn tools(&self) -> Vec<ToolStatus> {
         vec![ToolStatus {
             name: "stub".into(),
@@ -980,6 +992,45 @@ async fn media_slice_over_http() {
     .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(reply.error_code(), "unsupported");
+
+    // Edit preview (EDIT-01): the recipe and the size reach the renderer;
+    // invalid recipes and sizes are refused before it runs.
+    let edit_uri = format!("/api/v1/assets/{}/edit-preview", id_of("a.jpg"));
+    let reply = send(
+        r,
+        Method::POST,
+        &edit_uri,
+        Req::spa()
+            .cookie(&cookie)
+            .json(json!({ "recipe": { "version": 1, "light": { "exposure": 1.5 } }, "max_edge": 512 })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.header("content-type"), "image/jpeg");
+    assert_eq!(reply.header("cache-control"), "no-store");
+    assert_eq!(reply.body, b"edit 1.5 Some(512)");
+    for body in [
+        json!({ "recipe": { "version": 1, "light": { "exposure": 9 } } }),
+        json!({ "recipe": { "version": 2 } }),
+        json!({ "recipe": { "version": 1 }, "max_edge": 4000 }),
+        json!({ "recipe": { "version": 1, "light": { "glow": 1 } } }),
+    ] {
+        let reply = send(
+            r,
+            Method::POST,
+            &edit_uri,
+            Req::spa().cookie(&cookie).json(body.clone()),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert!(
+        std::fs::read_dir(env._data.path().join("cache/edit-previews"))
+            .map(|d| d.count())
+            .unwrap_or(0)
+            == 0,
+        "edit previews are not kept"
+    );
 
     // Metrics count what happened so far (PERF-05).
     let metrics = send(r, Method::GET, "/api/v1/system/metrics", Req::default().cookie(&cookie))

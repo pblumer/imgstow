@@ -169,6 +169,7 @@ async fn missing_tools_are_unavailable_not_content_failures() {
     let r = MediaRenderer::detect(RenderTools {
         vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
         vipsheader: "imgstow-missing-vipsheader".into(),
+        vips: "imgstow-missing-vips".into(),
         ffmpeg: "imgstow-missing-ffmpeg".into(),
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
@@ -229,6 +230,7 @@ async fn decompression_bombs_and_huge_files_are_refused_before_decoding() {
     let tools = RenderTools {
         vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
         vipsheader: "imgstow-missing-vipsheader".into(),
+        vips: "imgstow-missing-vips".into(),
         ffmpeg: "imgstow-missing-ffmpeg".into(),
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
@@ -311,4 +313,68 @@ async fn untrusted_loaders_are_not_used_for_disguised_files() {
     let out = dir.path().join("x.jpg");
     assert!(r.render(&fake, MediaFormat::Jpeg, 64, &out).await.is_err());
     assert!(!out.exists() || std::fs::metadata(&out).unwrap().len() == 0);
+}
+
+/// EDIT-01: an edited render applies the orientation once, then the recipe;
+/// the original stays byte-identical and no temporary file is left behind.
+#[tokio::test]
+async fn edited_renders_apply_orientation_then_the_recipe() {
+    if !have("vipsthumbnail") || !have("vips") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture("exif-full-rot6.jpg");
+    let before = digest(&source);
+    let r = renderer().await;
+
+    let out = dir.path().join("plain.jpg");
+    r.render_edit(
+        &source,
+        MediaFormat::Jpeg,
+        &imgstow_domain::EditRecipe::default(),
+        Some(32),
+        &out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(dimensions(&out), (24, 32), "orientation 6 displays as portrait");
+    let marker = pixel(&out, 21, 2);
+    assert!(
+        marker[2] > 150.0 && marker[0] < 100.0,
+        "blue marker top-right: {marker:?}"
+    );
+
+    let mut recipe = imgstow_domain::EditRecipe::default();
+    recipe.geometry.quarter_turns = 1;
+    recipe.color.black_and_white = true;
+    let out = dir.path().join("edited.jpg");
+    r.render_edit(&source, MediaFormat::Jpeg, &recipe, Some(32), &out)
+        .await
+        .unwrap();
+    assert_eq!(dimensions(&out), (32, 24), "a quarter turn on top of the orientation");
+    let grey = pixel(&out, 29, 21);
+    assert!(
+        (grey[0] - grey[2]).abs() < 6.0 && (grey[1] - grey[2]).abs() < 6.0,
+        "black and white: {grey:?}"
+    );
+
+    let full = dir.path().join("full.jpg");
+    r.render_edit(
+        &source,
+        MediaFormat::Jpeg,
+        &imgstow_domain::EditRecipe::default(),
+        None,
+        &full,
+    )
+    .await
+    .unwrap();
+    assert_eq!(dimensions(&full), (48, 64), "full resolution, oriented");
+
+    assert_eq!(digest(&source), before, "the original is unchanged");
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .collect();
+    assert!(left.is_empty(), "temporary files left: {left:?}");
 }

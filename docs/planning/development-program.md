@@ -153,10 +153,10 @@ LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
 Gate (specification §15): original hash identical, undo/redo, recipe restart,
 preview/render golden tests, format matrix, real export file. Order:
 
-1. Viewer (LIB-02.5; IN PROGRESS, first part on `claude/m2-viewer`): full-size preview derivative (longer edge 2048 px, cached like
+1. DONE — Viewer (LIB-02.5, PR #31): full-size preview derivative (longer edge 2048 px, cached like
    thumbnails), full screen, zoom and pan, next/previous, filmstrip, slideshow, video
    playback of browser-playable originals (range requests), compare two media.
-2. Render engine (EDIT-01, ADR 0033): libvips (subprocess) decodes the original with
+2. DONE — Render engine (EDIT-01, ADR 0033; `POST /assets/{id}/edit-preview`): libvips (subprocess) decodes the original with
    orientation applied into a 16-bit or float intermediate at the needed size; the
    edit operations run in Rust on linear float pixels (no new dependencies, untrusted
    formats are still decoded out of process); libvips encodes the result. The same
@@ -250,7 +250,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | In Progress: JPEG, PNG, AVIF verified with fixtures; HEIC metadata seen on real files; WebP/TIFF/GIF untested; unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample) |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
-| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Planned |
+| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine with recipe v1, golden tests and edit preview API, ADR 0033; recipes storage, editor UI, export and presets open) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Planned |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
 | VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |

@@ -3,6 +3,7 @@
 //! This crate contains only pure types and rules. It performs no I/O and has no
 //! dependency on storage, database or UI technology.
 
+pub mod edit;
 pub mod filter;
 pub mod ids;
 pub mod media;
@@ -11,6 +12,7 @@ pub mod path;
 pub mod search;
 pub mod time;
 
+pub use edit::{EditRecipe, RECIPE_VERSION, RecipeError};
 pub use filter::{FilterError, ScanFilter};
 pub use ids::{
     AlbumId, AssetId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId, UploadId,

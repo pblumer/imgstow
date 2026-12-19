@@ -321,6 +321,90 @@
         ]
       }
     },
+    "/api/v1/assets/{asset_id}/edit-preview": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Renders the photo with an edit recipe applied (EDIT-01) for the editor's\nlive view. Nothing is stored; the original is only read.",
+        "operationId": "edit_preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recipe or size",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A video, or the original cannot be decoded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy or a media tool is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}/preview": {
       "get": {
         "tags": [
@@ -5290,6 +5374,39 @@
           "cataloged"
         ]
       },
+      "Color": {
+        "type": "object",
+        "properties": {
+          "black_and_white": {
+            "type": "boolean",
+            "default": false
+          },
+          "saturation": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "temperature": {
+            "type": "number",
+            "format": "float",
+            "description": "Warmer (+) or cooler (−).",
+            "default": 0.0
+          },
+          "tint": {
+            "type": "number",
+            "format": "float",
+            "description": "Magenta (+) or green (−).",
+            "default": 0.0
+          },
+          "vibrance": {
+            "type": "number",
+            "format": "float",
+            "description": "Saturation that spares already saturated colours.",
+            "default": 0.0
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateAlbumRequest": {
         "type": "object",
         "required": [
@@ -5399,6 +5516,88 @@
         },
         "additionalProperties": false
       },
+      "CropRect": {
+        "type": "object",
+        "description": "A rectangle in normalised coordinates (0 … 1) of the straightened frame.",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "float"
+          },
+          "width": {
+            "type": "number",
+            "format": "float"
+          },
+          "x": {
+            "type": "number",
+            "format": "float"
+          },
+          "y": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CurvePoint": {
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "float"
+          },
+          "y": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Curves": {
+        "type": "object",
+        "description": "Tone curves; an empty list is the identity. The end points (0,0) and (1,1)\napply unless points at x = 0 or x = 1 replace them.",
+        "properties": {
+          "blue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": []
+          },
+          "green": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": []
+          },
+          "master": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": []
+          },
+          "red": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurvePoint"
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
       "DayCount": {
         "type": "object",
         "description": "Media per local capture day, in the timeline order.",
@@ -5417,6 +5616,30 @@
             "description": "`YYYY-MM-DD` (local wall-clock date of the capture)."
           }
         }
+      },
+      "Detail": {
+        "type": "object",
+        "properties": {
+          "noise_reduction": {
+            "type": "number",
+            "format": "float",
+            "description": "0 … 100.",
+            "default": 0.0
+          },
+          "sharpen": {
+            "type": "number",
+            "format": "float",
+            "description": "0 … 100.",
+            "default": 0.0
+          },
+          "vignette": {
+            "type": "number",
+            "format": "float",
+            "description": "−100 (dark corners) … +100 (light corners).",
+            "default": 0.0
+          }
+        },
+        "additionalProperties": false
       },
       "DuplicateDecision": {
         "type": "object",
@@ -5562,6 +5785,58 @@
             "minimum": 0
           }
         }
+      },
+      "EditPreviewRequest": {
+        "type": "object",
+        "description": "A recipe to preview on one photo.",
+        "required": [
+          "recipe"
+        ],
+        "properties": {
+          "max_edge": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longer edge of the decoded picture before cropping, 64 … 2048\n(default 1280).",
+            "minimum": 0
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/EditRecipe"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EditRecipe": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/Color"
+          },
+          "curves": {
+            "$ref": "#/components/schemas/Curves"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          },
+          "light": {
+            "$ref": "#/components/schemas/Light"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Format version; see [`RECIPE_VERSION`].",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "ErrorBody": {
         "type": "object",
@@ -5867,6 +6142,44 @@
             "$ref": "#/components/schemas/MediaFormat"
           }
         }
+      },
+      "Geometry": {
+        "type": "object",
+        "properties": {
+          "crop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CropRect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "flip_horizontal": {
+            "type": "boolean",
+            "default": false
+          },
+          "flip_vertical": {
+            "type": "boolean",
+            "default": false
+          },
+          "quarter_turns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Clockwise quarter turns, 0 … 3.",
+            "default": 0,
+            "minimum": 0
+          },
+          "straighten": {
+            "type": "number",
+            "format": "float",
+            "description": "Degrees, −45 … +45; the result is cropped to the largest upright\nrectangle of the original aspect ratio, so no empty corners appear.",
+            "default": 0.0
+          }
+        },
+        "additionalProperties": false
       },
       "Health": {
         "type": "object",
@@ -6503,6 +6816,42 @@
         "type": "string",
         "format": "uuid",
         "description": "Identifier of a library."
+      },
+      "Light": {
+        "type": "object",
+        "properties": {
+          "blacks": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "contrast": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "exposure": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "highlights": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "shadows": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          },
+          "whites": {
+            "type": "number",
+            "format": "float",
+            "default": 0.0
+          }
+        },
+        "additionalProperties": false
       },
       "Limits": {
         "type": "object",

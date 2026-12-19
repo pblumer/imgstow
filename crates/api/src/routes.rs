@@ -1704,6 +1704,46 @@ async fn serve_derivative(path: std::path::PathBuf, headers: &HeaderMap) -> ApiR
     Ok(response)
 }
 
+/// A recipe to preview on one photo.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditPreviewRequest {
+    pub recipe: imgstow_domain::EditRecipe,
+    /// Longer edge of the decoded picture before cropping, 64 … 2048
+    /// (default 1280).
+    #[serde(default)]
+    pub max_edge: Option<u32>,
+}
+
+/// Renders the photo with an edit recipe applied (EDIT-01) for the editor's
+/// live view. Nothing is stored; the original is only read.
+#[utoipa::path(post, path = "/api/v1/assets/{asset_id}/edit-preview", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    request_body = EditPreviewRequest,
+    responses(
+        (status = 200, content_type = "image/jpeg", body = ImageBytes),
+        (status = 400, body = ErrorBody, description = "Invalid recipe or size"),
+        (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "A video, or the original cannot be decoded"),
+        (status = 503, body = ErrorBody, description = "No reachable copy or a media tool is missing"),
+    ),
+    security(("session" = [])))]
+pub async fn edit_preview(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    ApiJson(body): ApiJson<EditPreviewRequest>,
+) -> ApiResult<Response> {
+    let bytes = state
+        .app
+        .edit_preview(asset, &body.recipe, body.max_edge.unwrap_or(1280))
+        .await?;
+    let mut response = bytes.into_response();
+    let h = response.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
 /// The original of a video for playback (MP4, MOV, WebM), with byte ranges so
 /// the player can seek. Other formats answer 422.
 #[utoipa::path(get, path = "/api/v1/assets/{asset_id}/video", tag = "assets",

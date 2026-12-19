@@ -98,6 +98,7 @@ use utoipa::{Modify, OpenApi};
         routes::thumbnail,
         routes::preview,
         routes::video,
+        routes::edit_preview,
     ),
     components(schemas(
         ErrorBody, ErrorDetail, Health, SessionState, LoginRequest, SystemInfo, FolderPolicyKind, ToolStatus,
