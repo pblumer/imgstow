@@ -164,7 +164,7 @@ preview/render golden tests, format matrix, real export file. Order:
 3. DONE — Edit recipes and revisions (CAT-06, EDIT-01, ADR 0034): versioned, deterministic recipe JSON
    per asset, revisions (undo/redo across restarts), reset, several variants;
    original byte-identical; smart album criterion "edited" (LIB-03.2).
-4. Editor UI: geometry (rotate, flip, straighten, crop with aspect ratios), light,
+4. DONE — Editor UI (`Editor.svelte`; from the viewer with «Edit» or `e`): geometry (rotate, flip, straighten, crop with aspect ratios), light,
    colour (temperature/tint, saturation, vibrance, black and white, curves), details
    (sharpen, noise reduction, vignette), live histogram, numeric inputs, reset per
    control, before/after, classic auto tone.
@@ -250,7 +250,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | In Progress: JPEG, PNG, AVIF verified with fixtures; HEIC metadata seen on real files; WebP/TIFF/GIF untested; unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample) |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
-| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine with recipe v1, golden tests and edit preview API, ADR 0033; recipes storage, editor UI, export and presets open) |
+| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine, recipe v1 with golden tests, variants with persistent undo/redo, editor UI with geometry, light, colour, curves, detail, histogram, before/after and auto tone; ADR 0033, 0034. Export, presets and rendered variants in the grid open) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Planned |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
 | VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |

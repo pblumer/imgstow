@@ -38,6 +38,15 @@
     'zoom-in': 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20M10.5 8v5M8 10.5h5',
     'zoom-out': 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20M8 10.5h5',
     compare: 'M4 5h7v14H4zM13 5h7v14h-7z',
+    edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+    undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+    redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
+    'rotate-left': 'M5 9a8 8 0 1 1 1.5 7.5M5 4v5h5',
+    'rotate-right': 'M19 9a8 8 0 1 0-1.5 7.5M19 4v5h-5',
+    'flip-h': 'M12 3v18M9 7L4 17h5zM15 7l5 10h-5z',
+    'flip-v': 'M3 12h18M7 9L17 4v5zM7 15l10 5v-5z',
+    crop: 'M7 3v14h14M3 7h14v14',
+    auto: 'M5 19l4-12h2l4 12M6.5 14h7M17 4l.7 1.6 1.6.7-1.6.7L17 8.6l-.7-1.6-1.6-.7 1.6-.7z',
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

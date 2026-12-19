@@ -1069,6 +1069,18 @@ export class AppState {
     this.viewer = null;
   }
 
+  /** The photo open in the editor (EDIT-01), above the viewer. */
+  editor = $state.raw<AssetSummary | null>(null);
+
+  openEditor(asset: AssetSummary): void {
+    if (asset.kind === 'video') return;
+    this.editor = asset;
+  }
+
+  closeEditor(): void {
+    this.editor = null;
+  }
+
   private async findLoaded(id: string): Promise<AssetSummary | undefined> {
     void this.pagesVersion;
     for (const page of this.pages.values()) {
