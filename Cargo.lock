@@ -1905,6 +1905,7 @@ dependencies = [
  "hex",
  "imgstow-application",
  "imgstow-domain",
+ "rustix",
  "sha2",
  "tempfile",
  "time",

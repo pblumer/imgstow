@@ -227,6 +227,10 @@ settings "Performance"; ADR 0025, branch `claude/m1-perf-limits`), merged as PR 
 Periodic reconciliation: automatic rescans per folder (ADR 0026, migration 0016,
 branch `claude/m1-auto-scan`). A native file system watcher (crate `notify`) is open
 and waits for the user's decision on the new dependency.
+Merged as PR #22. Checks before writing (STO-01.2, ADR 0027, branch
+`claude/m1-storage-checks`): identity marker `.imgstow/root-id` in managed folders,
+no implicit work area when staging, write probe, free space with a 256 MB reserve
+(statvfs via `rustix`, Linux/macOS).
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).

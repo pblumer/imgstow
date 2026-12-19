@@ -2,7 +2,7 @@
 
 use imgstow_application::AppError;
 use imgstow_application::model::{ProviderKind, StorageRoot};
-use imgstow_application::ports::{ScanEvent, StorageProvider};
+use imgstow_application::ports::{RootMarker, ScanEvent, StorageProvider};
 use imgstow_domain::{AccessMode, Availability, LibraryId, MediaFormat, RelativeMediaPath, StorageRootId};
 use imgstow_storage::FilesystemStorage;
 use std::fs;
@@ -302,4 +302,76 @@ fn only_managed_roots_take_new_files_and_nothing_is_deleted() {
     let managed = storage.capabilities(AccessMode::ReadWrite);
     assert!(managed.write && managed.atomic_rename);
     assert!(!managed.delete, "imgstow never deletes originals");
+}
+
+#[tokio::test]
+async fn a_managed_folder_knows_its_identity() {
+    let storage = FilesystemStorage::new();
+    let parent = tempfile::tempdir().unwrap();
+    let folder = dunce::canonicalize(parent.path()).unwrap().join("Library");
+    let mut root = root_for(parent.path());
+    root.location = folder.to_str().unwrap().to_owned();
+    root.access_mode = AccessMode::ReadWrite;
+    storage.prepare_managed_folder(&folder, root.id).await.unwrap();
+    assert_eq!(storage.root_marker(&root).await.unwrap(), RootMarker::Matches);
+
+    // Another root's marker: another folder or drive is mounted here.
+    let other = StorageRoot {
+        id: StorageRootId::new(),
+        ..root.clone()
+    };
+    assert_eq!(
+        storage.root_marker(&other).await.unwrap(),
+        RootMarker::Other(root.id.to_string())
+    );
+
+    // Set up before markers existed: the work area is there, the marker is not.
+    fs::remove_file(folder.join(".imgstow/root-id")).unwrap();
+    assert_eq!(storage.root_marker(&root).await.unwrap(), RootMarker::Unmarked);
+    storage.write_root_marker(&root).await.unwrap();
+    assert_eq!(storage.root_marker(&root).await.unwrap(), RootMarker::Matches);
+
+    // An empty mount point: no work area, and staging does not create one.
+    fs::remove_dir_all(folder.join(".imgstow")).unwrap();
+    assert_eq!(storage.root_marker(&root).await.unwrap(), RootMarker::Missing);
+    assert!(storage.write_root_marker(&root).await.is_err());
+    let source_dir = tempfile::tempdir().unwrap();
+    write(source_dir.path(), "a.jpg", b"photo");
+    let source = root_for(source_dir.path());
+    let staged = storage
+        .stage_copy(&source, &RelativeMediaPath::new("a.jpg").unwrap(), &root, "0123-abcd")
+        .await;
+    assert!(matches!(staged, Err(AppError::Unavailable(_))), "{staged:?}");
+    assert!(
+        !folder.join(".imgstow").exists(),
+        "nothing was written into the empty folder"
+    );
+}
+
+#[tokio::test]
+async fn free_space_and_write_probe() {
+    let storage = FilesystemStorage::new();
+    let dir = tempfile::tempdir().unwrap();
+    let free = storage.free_space(dir.path()).await.unwrap();
+    if cfg!(unix) {
+        assert!(free.unwrap() > 0);
+    } else {
+        assert_eq!(free, None);
+    }
+    storage.probe_writable(dir.path()).await.unwrap();
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "the probe is removed");
+    assert!(storage.probe_writable(&dir.path().join("missing")).await.is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        // Root ignores permissions; the check only means something for other users.
+        let writable_anyway = fs::write(locked.join("x"), b"x").is_ok();
+        if !writable_anyway {
+            assert!(storage.probe_writable(&locked).await.is_err());
+        }
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    }
 }

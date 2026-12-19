@@ -22,10 +22,10 @@
 use async_trait::async_trait;
 use imgstow_application::model::{SidecarFile, StorageRoot};
 use imgstow_application::ports::{
-    DiscoveredFile, ExportFileSum, ExportWrite, ScanEvent, StorageCapabilities, StorageProvider,
+    DiscoveredFile, ExportFileSum, ExportWrite, RootMarker, ScanEvent, StorageCapabilities, StorageProvider,
 };
 use imgstow_application::{AppError, AppResult};
-use imgstow_domain::{AccessMode, MediaFormat, RelativeMediaPath};
+use imgstow_domain::{AccessMode, MediaFormat, RelativeMediaPath, StorageRootId};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -53,6 +53,10 @@ const HASH_BUFFER: usize = 1 << 20;
 /// Hidden work area inside a managed root (skipped by scans as a hidden folder).
 pub const WORK_DIR: &str = ".imgstow";
 const STAGING_DIR: &str = "staging";
+/// Identity marker of a managed root inside [`WORK_DIR`] (ADR 0027).
+const ROOT_ID_FILE: &str = "root-id";
+/// Name prefix of the write probe.
+const PROBE_PREFIX: &str = ".imgstow-probe-";
 
 /// Local file system provider.
 #[derive(Debug, Clone, Default)]
@@ -147,6 +151,32 @@ fn staging_file(base: &Path, staging: &str) -> AppResult<PathBuf> {
         return Err(AppError::InvalidInput("invalid staging name".into()));
     }
     Ok(base.join(WORK_DIR).join(STAGING_DIR).join(format!("{staging}.part")))
+}
+
+/// Writes the identity marker atomically (temporary file, then rename).
+fn write_marker(work: &Path, id: &str) -> AppResult<()> {
+    let temp = work.join(format!(".{ROOT_ID_FILE}.{}.tmp", imgstow_domain::JobId::new()));
+    std::fs::write(&temp, format!("{id}\n")).map_err(|e| io_err("cannot write the folder marker", e))?;
+    std::fs::rename(&temp, work.join(ROOT_ID_FILE)).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        io_err("cannot write the folder marker", e)
+    })?;
+    sync_dir(work).map_err(|e| io_err("cannot flush folder", e))
+}
+
+/// Free bytes for unprivileged users on the volume of `dir`.
+#[cfg(unix)]
+fn free_bytes(dir: &Path) -> AppResult<Option<u64>> {
+    let stat = rustix::fs::statvfs(dir)
+        .map_err(|e| io_err(&format!("cannot read the free space of '{}'", dir.display()), e.into()))?;
+    Ok(Some(stat.f_bavail.saturating_mul(stat.f_frsize)))
+}
+
+/// Not measured yet: Windows needs a platform call that is not available
+/// without unsafe code or a new dependency (ADR 0027).
+#[cfg(not(unix))]
+fn free_bytes(_dir: &Path) -> AppResult<Option<u64>> {
+    Ok(None)
 }
 
 /// Flushes a folder's entries to disk (Unix; elsewhere the file system flushes
@@ -813,7 +843,7 @@ impl StorageProvider for FilesystemStorage {
         .await
     }
 
-    async fn prepare_managed_folder(&self, folder: &Path) -> AppResult<()> {
+    async fn prepare_managed_folder(&self, folder: &Path, root: StorageRootId) -> AppResult<()> {
         let folder = folder.to_path_buf();
         blocking(move || {
             match std::fs::create_dir(&folder) {
@@ -833,8 +863,71 @@ impl StorageProvider for FilesystemStorage {
             let staging = folder.join(WORK_DIR).join(STAGING_DIR);
             std::fs::create_dir_all(&staging)
                 .map_err(|e| io_err(&format!("folder '{}' is not writable", folder.display()), e))?;
+            write_marker(&folder.join(WORK_DIR), &root.to_string())?;
             sync_dir(&folder).map_err(|e| io_err("cannot flush folder", e))?;
             Ok(())
+        })
+        .await
+    }
+
+    async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker> {
+        let root = root.clone();
+        blocking(move || {
+            let work = canonical_root(&root)?.join(WORK_DIR);
+            if !std::fs::symlink_metadata(&work).is_ok_and(|m| m.is_dir()) {
+                return Ok(RootMarker::Missing);
+            }
+            let marker = work.join(ROOT_ID_FILE);
+            match std::fs::symlink_metadata(&marker) {
+                Ok(meta) if meta.is_file() && meta.len() <= 128 => {
+                    let text =
+                        std::fs::read_to_string(&marker).map_err(|e| io_err("cannot read the folder marker", e))?;
+                    let id = text.trim();
+                    Ok(if id == root.id.to_string() {
+                        RootMarker::Matches
+                    } else {
+                        RootMarker::Other(id.chars().take(64).collect())
+                    })
+                }
+                Ok(_) => Ok(RootMarker::Other("(not a marker file)".into())),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(RootMarker::Unmarked),
+                Err(err) => Err(io_err("cannot read the folder marker", err)),
+            }
+        })
+        .await
+    }
+
+    async fn write_root_marker(&self, root: &StorageRoot) -> AppResult<()> {
+        let root = root.clone();
+        blocking(move || {
+            let work = canonical_root(&root)?.join(WORK_DIR);
+            if !std::fs::symlink_metadata(&work).is_ok_and(|m| m.is_dir()) {
+                return Err(AppError::Unavailable(format!(
+                    "'{}' has no work area; it is not set up as a managed folder",
+                    root.display_name
+                )));
+            }
+            write_marker(&work, &root.id.to_string())
+        })
+        .await
+    }
+
+    async fn free_space(&self, dir: &Path) -> AppResult<Option<u64>> {
+        let dir = dir.to_path_buf();
+        blocking(move || free_bytes(&dir)).await
+    }
+
+    async fn probe_writable(&self, dir: &Path) -> AppResult<()> {
+        let dir = dir.to_path_buf();
+        blocking(move || {
+            let probe = dir.join(format!("{PROBE_PREFIX}{}", imgstow_domain::JobId::new()));
+            let result = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&probe)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, b"probe"));
+            let _ = std::fs::remove_file(&probe);
+            result.map_err(|e| io_err(&format!("'{}' is not writable", dir.display()), e))
         })
         .await
     }
@@ -904,6 +997,14 @@ impl StorageProvider for FilesystemStorage {
             let from = confined_file(&source, &path)?;
             let base = writable_root(&target)?;
             let to = staging_file(&base, &staging)?;
+            // The work area must exist already: creating it here would write into
+            // an empty mount point when the drive is not connected (ADR 0027).
+            if !std::fs::symlink_metadata(base.join(WORK_DIR)).is_ok_and(|m| m.is_dir()) {
+                return Err(AppError::Unavailable(format!(
+                    "'{}' has no work area; is the drive connected?",
+                    target.display_name
+                )));
+            }
             std::fs::create_dir_all(to.parent().unwrap_or(&base))
                 .map_err(|e| io_err("cannot create the staging folder", e))?;
             match copy_new(&from, &to) {

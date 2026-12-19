@@ -218,6 +218,25 @@ impl App {
                 "an export of this library is already running".into(),
             ));
         }
+        // Writable, and room for the originals of a full export (ADR 0027).
+        self.inner.storage.probe_writable(&parent).await?;
+        let needed = if include_originals {
+            self.inner.catalog.original_bytes(library, include_trashed).await?
+        } else {
+            0
+        };
+        if let Some(free) = self.inner.storage.free_space(&parent).await? {
+            let wanted = needed.saturating_add(crate::import::FREE_SPACE_RESERVE);
+            if free < wanted {
+                const MB: u64 = 1024 * 1024;
+                return Err(AppError::Conflict(format!(
+                    "not enough free space for the export: {} MB needed (including a reserve of {} MB), {} MB free",
+                    wanted.div_ceil(MB),
+                    crate::import::FREE_SPACE_RESERVE / MB,
+                    free / MB
+                )));
+            }
+        }
         let id = ExportId::new();
         let partial = format!(".imgstow-export-{id}.partial");
         let dir = self.inner.storage.create_export_dir(&parent, &partial).await?;
