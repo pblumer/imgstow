@@ -12,7 +12,9 @@ pub mod search;
 pub mod time;
 
 pub use filter::{FilterError, ScanFilter};
-pub use ids::{AlbumId, AssetId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId};
+pub use ids::{
+    AlbumId, AssetId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId, StorageRootId, TagId, UploadId,
+};
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};
 pub use path::{RelativeMediaPath, RelativePathError};

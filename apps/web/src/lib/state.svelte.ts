@@ -325,6 +325,53 @@ export class AppState {
     }
   }
 
+  /**
+   * Uploads files from this computer and plans their import (IMP-01): one
+   * file after another, then the usual preview. Returns an error text or null;
+   * a cancelled upload is discarded.
+   */
+  async uploadAndPlan(
+    files: readonly File[],
+    layout: ImportLayout,
+    progress: (sent: number, bytes: number) => void,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const library = this.libraryId;
+    const target = this.managedFolder;
+    if (!library || !target || files.length === 0) return null;
+    let upload: string | null = null;
+    try {
+      upload = (await this.api.createUpload(library, target.id)).id;
+      let bytes = 0;
+      let skipped = 0;
+      for (const [i, file] of files.entries()) {
+        progress(i, bytes);
+        try {
+          await this.api.uploadFile(upload, file, file.name, signal);
+        } catch (err) {
+          // Not a photo or video (e.g. a stray document): leave it out.
+          if (!(err instanceof ApiError && err.code === 'unsupported')) throw err;
+          skipped += 1;
+        }
+        bytes += file.size;
+      }
+      progress(files.length, bytes);
+      if (skipped === files.length) {
+        void this.api.discardUpload(upload).catch(() => {});
+        return this.t('import.noMediaFiles');
+      }
+      if (skipped > 0) this.showNotice(this.tp('import.skippedFiles', skipped));
+      this.currentImport = await this.api.importUpload(upload, layout);
+      this.schedulePollWithoutEvents();
+      void this.catchUpImport();
+      return null;
+    } catch (err) {
+      if (upload) void this.api.discardUpload(upload).catch(() => {});
+      if (signal.aborted) return null;
+      return this.describeError(err);
+    }
+  }
+
   /** A job was started outside the state (e.g. an export): follow it without events. */
   followNewJob(): void {
     this.schedulePollWithoutEvents();

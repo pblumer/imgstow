@@ -41,6 +41,8 @@ pub struct AppConfig {
     /// The thumbnail cache is kept below this size, least recently used first
     /// (0: no limit; ADR 0025).
     pub cache_budget_bytes: u64,
+    /// Staging folder for browser uploads (ADR 0030); `None`: no uploads.
+    pub upload_dir: Option<PathBuf>,
 }
 
 pub(crate) struct Inner {
@@ -119,6 +121,10 @@ impl App {
             Ok(0) => {}
             Ok(count) => tracing::warn!(count, "closed interrupted file deletions"),
             Err(err) => tracing::error!(error = %err, "closing interrupted file deletions failed"),
+        }
+        // Uploads whose import is over or that were abandoned.
+        if let Err(err) = self.clean_uploads(OffsetDateTime::now_utc()).await {
+            tracing::warn!(error = %err, "cleaning up uploads failed");
         }
         // Exports: remove the unfinished folders of interrupted exports.
         match self.recover_exports().await {
@@ -477,6 +483,9 @@ impl App {
                     _ = tick.tick() => {
                         if let Err(err) = app.start_due_scans(OffsetDateTime::now_utc()).await {
                             tracing::warn!(error = %err, "checking for automatic rescans failed");
+                        }
+                        if let Err(err) = app.clean_uploads(OffsetDateTime::now_utc()).await {
+                            tracing::warn!(error = %err, "cleaning up uploads failed");
                         }
                     }
                 }

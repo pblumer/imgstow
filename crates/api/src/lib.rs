@@ -8,6 +8,7 @@ pub mod error;
 pub mod openapi;
 pub mod routes;
 pub mod security;
+pub mod uploads;
 mod web;
 
 use axum::Router;
@@ -58,6 +59,17 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         )
         .route("/libraries/{library_id}/trash/empty", post(routes::empty_trash))
         .route("/libraries/{library_id}/file-deletions", get(routes::file_deletions))
+        .route("/libraries/{library_id}/uploads", post(uploads::create_upload))
+        .route(
+            "/uploads/{upload_id}",
+            get(uploads::get_upload).delete(uploads::discard_upload),
+        )
+        // Files are streamed to disk; the size limit is the upload's own.
+        .route(
+            "/uploads/{upload_id}/files/{name}",
+            axum::routing::put(uploads::put_upload_file).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/uploads/{upload_id}/import", post(uploads::import_upload))
         .route(
             "/libraries/{library_id}/integrity-checks",
             post(routes::start_integrity_check),

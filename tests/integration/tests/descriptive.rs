@@ -97,6 +97,7 @@ async fn env() -> Env {
             thumbnail_concurrency: 1,
             scan_concurrency: 2,
             cache_budget_bytes: 0,
+            upload_dir: None,
         },
     );
     let library = app.create_library("Test").await.unwrap().id;

@@ -20,6 +20,13 @@
   let filter = $state<ImportAction | null>(null);
   let items = $state.raw<ImportItem[]>([]);
   let itemsFor = '';
+  // Source: a folder the server can read, or files from this computer (upload).
+  let mode = $state<'folder' | 'files'>('folder');
+  let selected = $state.raw<File[]>([]);
+  let dragging = $state(false);
+  let upload = $state<{ sent: number; bytes: number } | null>(null);
+  let controller: AbortController | null = null;
+  const selectedBytes = $derived(selected.reduce((sum, f) => sum + f.size, 0));
 
   const current = $derived(app.currentImport);
   const job = $derived(app.importJob);
@@ -40,10 +47,14 @@
   );
   const resumed = $derived(!!current && current.status === 'planned' && current.summary.committed > 0);
 
-  export async function open() {
+  /** Opens the wizard; files dropped on the window come along as the source. */
+  export async function open(files: File[] = []) {
     error = null;
     managedPath = '';
     source = '';
+    mode = files.length > 0 ? 'files' : 'folder';
+    selected = files;
+    upload = null;
     filter = null;
     items = [];
     itemsFor = '';
@@ -74,8 +85,35 @@
   async function plan(event: SubmitEvent) {
     event.preventDefault();
     busy = true;
-    error = await app.planImport(source, layout);
+    if (mode === 'folder') {
+      error = await app.planImport(source, layout);
+    } else {
+      controller = new AbortController();
+      upload = { sent: 0, bytes: 0 };
+      error = await app.uploadAndPlan(
+        selected,
+        layout,
+        (sent, bytes) => (upload = { sent, bytes }),
+        controller.signal,
+      );
+      controller = null;
+      upload = null;
+      if (!error && app.currentImport) selected = [];
+    }
     busy = false;
+  }
+
+  function addFiles(list: FileList | null | undefined) {
+    if (!list || list.length === 0) return;
+    const known = new Set(selected.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
+    selected = [...selected, ...[...list].filter((f) => !known.has(`${f.name}:${f.size}:${f.lastModified}`))];
+    mode = 'files';
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    addFiles(event.dataTransfer?.files);
   }
 
   function example(l: ImportLayout): string {
@@ -123,7 +161,71 @@
       <p class="muted">
         {app.t('import.target', { folder: app.managedFolder?.location ?? '' })}
       </p>
-      <FolderField id="import-source" bind:value={source} label={app.t('import.sourceLabel')} />
+      <fieldset disabled={busy}>
+        <legend>{app.t('import.mode')}</legend>
+        <label class="choice">
+          <input type="radio" name="import-mode" value="folder" bind:group={mode} />
+          <span>{app.t('import.mode.folder')}</span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="import-mode" value="files" bind:group={mode} />
+          <span>{app.t('import.mode.files')}</span>
+        </label>
+      </fieldset>
+      {#if mode === 'folder'}
+        <FolderField id="import-source" bind:value={source} label={app.t('import.sourceLabel')} />
+      {:else}
+        <div
+          class="drop"
+          class:dragging
+          role="group"
+          aria-label={app.t('import.mode.files')}
+          ondragover={(e) => {
+            e.preventDefault();
+            dragging = true;
+          }}
+          ondragleave={() => (dragging = false)}
+          ondrop={onDrop}
+        >
+          <p>{app.t('import.dropHere')}</p>
+          <label class="button small">
+            {app.t('import.chooseFiles')}
+            <input
+              class="visually-hidden"
+              type="file"
+              multiple
+              accept="image/*,video/*,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2,.heic,.heif"
+              disabled={busy}
+              onchange={(e) => {
+                addFiles(e.currentTarget.files);
+                e.currentTarget.value = '';
+              }}
+            />
+          </label>
+          {#if selected.length > 0}
+            <p class="selected">
+              {app.tp('import.selected', selected.length, { size: bytes(selectedBytes) })}
+              <button class="button quiet small" type="button" disabled={busy} onclick={() => (selected = [])}
+                >{app.t('import.clearFiles')}</button
+              >
+            </p>
+          {/if}
+        </div>
+        {#if upload}
+          <div class="upload" role="status">
+            <progress max={selectedBytes || 1} value={upload.bytes}></progress>
+            <span
+              >{app.t('import.uploading', {
+                sent: upload.sent,
+                count: selected.length,
+                bytes: bytes(upload.bytes),
+                total: bytes(selectedBytes),
+              })}</span
+            >
+            <button class="button small" type="button" onclick={() => controller?.abort()}>{app.t('common.cancel')}</button>
+          </div>
+        {/if}
+      {/if}
       <fieldset>
         <legend>{app.t('import.layout')}</legend>
         {#each LAYOUTS as l (l)}
@@ -134,11 +236,15 @@
           </label>
         {/each}
       </fieldset>
-      <p class="note">{app.t('import.sourceNote')}</p>
+      <p class="note">{app.t(mode === 'folder' ? 'import.sourceNote' : 'import.uploadNote')}</p>
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <div class="actions">
-        <button class="button primary" type="submit" disabled={busy || !source.trim()}>
-          {app.t('import.planSubmit')}
+        <button
+          class="button primary"
+          type="submit"
+          disabled={busy || (mode === 'folder' ? !source.trim() : selected.length === 0)}
+        >
+          {app.t(mode === 'folder' ? 'import.planSubmit' : 'import.uploadSubmit')}
         </button>
         <button class="button quiet" type="button" onclick={() => dialog.close()}>{app.t('common.cancel')}</button>
       </div>
@@ -282,6 +388,35 @@
 </Dialog>
 
 <style>
+  .drop {
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    padding: var(--space-4);
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+  }
+  .drop.dragging {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .drop p {
+    margin: 0;
+  }
+  .selected {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .upload {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+  }
+  .upload progress {
+    flex: 1;
+  }
+
   .form {
     display: grid;
     gap: var(--space-4);

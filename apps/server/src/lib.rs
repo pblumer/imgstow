@@ -122,6 +122,7 @@ pub async fn build_app(
                 .unwrap_or_else(|| cpus.clamp(2, 8))
                 .clamp(1, MAX_WORKERS),
             cache_budget_bytes: limits.cache_size_mb.saturating_mul(1024 * 1024),
+            upload_dir: Some(data_dir.join("uploads")),
         },
     );
     app.recover().await?;

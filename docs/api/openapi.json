@@ -3689,6 +3689,80 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/uploads": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Starts an upload into a managed folder. Files follow with\n`PUT /uploads/{id}/files/{name}`, the import with `POST /uploads/{id}/import`.",
+        "operationId": "create_upload",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The target is not a managed folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Uploads are not available here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -3939,6 +4013,265 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MetricsReport"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads/{upload_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "operationId": "get_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UploadId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Removes an upload and its staged files (not while its import is open).",
+        "operationId": "discard_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UploadId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its import is still open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads/{upload_id}/files/{name}": {
+      "put": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Stores one file of an upload; the body is the file's bytes. A name that is\ntaken gets a number (`IMG_0001 (2).JPG`); nothing is replaced.",
+        "operationId": "put_upload_file",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UploadId"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "File name, without folders",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, empty or larger than announced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not enough free space, or the upload is being imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a photo or video format",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/uploads/{upload_id}/import": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Plans the import of the uploaded files (dry run with duplicates and\npreview); the copy starts as for any import.",
+        "operationId": "import_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UploadId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The managed folder is busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The managed folder is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4915,6 +5248,19 @@
         },
         "additionalProperties": false
       },
+      "CreateUpload": {
+        "type": "object",
+        "required": [
+          "target_root_id"
+        ],
+        "properties": {
+          "target_root_id": {
+            "$ref": "#/components/schemas/StorageRootId",
+            "description": "The managed folder the files will be imported into."
+          }
+        },
+        "additionalProperties": false
+      },
       "DayCount": {
         "type": "object",
         "description": "Media per local capture day, in the timeline order.",
@@ -5733,6 +6079,15 @@
             "minimum": 0
           }
         }
+      },
+      "ImportUpload": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "$ref": "#/components/schemas/ImportLayout"
+          }
+        },
+        "additionalProperties": false
       },
       "IntegrityCheckRequest": {
         "type": "object",
@@ -6868,6 +7223,65 @@
           }
         },
         "additionalProperties": false
+      },
+      "Upload": {
+        "type": "object",
+        "description": "A browser upload: files staged for an import into a managed folder.",
+        "required": [
+          "id",
+          "library_id",
+          "target_root_id",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UploadId"
+          },
+          "import_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportId",
+                "description": "The import of the staged files, once started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "target_root_id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          }
+        }
+      },
+      "UploadId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a browser upload (files staged for an import)."
+      },
+      "UploadedFile": {
+        "type": "object",
+        "description": "A file stored in an upload, under the name it got (made unique).",
+        "required": [
+          "name",
+          "size_bytes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "ValueCount": {
         "type": "object",

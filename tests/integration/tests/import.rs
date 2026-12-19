@@ -78,6 +78,7 @@ fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
             thumbnail_concurrency: 2,
             scan_concurrency: 4,
             cache_budget_bytes: 0,
+            upload_dir: Some(data.join("uploads")),
         },
     )
 }
@@ -837,4 +838,77 @@ async fn the_integrity_report_finds_problems_and_changes_nothing() {
     // Nothing was changed: not the files, not the catalog.
     assert_eq!(snapshot(&env.target()), before);
     assert_eq!(library_total(&env).await, assets_before);
+}
+
+#[tokio::test]
+async fn uploaded_files_are_imported_like_any_source() {
+    use imgstow_application::AppError;
+    let env = env().await;
+    // One file is in the library already (duplicate), two are new.
+    put(&env.source(), "DCIM/known.jpg", b"known photo", 1);
+    let import = plan(&env, ImportLayout::Flat).await;
+    copy(&env.app, import.id).await;
+
+    let upload = env.app.create_upload(env.library, env.managed).await.unwrap();
+    let mut stored = Vec::new();
+    for (name, content) in [
+        ("IMG_1.jpg", &b"first upload"[..]),
+        ("IMG_1.jpg", b"same name, other photo"),
+        ("again.jpg", b"known photo"),
+    ] {
+        let mut writer = env
+            .app
+            .upload_file(upload.id, name, Some(content.len() as u64))
+            .await
+            .unwrap();
+        for chunk in content.chunks(5) {
+            writer.write(chunk).await.unwrap();
+        }
+        stored.push(writer.finish().await.unwrap().name);
+    }
+    assert_eq!(stored, ["IMG_1.jpg", "IMG_1 (2).jpg", "again.jpg"]);
+
+    // Refused: not media, a path, more bytes than announced; nothing is left behind.
+    assert!(matches!(
+        env.app.upload_file(upload.id, "notes.txt", None).await,
+        Err(AppError::Unsupported(_))
+    ));
+    assert!(env.app.upload_file(upload.id, "../x.jpg", None).await.is_err());
+    let mut writer = env.app.upload_file(upload.id, "big.jpg", Some(3)).await.unwrap();
+    assert!(writer.write(b"four").await.is_err());
+    drop(writer);
+    let staged = env
+        .data
+        .path()
+        .join("uploads")
+        .join(upload.id.to_string())
+        .join("files");
+    let mut names: Vec<String> = fs::read_dir(&staged)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["IMG_1 (2).jpg", "IMG_1.jpg", "again.jpg"]);
+
+    // The ordinary import: the duplicate is skipped, the rest copied and verified.
+    let import = env.app.import_upload(upload.id, ImportLayout::Flat).await.unwrap();
+    wait(&env.app, import.plan_job_id.unwrap()).await;
+    let planned = env.app.get_import(import.id).await.unwrap();
+    assert_eq!((planned.summary.to_copy, planned.summary.duplicates), (2, 1));
+    assert!(env.app.upload_file(upload.id, "late.jpg", None).await.is_err());
+    let (done, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded);
+    assert_eq!(done.summary.committed, 2);
+    assert_eq!(library_total(&env).await, 3);
+
+    // Once the import is finished, the staged files are removed.
+    assert_eq!(env.app.clean_uploads(time::OffsetDateTime::now_utc()).await.unwrap(), 1);
+    assert!(!staged.exists());
+
+    // An upload that is never imported is removed after a day.
+    let abandoned = env.app.create_upload(env.library, env.managed).await.unwrap();
+    let now = time::OffsetDateTime::now_utc();
+    assert_eq!(env.app.clean_uploads(now).await.unwrap(), 0);
+    assert_eq!(env.app.clean_uploads(now + time::Duration::hours(25)).await.unwrap(), 1);
+    assert!(env.app.get_upload(abandoned.id).await.is_err());
 }
