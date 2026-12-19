@@ -197,7 +197,7 @@ impl App {
             .await
     }
 
-    async fn managed_root(&self, library: LibraryId, id: StorageRootId) -> AppResult<StorageRoot> {
+    pub(crate) async fn managed_root(&self, library: LibraryId, id: StorageRootId) -> AppResult<StorageRoot> {
         let root = self
             .inner
             .catalog
@@ -234,8 +234,20 @@ impl App {
         let target = self.managed_root(library, target).await?;
         let source = self.inner.storage.resolve_folder(source).await?;
         self.check_folder_policy(&source)?;
+        self.plan_import_from(library, &source, target, layout).await
+    }
+
+    /// Plans an import from a resolved source folder that passed the folder
+    /// policy (or is imgstow's own upload folder).
+    pub(crate) async fn plan_import_from(
+        &self,
+        library: LibraryId,
+        source: &Path,
+        target: StorageRoot,
+        layout: ImportLayout,
+    ) -> AppResult<Import> {
         let managed = Path::new(&target.location);
-        if source.starts_with(managed) || managed.starts_with(&source) {
+        if source.starts_with(managed) || managed.starts_with(source) {
             return Err(AppError::InvalidInput(
                 "the source must not be inside the managed folder or contain it".into(),
             ));

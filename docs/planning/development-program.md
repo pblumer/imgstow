@@ -136,7 +136,8 @@ Order chosen by risk and dependency:
     DONE: ADR 0027; identity marker, write probe, free space on Linux/macOS).
 16. Integrity report with safe repair suggestions (OPS-01.3, DONE: ADR 0029;
     read-only job, findings with suggestions, Settings «Library check»).
-17. Browser upload and drag and drop into a managed folder (IMP-01).
+17. Browser upload and drag and drop into a managed folder (IMP-01, DONE: ADR 0030;
+    staged upload feeds the ordinary import).
 18. Desktop E2E on Linux (QA-04; DONE: `tests/desktop/smoke.mjs` over WebDriver,
     CI job on Ubuntu with `webkit2gtk-driver` and `tauri-driver`; no npm packages).
 
@@ -230,7 +231,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | In Progress (local folders incl. mounted cards; drag and drop, upload and MTP/PTP open) |
+| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | In Progress (local folders incl. mounted cards, browser upload and drag and drop done, ADR 0030; MTP/PTP moved to M4) |
 | IMP-02 | Apple Photos via PhotoKit (macOS) and exported folders | M4 | Planned |
 | IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | Planned |
 | IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | Planned |
