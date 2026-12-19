@@ -445,7 +445,14 @@ fn description(found: &Found, marks: &SidecarMarks) -> String {
     );
     let _ = writeln!(out, "    imgstow:Flag=\"{}\">", escape(&marks.flag));
     bag(&mut out, "dc:subject", &subject);
-    let pipes: Vec<String> = hierarchical.iter().map(|p| p.replace('/', "|")).collect();
+    // Lightroom separates levels with `|`: a tag with `|` in a level cannot be
+    // written there without becoming another tag, so it stays in dc:subject
+    // and imgstow:Tags only.
+    let pipes: Vec<String> = hierarchical
+        .iter()
+        .filter(|p| !p.contains('|'))
+        .map(|p| p.replace('/', "|"))
+        .collect();
     bag(&mut out, "lr:hierarchicalSubject", &pipes);
     // Always written, even empty: it is the base of the next merge.
     let tags: Vec<String> = current.into_iter().collect();
@@ -517,6 +524,26 @@ mod tests {
         let read = parse_xmp(&out).unwrap();
         assert_eq!(read.rating, Some(4));
         assert_eq!(read.keywords, vec!["Anna", "holiday", "Family/Anna"]);
+    }
+
+    #[test]
+    fn tags_with_a_pipe_stay_out_of_lightroom_levels() {
+        // Found by the property tests: `|` separates Lightroom's levels, so
+        // writing `A|B` there would read back as another tag and change the
+        // sidecar on every merge.
+        let m = marks(0, &["Events/A|B", "Places/Bern"]);
+        let once = merge(None, &m).unwrap();
+        let text = String::from_utf8(once.clone()).unwrap();
+        assert!(text.contains("<rdf:li>Places|Bern</rdf:li>"));
+        assert!(!text.contains("Events|A|B"));
+        assert!(text.contains("<rdf:li>A|B</rdf:li>"), "the last level stays a keyword");
+        assert!(
+            text.contains("<rdf:li>Events/A|B</rdf:li>"),
+            "imgstow keeps the whole tag"
+        );
+        assert_eq!(merge(Some(&once), &m).unwrap(), once);
+        let removed = merge(Some(&once), &marks(0, &["Places/Bern"])).unwrap();
+        assert!(!String::from_utf8(removed).unwrap().contains("A|B"));
     }
 
     #[test]

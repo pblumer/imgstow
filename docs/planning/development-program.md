@@ -189,8 +189,10 @@ preview/render golden tests, format matrix, real export file. Order:
 10. DONE — Map view (LIB-02.6, ADR 0040): markers grouped per zoom on an offline world
     outline (Natural Earth); OpenStreetMap, swisstopo or a custom provider only after the
     owner's choice in the settings; a marker opens its place as a timeline (`area` filter).
-11. Fuzzing (QA-06): parsers for XMP, EXIF and paths; needs a decision on `cargo-fuzz`
-   (nightly toolchain) or `proptest` (new dependency) before it starts.
+11. DONE — Fuzzing (QA-06, ADR 0041): property tests with `proptest` for XMP, IPTC, EXIF
+    containers, sidecar merges, tool output, paths, tags, search, filter patterns, map
+    areas and tile URLs; found and fixed a sidecar merge that never settled for tags
+    with `|`.
 
 ## Requirements
 
@@ -337,7 +339,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |
 | QA-04 | Web and desktop E2E with reproducible media | M1 | Implemented: web suite with Playwright (`tests/e2e`, ADR 0019) and desktop smoke test over WebDriver (`tests/desktop`), both in CI |
 | QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
-| QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Planned |
+| QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Implemented: property tests with `proptest` in every `cargo test` run (ADR 0041); coverage-guided fuzzing open |
 
 ### Licensing, packaging, documentation (§2, §4, §14)
 
@@ -359,4 +361,5 @@ preview/render golden tests, format matrix, real export file. Order:
 | 2026-12-17 | `dunce` 1.0.5 as direct dependency (was transitive) | canonical paths without the Windows `\\?\` prefix in storage, catalog and server |
 | 2026-12-17 | `imagesize` 0.15.0 (MIT; features jpeg, png, gif) | image dimensions in process instead of one `vipsheader` process per file |
 | 2026-12-18 | `quick-xml` 0.42.0 as direct dependency of `imgstow-metadata` (MIT; already in the tree via `plist`) | XMP packets and sidecars (ADR 0021) |
+| 2026-12-19 | `proptest` 1.12.0 (MIT OR Apache-2.0, default features off) as dev-dependency of domain, metadata and application | property tests of untrusted parsers (QA-06, ADR 0041); approved by the owner |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |

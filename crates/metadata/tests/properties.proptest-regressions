@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5d10dba347363c27d3181bb8d40fa35b4a7f7e7f0b9a45b33c986749e44d0d56 # shrinks to marks = SidecarMarks { rating: 0, favorite: false, flag: "none", tags: ["|"] }
+cc ee33fc028abebe3848b084df9ba4c245ae6460fbc206a8cfd82dca5000a5d822 # shrinks to first = SidecarMarks { rating: 0, favorite: false, flag: "none", tags: ["|"] }, second = SidecarMarks { rating: 0, favorite: false, flag: "none", tags: [] }
+cc f2ef931e957b12c7c00d8be37256a652192ac9e4347b7668a31836746ef8d2f2 # shrinks to first = SidecarMarks { rating: 0, favorite: false, flag: "none", tags: [] }, second = SidecarMarks { rating: 0, favorite: false, flag: "none", tags: [] }

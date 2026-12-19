@@ -18,6 +18,7 @@ Rust license allow-list with `cargo-deny` (`deny.toml`).
 | Rust crates in `imgstow-server` | 243 third-party crates | permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense) | OK: notices required (MIT/BSD/Apache NOTICE) |
 | Rust crates in `imgstow-desktop` | 480 third-party crates | as above + MPL-2.0 (5 crates) | OK: notices; MPL files stay available as source |
 | Web UI bundle (runtime) | svelte, clsx, esm-env, @tauri-apps/api | MIT, Apache-2.0 OR MIT | OK: notices |
+| Rust test-only crates (not shipped) | `proptest` and its dependencies `rand_xorshift`, `unarray`, `core_detect` (ADR 0041) | MIT OR Apache-2.0 | not distributed |
 | Web build tool chain (not shipped) | 196 npm packages | MIT, ISC, Apache-2.0, BSD, BlueOak-1.0.0, MPL-2.0 (lightningcss) | not distributed |
 | Native media tools | libvips, LibRaw, libheif, FFmpeg | LGPL / CDDL / **GPL depending on build** | **Open**: needs a dedicated build per platform |
 | System WebView | WebKitGTK (Linux), WebView2 (Windows), WKWebView (macOS) | system components | not shipped by imgstow |
