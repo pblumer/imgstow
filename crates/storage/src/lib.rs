@@ -20,7 +20,7 @@
 //! handle-based opening is planned with the managed library (M1).
 
 use async_trait::async_trait;
-use imgstow_application::model::{SidecarFile, StorageRoot};
+use imgstow_application::model::{FileDeletion, SidecarFile, StorageRoot};
 use imgstow_application::ports::{
     DiscoveredFile, ExportFileSum, ExportWrite, RootMarker, ScanEvent, StorageCapabilities, StorageProvider,
 };
@@ -607,12 +607,13 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
 #[async_trait]
 impl StorageProvider for FilesystemStorage {
     fn capabilities(&self, access: AccessMode) -> StorageCapabilities {
-        // Managed folders take new files (import); nothing is ever deleted.
+        // Managed folders take new files (import) and can delete their own
+        // files on request (ADR 0028); referenced folders are never written.
         StorageCapabilities {
             version: CAPABILITIES_VERSION,
             read: true,
             write: access == AccessMode::ReadWrite,
-            delete: false,
+            delete: access == AccessMode::ReadWrite,
             range_read: true,
             list: true,
             atomic_rename: access == AccessMode::ReadWrite,
@@ -893,6 +894,65 @@ impl StorageProvider for FilesystemStorage {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(RootMarker::Unmarked),
                 Err(err) => Err(io_err("cannot read the folder marker", err)),
             }
+        })
+        .await
+    }
+
+    async fn delete_managed_file(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        size_bytes: u64,
+        modified_at: Option<OffsetDateTime>,
+    ) -> AppResult<FileDeletion> {
+        if root.access_mode != AccessMode::ReadWrite {
+            return Err(AppError::Forbidden(format!(
+                "'{}' is a referenced folder; imgstow never deletes its files",
+                root.display_name
+            )));
+        }
+        let (root, path) = (root.clone(), path.clone());
+        blocking(move || {
+            // Only the parent folder is resolved: a link in place of the file is
+            // not followed (its target is not the cataloged file).
+            let base = canonical_root(&root)?;
+            let Some(name) = path.components().last().map(str::to_owned) else {
+                return Err(AppError::InvalidInput("empty path".into()));
+            };
+            let mut parent = base.clone();
+            let components: Vec<&str> = path.components().collect();
+            for component in &components[..components.len() - 1] {
+                parent.push(component);
+            }
+            let parent = match dunce::canonicalize(&parent) {
+                Ok(parent) => parent,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FileDeletion::Gone),
+                Err(err) => return Err(io_err(&format!("cannot open the folder of '{}'", path.as_str()), err)),
+            };
+            if !parent.starts_with(&base) {
+                return Err(AppError::Forbidden(format!(
+                    "'{}' points outside its folder",
+                    path.as_str()
+                )));
+            }
+            let file = parent.join(&name);
+            let meta = match std::fs::symlink_metadata(&file) {
+                Ok(meta) => meta,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FileDeletion::Gone),
+                Err(err) => return Err(io_err(&format!("cannot read '{}'", path.as_str()), err)),
+            };
+            if !meta.is_file() {
+                return Ok(FileDeletion::Changed);
+            }
+            let modified = meta.modified().ok().and_then(to_offset_datetime);
+            if meta.len() != size_bytes || modified != modified_at {
+                return Ok(FileDeletion::Changed);
+            }
+            std::fs::remove_file(&file).map_err(|e| io_err(&format!("cannot delete '{}'", path.as_str()), e))?;
+            if let Some(parent) = file.parent() {
+                let _ = sync_dir(parent);
+            }
+            Ok(FileDeletion::Deleted)
         })
         .await
     }

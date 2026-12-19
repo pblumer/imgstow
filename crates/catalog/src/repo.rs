@@ -1555,6 +1555,30 @@ impl CatalogRepository for SqliteCatalog {
         rows.iter().map(root_from_row).collect()
     }
 
+    async fn managed_copies(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<Vec<ManagedCopy>> {
+        crate::trash::managed_copies(&self.pool, library, ids).await
+    }
+
+    async fn purge_preview(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<PurgePreview> {
+        crate::trash::purge_preview(&self.pool, library, ids).await
+    }
+
+    async fn plan_file_deletions(&self, library: LibraryId, copies: &[ManagedCopy]) -> AppResult<Vec<i64>> {
+        crate::trash::plan_file_deletions(&self.pool, library, copies).await
+    }
+
+    async fn finish_file_deletion(&self, id: i64, state: &str, message: Option<&str>) -> AppResult<()> {
+        crate::trash::finish_file_deletion(&self.pool, id, state, message).await
+    }
+
+    async fn file_deletions(&self, library: LibraryId, limit: u32) -> AppResult<Vec<FileDeletionEntry>> {
+        crate::trash::file_deletions(&self.pool, library, limit).await
+    }
+
+    async fn close_open_file_deletions(&self, message: &str) -> AppResult<u64> {
+        crate::trash::close_open_file_deletions(&self.pool, message).await
+    }
+
     async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
         let total: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(size), 0) FROM (

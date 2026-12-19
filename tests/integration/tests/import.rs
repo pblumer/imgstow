@@ -624,3 +624,117 @@ async fn nothing_is_written_into_a_folder_that_is_not_the_managed_one() {
     let managed = roots.iter().find(|r| r.id == env.managed).unwrap();
     assert_eq!(managed.availability, Availability::Online, "online again");
 }
+
+/// Ids and managed paths of the library's media (trash included), by file name.
+async fn media_by_name(env: &Env) -> BTreeMap<String, (imgstow_domain::AssetId, PathBuf)> {
+    let mut out = BTreeMap::new();
+    for trash in [false, true] {
+        let filter = TimelineFilter {
+            trash,
+            ..TimelineFilter::default()
+        };
+        let page = env
+            .app
+            .list_assets(env.library, filter, PageStart::Beginning, 500)
+            .await
+            .unwrap();
+        for item in page.items {
+            let detail = env.app.get_asset(item.id).await.unwrap();
+            let rel = detail.locations[0].relative_path.clone();
+            let name = rel.rsplit('/').next().unwrap().to_owned();
+            out.insert(name, (item.id, env.target().join(rel)));
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn removing_for_good_can_delete_managed_files_through_the_journal() {
+    let env = env().await;
+    put(&env.source(), "DCIM/a.jpg", b"photo a", 1);
+    put(&env.source(), "DCIM/b.jpg", b"photo b", 2);
+    put(&env.source(), "DCIM/c.jpg", b"photo c", 3);
+    put(&env.source(), "DCIM/d.jpg", b"photo d", 4);
+    let source_before = snapshot(&env.source());
+    let import = plan(&env, ImportLayout::YearMonth).await;
+    let (_, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded);
+    let media = media_by_name(&env).await;
+    let ids: Vec<_> = media.values().map(|(id, _)| *id).collect();
+    env.app.trash_assets(env.library, ids.clone()).await.unwrap();
+
+    // The preview names what would happen to files.
+    let preview = env.app.purge_preview(env.library, None).await.unwrap();
+    assert_eq!(
+        (preview.media, preview.managed_files, preview.referenced_files),
+        (4, 4, 0)
+    );
+    assert_eq!(preview.managed_bytes, 28);
+
+    // Without the option nothing is deleted (and the retention purge never deletes).
+    let (a, a_path) = media["a.jpg"].clone();
+    let removed = env.app.purge_assets(env.library, vec![a], false).await.unwrap();
+    assert_eq!((removed.changed, removed.files_deleted), (1, 0));
+    assert!(a_path.exists());
+
+    // b: deleted with the medium. c: changed since it was cataloged, kept.
+    let (b, b_path) = media["b.jpg"].clone();
+    let (c, c_path) = media["c.jpg"].clone();
+    fs::write(&c_path, b"edited by another program").unwrap();
+    let removed = env.app.purge_assets(env.library, vec![b, c], true).await.unwrap();
+    assert_eq!(
+        (
+            removed.changed,
+            removed.files_deleted,
+            removed.files_kept,
+            removed.files_failed
+        ),
+        (2, 1, 1, 0)
+    );
+    assert!(!b_path.exists());
+    assert!(c_path.exists(), "a changed file is never deleted");
+
+    // d: the folder is not the registered one any more: nothing is deleted and
+    // the medium stays in the trash.
+    let (_, d_path) = media["d.jpg"].clone();
+    let marker = env.target().join(".imgstow/root-id");
+    let original_marker = fs::read_to_string(&marker).unwrap();
+    fs::write(&marker, "another-root\n").unwrap();
+    let removed = env.app.empty_trash(env.library, true).await.unwrap();
+    assert_eq!((removed.changed, removed.files_failed), (0, 1));
+    assert!(d_path.exists());
+    assert_eq!(env.app.purge_preview(env.library, None).await.unwrap().media, 1);
+
+    // With the right folder back, emptying the trash deletes it.
+    fs::write(&marker, original_marker).unwrap();
+    let removed = env.app.empty_trash(env.library, true).await.unwrap();
+    assert_eq!((removed.changed, removed.files_deleted), (1, 1));
+    assert!(!d_path.exists());
+
+    // The journal holds every decision; the source was never touched.
+    let rows: Vec<(String, String)> = journal(&env).await;
+    assert_eq!(
+        rows,
+        vec![
+            ("b.jpg".into(), "deleted".into()),
+            ("c.jpg".into(), "kept".into()),
+            ("d.jpg".into(), "failed".into()),
+            ("d.jpg".into(), "deleted".into()),
+        ]
+    );
+    assert_eq!(snapshot(&env.source()), source_before);
+}
+
+/// The deletion journal as (file name, state), oldest first.
+async fn journal(env: &Env) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = env
+        .app
+        .file_deletions(env.library, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.relative_path.rsplit('/').next().unwrap().to_owned(), e.state))
+        .collect();
+    rows.reverse();
+    rows
+}

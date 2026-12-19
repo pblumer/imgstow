@@ -120,6 +120,19 @@ erDiagram
         int modified_at_ns
         text excluded_at
     }
+    file_deletions {
+        int id PK
+        text library_id FK
+        text asset_id "no FK: outlives the asset"
+        text storage_root_id
+        text relative_path
+        int size_bytes
+        int modified_at_ns
+        text state "planned | deleted | gone | kept | failed"
+        text message
+        text created_at
+        text finished_at
+    }
     asset_locations {
         text id PK
         text asset_id FK
@@ -194,6 +207,7 @@ erDiagram
 | `duplicate_ignores` | `PRIMARY KEY (library_id, sha256)` | groups marked as intended; groups themselves are computed from `asset_locations_sha256` (ADR 0017) |
 | `search_docs` | `UNIQUE (asset_id)`; FTS5 `search_index` (trigram, diacritics removed) over `text` | text search; triggers on assets, locations, tags, albums keep it current (ADR 0020) |
 | `excluded_files` | `PRIMARY KEY (storage_root_id, relative_path)` | files removed from the catalog that scans skip while unchanged (ADR 0015) |
+| `file_deletions` | `file_deletions_planned (id) WHERE state = 'planned'` | journal of files deleted from managed folders; open rows closed at start (ADR 0028) |
 | `jobs` | `jobs_active_root (storage_root_id, status)` | at most one active scan per root |
 | all | `STRICT`, `CHECK` on enums and ranges | reject invalid states in the database |
 

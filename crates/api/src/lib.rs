@@ -57,6 +57,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::purge_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
         .route("/libraries/{library_id}/trash/empty", post(routes::empty_trash))
+        .route("/libraries/{library_id}/file-deletions", get(routes::file_deletions))
+        .route(
+            "/libraries/{library_id}/trash/purge-preview",
+            post(routes::purge_preview).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
         .route("/libraries/{library_id}/duplicates", get(routes::duplicate_groups))
         .route(
             "/libraries/{library_id}/duplicates/summary",

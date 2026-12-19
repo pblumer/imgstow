@@ -1,7 +1,7 @@
 //! Integration tests of the file system provider against real directory trees.
 
 use imgstow_application::AppError;
-use imgstow_application::model::{ProviderKind, StorageRoot};
+use imgstow_application::model::{FileDeletion, ProviderKind, StorageRoot};
 use imgstow_application::ports::{RootMarker, ScanEvent, StorageProvider};
 use imgstow_domain::{AccessMode, Availability, LibraryId, MediaFormat, RelativeMediaPath, StorageRootId};
 use imgstow_storage::FilesystemStorage;
@@ -301,7 +301,78 @@ fn only_managed_roots_take_new_files_and_nothing_is_deleted() {
     assert!(!referenced.write && !referenced.delete);
     let managed = storage.capabilities(AccessMode::ReadWrite);
     assert!(managed.write && managed.atomic_rename);
-    assert!(!managed.delete, "imgstow never deletes originals");
+    assert!(
+        managed.delete,
+        "managed folders delete their own files on request (ADR 0028)"
+    );
+}
+
+#[tokio::test]
+async fn only_the_cataloged_file_of_a_managed_folder_is_deleted() {
+    let storage = FilesystemStorage::new();
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "2024/a.jpg", b"photo a");
+    write(dir.path(), "2024/b.jpg", b"photo b");
+    let mut root = root_for(dir.path());
+    let stat = |rel: &str| {
+        let meta = fs::metadata(dir.path().join(rel)).unwrap();
+        (meta.len(), Some(OffsetDateTime::from(meta.modified().unwrap())))
+    };
+    let path = |rel: &str| RelativeMediaPath::new(rel).unwrap();
+
+    // Referenced folders: never.
+    let (size, mtime) = stat("2024/a.jpg");
+    let refused = storage
+        .delete_managed_file(&root, &path("2024/a.jpg"), size, mtime)
+        .await;
+    assert!(matches!(refused, Err(AppError::Forbidden(_))), "{refused:?}");
+    assert!(dir.path().join("2024/a.jpg").exists());
+
+    root.access_mode = AccessMode::ReadWrite;
+    // Another size or time than cataloged: not the cataloged file, kept.
+    let kept = storage
+        .delete_managed_file(&root, &path("2024/a.jpg"), size + 1, mtime)
+        .await
+        .unwrap();
+    assert_eq!(kept, FileDeletion::Changed);
+    assert!(dir.path().join("2024/a.jpg").exists());
+    // The cataloged file is deleted; a second attempt finds it gone.
+    assert_eq!(
+        storage
+            .delete_managed_file(&root, &path("2024/a.jpg"), size, mtime)
+            .await
+            .unwrap(),
+        FileDeletion::Deleted
+    );
+    assert!(!dir.path().join("2024/a.jpg").exists());
+    assert_eq!(
+        storage
+            .delete_managed_file(&root, &path("2024/a.jpg"), size, mtime)
+            .await
+            .unwrap(),
+        FileDeletion::Gone
+    );
+    assert_eq!(
+        storage
+            .delete_managed_file(&root, &path("1999/x.jpg"), 1, None)
+            .await
+            .unwrap(),
+        FileDeletion::Gone
+    );
+
+    // A link in place of the file is not followed: its target stays.
+    #[cfg(unix)]
+    {
+        let (size_b, mtime_b) = stat("2024/b.jpg");
+        std::os::unix::fs::symlink(dir.path().join("2024/b.jpg"), dir.path().join("2024/link.jpg")).unwrap();
+        let link = storage
+            .delete_managed_file(&root, &path("2024/link.jpg"), size_b, mtime_b)
+            .await
+            .unwrap();
+        assert_eq!(link, FileDeletion::Changed);
+        assert!(dir.path().join("2024/b.jpg").exists());
+        assert!(fs::symlink_metadata(dir.path().join("2024/link.jpg")).is_ok());
+    }
 }
 
 #[tokio::test]

@@ -551,6 +551,22 @@ export type Facets = {
 };
 
 /**
+ * One entry of the deletion journal (ADR 0028).
+ */
+export type FileDeletionEntry = {
+  asset_id: AssetId;
+  created_at: string;
+  message?: string | null;
+  relative_path: string;
+  size_bytes: number;
+  /**
+   * `planned`, `deleted`, `gone`, `kept` or `failed`.
+   */
+  state: string;
+  storage_root_id: StorageRootId;
+};
+
+/**
  * Pick/reject decision while culling.
  */
 export type Flag = "none" | "pick" | "reject";
@@ -866,6 +882,43 @@ export type PreviewApplyExport = {
 
 export type ProviderKind = "filesystem";
 
+/**
+ * What removing media for good would do to files (ADR 0028).
+ */
+export type PurgePreview = {
+  managed_bytes: number;
+  /**
+   * Their copies in managed folders, which can be deleted with them.
+   */
+  managed_files: number;
+  /**
+   * Media in the trash that would be removed.
+   */
+  media: number;
+  /**
+   * Their copies in referenced folders, which are never deleted.
+   */
+  referenced_files: number;
+};
+
+export type PurgePreviewRequest = {
+  /**
+   * 1 to 5000 media of the library; absent or null for the whole trash.
+   */
+  ids?: AssetId[] | null;
+};
+
+export type PurgeRequest = {
+  /**
+   * Also delete their copies in managed folders (never in referenced folders).
+   */
+  delete_files?: boolean | null;
+  /**
+   * 1 to 5000 media of the library.
+   */
+  ids: AssetId[];
+};
+
 export type ResolveDuplicatesRequest = {
   /**
    * 1 to 100 groups.
@@ -1097,6 +1150,18 @@ export type TrashResult = {
    * unknown, or, for removal, not in the trash).
    */
   changed: number;
+  /**
+   * Files deleted from managed folders (removal with `delete_files`).
+   */
+  files_deleted?: number | null;
+  /**
+   * Files that could not be deleted; their media stay in the trash.
+   */
+  files_failed?: number | null;
+  /**
+   * Files left in place: changed since they were cataloged, or already gone.
+   */
+  files_kept?: number | null;
 };
 
 export type UpdateAlbumRequest = {

@@ -28,6 +28,7 @@ import type {
   SmartAlbum,
   SmartRule,
   MetricsReport,
+  PurgePreview,
   ScanFilter,
   StorageRoot,
   SystemInfo,
@@ -229,11 +230,17 @@ export class Api {
   restore(library: string, ids: string[]): Promise<TrashResult> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/restore`, { ids });
   }
-  purge(library: string, ids: string[]): Promise<TrashResult> {
-    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/purge`, { ids });
+  purge(library: string, ids: string[], deleteFiles = false): Promise<TrashResult> {
+    const body = deleteFiles ? { ids, delete_files: true } : { ids };
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/purge`, body);
   }
-  emptyTrash(library: string): Promise<TrashResult> {
-    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/empty`);
+  emptyTrash(library: string, deleteFiles = false): Promise<TrashResult> {
+    const query = deleteFiles ? '?delete_files=true' : '';
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/empty${query}`);
+  }
+  /** What removing these media (null: the whole trash) would do to files. */
+  purgePreview(library: string, ids: string[] | null): Promise<PurgePreview> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/trash/purge-preview`, { ids });
   }
   exports(library: string): Promise<Export[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/exports`);

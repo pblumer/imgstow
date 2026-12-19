@@ -131,7 +131,8 @@ Order chosen by risk and dependency:
     options, LRU thumbnail cache budget, cached thumbnails without waiting, metrics
     endpoint and settings view).
 15. Managed storage: removing files from managed folders through the journal
-    (LIB-03.6), free space, permission and volume checks before writing (STO-01.2,
+    (LIB-03.6, DONE: ADR 0028; explicit option on removal, marker and size/time
+    check, journal `file_deletions`), free space, permission and volume checks before writing (STO-01.2,
     DONE: ADR 0027; identity marker, write probe, free space on Linux/macOS).
 16. Integrity report with safe repair suggestions (OPS-01.3).
 17. Browser upload and drag and drop into a managed folder (IMP-01).
@@ -197,7 +198,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Verified (ADR 0020; names, folders, tags, albums, cameras, lenses; IPTC/XMP descriptions inside files open) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
-| LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | In Progress (catalog-level trash, retention and exclusions done; storage removal follows with managed storage) |
+| LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | Implemented (catalog-level trash, retention and exclusions, ADR 0015; deleting files from managed folders on explicit request with journal, ADR 0028) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | In Progress (catalog changes; sidecars generated into exports; sidecars next to managed files open) |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |

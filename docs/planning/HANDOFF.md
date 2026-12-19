@@ -231,6 +231,10 @@ Merged as PR #22. Checks before writing (STO-01.2, ADR 0027, branch
 `claude/m1-storage-checks`): identity marker `.imgstow/root-id` in managed folders,
 no implicit work area when staging, write probe, free space with a 256 MB reserve
 (statvfs via `rustix`, Linux/macOS).
+Merged as PR #23. Deleting files from managed folders on explicit request (LIB-03.6,
+ADR 0028, migration 0017 `file_deletions`, branch `claude/m1-managed-delete`): option in
+the removal confirmation with count and size, marker and size/time check, journal,
+media with a failed deletion stay in the trash. Item 15 complete.
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).

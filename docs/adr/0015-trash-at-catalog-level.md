@@ -24,7 +24,8 @@ otherwise come straight back as a new medium.
   - "Remove for good" deletes the catalog records (asset, locations, tags, album
     items). It is only possible for media in the trash.
   - imgstow never deletes a file. Deleting from storage will be added for managed
-    storage, together with the intent journal (CAT-05).
+    storage, together with the intent journal (CAT-05). *Update: done in ADR 0028,
+    for managed folders only and only on explicit request.*
 - **A column, not a table.** `assets.trashed_at` marks a trashed medium. Every
   timeline query gets `trashed_at IS NULL` (or `IS NOT NULL` for the trash view,
   `trash=true`). The timeline index carries the column. The triggers that maintain
