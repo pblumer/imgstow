@@ -71,27 +71,22 @@ try {
     })
   ).sessionId;
   const s = `/session/${session}`;
-  const find = async (using, value) => (await wd('POST', `${s}/element`, { using, value }))[ELEMENT];
-  const text = async (el) => wd('GET', `${s}/element/${el}/text`);
   const run = async (script, args = []) => wd('POST', `${s}/execute/sync`, { script, args });
+  // Elements are looked up by script: WebKitWebDriver's own lookup injects code
+  // that the app's frozen prototypes (Tauri `freezePrototype`) do not allow.
+  const find = async (using, value) => {
+    const script =
+      using === 'xpath'
+        ? 'return document.evaluate(arguments[0], document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;'
+        : 'return document.querySelector(arguments[0]);';
+    const found = await run(script, [value]);
+    if (!found) throw new Error(`no element ${value}`);
+    return found[ELEMENT];
+  };
+  const text = async (el) => run('return arguments[0].textContent.trim();', [{ [ELEMENT]: el }]);
 
-  // Diagnostics: what the driver sees (the window navigates right after start).
-  const seen = async () => ({
-    handles: await wd('GET', `${s}/window/handles`).catch((e) => e.message),
-    url: await wd('GET', `${s}/url`).catch((e) => e.message),
-    probe: await run(
-      'return { href: location.href, ready: document.readyState, title: !!document.querySelector("#onboarding-title") };',
-    ).catch((e) => e.message),
-  });
   // The window signs in by itself and shows the first start.
-  const heading = await until('the first start', async () => {
-    try {
-      return await find('css selector', '#onboarding-title');
-    } catch (err) {
-      console.error(JSON.stringify(await seen()));
-      throw err;
-    }
-  });
+  const heading = await until('the first start', () => find('css selector', '#onboarding-title'));
   assert.equal(await text(heading), 'Set up your library');
   const where = await run('return { host: location.hostname, hash: location.hash, tauri: "__TAURI_INTERNALS__" in window };');
   assert.equal(where.host, '127.0.0.1', 'the window shows the embedded API only');
