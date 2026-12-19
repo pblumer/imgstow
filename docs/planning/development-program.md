@@ -186,8 +186,9 @@ preview/render golden tests, format matrix, real export file. Order:
    background from the original, exact grouping by multi-index hashing at two levels
    (≤ 6 and ≤ 11 bits), chosen photos to the trash, groups marked as checked; nothing
    is chosen automatically.
-10. Map view (LIB-02.6): GPS positions on an offline world outline; online map tiles
-   only after explicit consent (open decision for the owner: tile provider).
+10. DONE — Map view (LIB-02.6, ADR 0040): markers grouped per zoom on an offline world
+    outline (Natural Earth); OpenStreetMap, swisstopo or a custom provider only after the
+    owner's choice in the settings; a marker opens its place as a timeline (`area` filter).
 11. Fuzzing (QA-06): parsers for XMP, EXIF and paths; needs a decision on `cargo-fuzz`
    (nightly toolchain) or `proptest` (new dependency) before it starts.
 
@@ -238,7 +239,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
 | LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | Implemented: virtualized grouped grid and list view, size, keyboard, sort and filters, range and multi-select |
 | LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | In Progress (viewer with 2048 px preview, full screen, zoom/pan, next/previous, filmstrip, slideshow, compare two, video playback of MP4/MOV/WebM with byte ranges; before/after comes with the editor, Live/Motion pairs with M3) |
-| LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
+| LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | map tests | Done (offline outline, OpenStreetMap/swisstopo/custom after consent, ADR 0040) |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |
 | LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | Implemented (all criteria incl. "import source" and "edited", ADR 0034) |

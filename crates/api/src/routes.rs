@@ -22,7 +22,7 @@ use imgstow_application::model::{
     StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
-use imgstow_application::model::{SimilarLevel, SimilarPage, SimilarSummary};
+use imgstow_application::model::{GeoArea, MapSettings, MapTiles, MapView, SimilarLevel, SimilarPage, SimilarSummary};
 use imgstow_application::photo_export::PhotoExportRequest;
 use imgstow_domain::{
     AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
@@ -824,6 +824,9 @@ pub struct TimelineQuery {
     /// must occur in a file path, tag, album name, camera, lens or format,
     /// ignoring case and accents. Empty or blank: no search.
     pub q: Option<String>,
+    /// Only media with a GPS position in this area: `south,west,north,east`
+    /// in degrees (`west` greater than `east` crosses the 180° meridian).
+    pub area: Option<String>,
 }
 
 impl TimelineQuery {
@@ -856,7 +859,14 @@ impl TimelineQuery {
                     .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e.to_string()))?,
             ),
         };
+        let area = self
+            .area
+            .as_deref()
+            .map(GeoArea::parse)
+            .transpose()
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e))?;
         Ok(TimelineFilter {
+            area,
             search,
             folder,
             kind: self.kind,
@@ -1294,6 +1304,63 @@ pub async fn ignore_duplicates(
         .set_duplicate_ignored(library, &request.sha256, request.ignored)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ----- map -----------------------------------------------------------------------
+
+/// Where the map's background comes from.
+#[utoipa::path(get, path = "/api/v1/settings/map", tag = "system",
+    responses((status = 200, body = MapSettings), (status = 401, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn map_settings(State(state): State<ApiState>) -> ApiResult<Json<MapSettings>> {
+    Ok(Json(state.app.map_settings().await?))
+}
+
+/// Chooses the map's background: offline (the default), OpenStreetMap,
+/// swisstopo or another `https://` tile provider. Only after this choice does
+/// the browser load map tiles from the internet.
+#[utoipa::path(put, path = "/api/v1/settings/map", tag = "system",
+    request_body = MapTiles,
+    responses(
+        (status = 200, body = MapSettings),
+        (status = 400, body = ErrorBody, description = "Invalid tile URL or credit"),
+    ),
+    security(("session" = [])))]
+pub async fn set_map_settings(
+    State(state): State<ApiState>,
+    ApiJson(tiles): ApiJson<MapTiles>,
+) -> ApiResult<Json<MapSettings>> {
+    Ok(Json(state.app.set_map_tiles(tiles).await?))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MapQuery {
+    /// The visible part of the map: `south,west,north,east` in degrees.
+    pub view: String,
+    /// Zoom level of the map, 0 (world) to 19.
+    pub zoom: u8,
+}
+
+/// Media with a position in the visible part of the map, grouped for the zoom
+/// level, with the same filters as the timeline.
+#[utoipa::path(get, path = "/api/v1/libraries/{library_id}/map", tag = "assets",
+    params(("library_id" = LibraryId, Path), MapQuery, TimelineQuery),
+    responses(
+        (status = 200, body = MapView),
+        (status = 400, body = ErrorBody, description = "Invalid view, zoom or filter"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn map(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiQuery(map): ApiQuery<MapQuery>,
+    ApiQuery(timeline): ApiQuery<TimelineQuery>,
+) -> ApiResult<Json<MapView>> {
+    let view = GeoArea::parse(&map.view).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e))?;
+    let filter = timeline.into_filter()?;
+    Ok(Json(state.app.map(library, filter, view, map.zoom).await?))
 }
 
 // ----- similar photos ------------------------------------------------------------

@@ -76,6 +76,16 @@
     </button>
     <button
       class="item"
+      class:current={app.view.kind === 'map' || app.view.kind === 'place'}
+      type="button"
+      aria-current={app.view.kind === 'map' ? 'page' : undefined}
+      onclick={() => app.showMap()}
+    >
+      <Icon name="map" size={16} />
+      {app.t('sidebar.map')}
+    </button>
+    <button
+      class="item"
       class:current={app.view.kind === 'trash'}
       type="button"
       aria-current={app.view.kind === 'trash' ? 'page' : undefined}

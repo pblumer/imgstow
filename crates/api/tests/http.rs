@@ -2036,3 +2036,91 @@ async fn managed_folder_and_import_over_http() {
     }
     let _ = std::fs::remove_dir_all(&target);
 }
+
+/// LIB-02.6 (ADR 0040): no map tiles from the internet until a provider is
+/// chosen; then the page may load images from that host and no other.
+#[tokio::test]
+async fn map_tiles_are_allowed_only_from_the_chosen_provider() {
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let page_policy = || async {
+        send(r, Method::GET, "/", Req::default())
+            .await
+            .header("content-security-policy")
+            .to_owned()
+    };
+    let call = |method: Method, uri: &'static str, body: Option<Value>| {
+        let req = Req::spa().cookie(&cookie);
+        let req = match body {
+            Some(body) => req.json(body),
+            None => req,
+        };
+        send(r, method, uri, req)
+    };
+
+    let settings = call(Method::GET, "/api/v1/settings/map", None).await.json();
+    assert_eq!(settings["tiles"]["provider"], "offline");
+    assert!(settings["url_template"].is_null());
+    assert!(page_policy().await.contains("img-src 'self' data: blob:;"));
+
+    let reply = call(
+        Method::PUT,
+        "/api/v1/settings/map",
+        Some(json!({ "provider": "swisstopo" })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json()["attribution"], "© swisstopo");
+    let policy = page_policy().await;
+    assert!(
+        policy.contains("img-src 'self' data: blob: https://wmts.geo.admin.ch;"),
+        "{policy}"
+    );
+    assert!(!policy.contains("openstreetmap"));
+    // API responses never carry it (they are not pages).
+    let api = call(Method::GET, "/api/v1/settings/map", None).await;
+    assert!(!api.header("content-security-policy").contains("geo.admin.ch"));
+
+    // A custom provider must be plain https with {z}, {x} and {y}.
+    let reply = call(
+        Method::PUT,
+        "/api/v1/settings/map",
+        Some(json!({ "provider": "custom", "url_template": "http://evil.example/{z}/{x}/{y}", "attribution": "x" })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert!(
+        page_policy().await.contains("https://wmts.geo.admin.ch;"),
+        "a refused change keeps the choice"
+    );
+
+    call(
+        Method::PUT,
+        "/api/v1/settings/map",
+        Some(json!({ "provider": "offline" })),
+    )
+    .await;
+    assert!(page_policy().await.contains("img-src 'self' data: blob:;"));
+
+    // The map of a library: bad views and zooms are refused.
+    let library = call(Method::POST, "/api/v1/libraries", Some(json!({ "name": "L" })))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let get = |uri: String| {
+        let cookie = cookie.clone();
+        async move { send(r, Method::GET, &uri, Req::spa().cookie(&cookie)).await }
+    };
+    let ok = get(format!("/api/v1/libraries/{library}/map?view=-90,-180,90,180&zoom=0")).await;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.json()["clusters"], json!([]));
+    for query in ["view=1,2,3&zoom=1", "view=-90,-180,90,180&zoom=25", "zoom=1"] {
+        let reply = get(format!("/api/v1/libraries/{library}/map?{query}")).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{query}");
+    }
+    let reply = get(format!("/api/v1/libraries/{library}/assets?area=50,0,40,1")).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}

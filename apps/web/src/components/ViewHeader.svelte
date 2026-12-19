@@ -70,6 +70,11 @@
     <span class="rule" title={ruleText}>{ruleText}</span>
   {:else if app.view.kind === 'trash'}
     <h1>{app.t('trash.title')}</h1>
+  {:else if app.view.kind === 'map'}
+    <h1>{app.t('sidebar.map')}</h1>
+  {:else if app.view.kind === 'place'}
+    <h1>{app.t('map.place')}</h1>
+    <button class="button" type="button" onclick={() => app.showMap()}>{app.t('map.back')}</button>
   {:else if app.view.kind === 'tag'}
     <h1><span class="muted">{app.t('sidebar.tags')}:</span> {app.view.tag}</h1>
   {:else if app.view.kind === 'all' || !folder}

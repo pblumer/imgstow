@@ -23,6 +23,7 @@
   import ImportDialog from './components/ImportDialog.svelte';
   import DuplicatesDialog from './components/DuplicatesDialog.svelte';
   import SimilarDialog from './components/SimilarDialog.svelte';
+  import MapView from './components/MapView.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import PhotoExportDialog from './components/PhotoExportDialog.svelte';
   import ApplyPresetDialog from './components/ApplyPresetDialog.svelte';
@@ -119,7 +120,11 @@
           onEditSmartAlbum={(smart) => smartDialog?.edit(smart)}
         />
         <div class="grid-area">
-          <AssetGrid onAddFolder={() => addFolder?.open()} />
+          {#if app.view.kind === 'map'}
+            <MapView onSettings={() => settings?.open()} />
+          {:else}
+            <AssetGrid onAddFolder={() => addFolder?.open()} />
+          {/if}
         </div>
       </main>
       {#if app.settings.detailsOpen}

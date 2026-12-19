@@ -6,6 +6,7 @@
   import { LOCALES, type Locale } from '../lib/messages';
   import { THUMB_MAX, THUMB_MIN, type Theme } from '../lib/settings';
   import Dialog from './Dialog.svelte';
+  import MapTilesSettings from './MapTilesSettings.svelte';
 
   /** Where the source of this build is available (AGPL-3.0 section 13). */
   const SOURCE_URL = 'https://github.com/pblumer/imgstow';
@@ -88,6 +89,7 @@
       {/each}
     </select>
   </div>
+  <MapTilesSettings />
   <div class="field">
     <label for="settings-thumb">{app.t('settings.thumbSize')}</label>
     <input

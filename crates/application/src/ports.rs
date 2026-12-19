@@ -131,6 +131,16 @@ pub trait CatalogRepository: Send + Sync {
         at: OffsetDateTime,
     ) -> AppResult<u64>;
 
+    // ----- map and server settings (LIB-02.6, ADR 0040) ---------------------------
+
+    /// Media of the filter (its `area` is the visible part of the map) grouped
+    /// into cells of `cell` degrees.
+    async fn map_clusters(&self, library: LibraryId, filter: &TimelineFilter, cell: f64) -> AppResult<Vec<MapCluster>>;
+    /// Media of the filter (without its `area`) with and without a position.
+    async fn map_counts(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<(u64, u64)>;
+    async fn server_setting(&self, key: &str) -> AppResult<Option<String>>;
+    async fn put_server_setting(&self, key: &str, value: &str) -> AppResult<()>;
+
     // ----- similar photos (LIB-03.5, ADR 0039) -----------------------------------
 
     /// Media (photos) of any library whose content has no perceptual hash yet,

@@ -46,6 +46,7 @@ corrections are fine.
 | [0037](0037-edit-presets.md) | Edit presets | Accepted |
 | [0038](0038-xmp-sidecars-next-to-managed-files.md) | XMP sidecars next to files in managed folders | Accepted |
 | [0039](0039-similar-photos-by-perceptual-hash.md) | Similar photos by perceptual hash | Accepted |
+| [0040](0040-map-view-and-tile-consent.md) | Map view with an offline outline and tiles only after consent | Accepted |
 
 Template:
 

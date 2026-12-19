@@ -75,6 +75,9 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     if let Some(search) = &filter.search {
         push_search(query, search);
     }
+    if let Some(area) = filter.area {
+        push_area(query, area);
+    }
     if let Some(album) = filter.album {
         query.push(" AND a.id IN (SELECT i.asset_id FROM album_items i WHERE i.album_id = ");
         query.push_bind(album.to_string());
@@ -138,6 +141,28 @@ fn push_kind(query: &mut QueryBuilder<Sqlite>, kind: Option<KindFilter>) {
         Some(KindFilter::Videos) => {
             query.push(" AND a.kind = 'video'");
         }
+    }
+}
+
+/// Media with a position inside the area; across the 180° meridian the
+/// longitudes wrap.
+fn push_area(query: &mut QueryBuilder<Sqlite>, area: GeoArea) {
+    let (south, west, north, east) = area.degrees();
+    query.push(" AND a.gps_latitude BETWEEN ");
+    query.push_bind(south);
+    query.push(" AND ");
+    query.push_bind(north);
+    if west <= east {
+        query.push(" AND a.gps_longitude BETWEEN ");
+        query.push_bind(west);
+        query.push(" AND ");
+        query.push_bind(east);
+    } else {
+        query.push(" AND (a.gps_longitude >= ");
+        query.push_bind(west);
+        query.push(" OR a.gps_longitude <= ");
+        query.push_bind(east);
+        query.push(")");
     }
 }
 
@@ -1168,6 +1193,90 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn delete_edit_preset(&self, id: imgstow_domain::EditPresetId, revision: u64) -> AppResult<()> {
         crate::presets::delete(&self.pool, id, revision).await
+    }
+
+    async fn map_clusters(&self, library: LibraryId, filter: &TimelineFilter, cell: f64) -> AppResult<Vec<MapCluster>> {
+        // Cells are counted from the south-west corner of the world, so the
+        // truncating cast is a floor. SQLite returns the bare `a.id` of the
+        // row with the newest capture time for each cell.
+        let mut query = QueryBuilder::<Sqlite>::new(
+            "SELECT g.cy, g.cx, g.n, g.lat, g.lon, g.id,
+                    (SELECT CASE WHEN v.edited = 1 THEN v.id || '-' || v.revision END FROM edit_variants v
+                      WHERE v.asset_id = g.id ORDER BY v.updated_at DESC, v.id DESC LIMIT 1)
+               FROM (SELECT CAST((a.gps_latitude + 90.0) / ",
+        );
+        query.push_bind(cell);
+        query.push(" AS INTEGER) AS cy, CAST((a.gps_longitude + 180.0) / ");
+        query.push_bind(cell);
+        query.push(
+            " AS INTEGER) AS cx, COUNT(*) AS n, AVG(a.gps_latitude) AS lat, AVG(a.gps_longitude) AS lon,
+                    MAX(a.capture_sort) AS newest, a.id AS id
+               FROM assets a WHERE a.library_id = ",
+        );
+        query.push_bind(library.to_string());
+        query.push(" AND a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL");
+        push_filter(&mut query, filter);
+        query.push(" GROUP BY cy, cx) g");
+        let rows: Vec<(i64, i64, i64, f64, f64, String, Option<String>)> =
+            query.build_query_as().fetch_all(&self.pool).await.map_err(db_err)?;
+        rows.into_iter()
+            .map(|(cy, cx, n, lat, lon, id, edit)| {
+                let south = (cy as f64 * cell - 90.0).max(-90.0);
+                let west = (cx as f64 * cell - 180.0).max(-180.0);
+                Ok(MapCluster {
+                    latitude: lat,
+                    longitude: lon,
+                    count: ucount("count", n)?,
+                    asset: id.parse().map_err(|_| corrupt("assets.id", &id))?,
+                    edit,
+                    area: format!(
+                        "{:.6},{:.6},{:.6},{:.6}",
+                        south,
+                        west,
+                        (south + cell).min(90.0),
+                        (west + cell).min(180.0)
+                    ),
+                })
+            })
+            .collect()
+    }
+
+    async fn map_counts(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<(u64, u64)> {
+        let mut query = QueryBuilder::<Sqlite>::new(
+            "SELECT COALESCE(SUM(a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL), 0),
+                    COALESCE(SUM(a.gps_latitude IS NULL OR a.gps_longitude IS NULL), 0)
+               FROM assets a WHERE a.library_id = ",
+        );
+        query.push_bind(library.to_string());
+        let filter = TimelineFilter {
+            area: None,
+            ..filter.clone()
+        };
+        push_filter(&mut query, &filter);
+        let (located, unlocated): (i64, i64) = query.build_query_as().fetch_one(&self.pool).await.map_err(db_err)?;
+        Ok((ucount("located", located)?, ucount("unlocated", unlocated)?))
+    }
+
+    async fn server_setting(&self, key: &str) -> AppResult<Option<String>> {
+        sqlx::query_scalar("SELECT value FROM server_settings WHERE key = ?1")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(db_err)
+    }
+
+    async fn put_server_setting(&self, key: &str, value: &str) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO server_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(now())
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
+        Ok(())
     }
 
     async fn unhashed_photos(&self, from: &str, limit: u32) -> AppResult<Vec<UnhashedPhoto>> {
