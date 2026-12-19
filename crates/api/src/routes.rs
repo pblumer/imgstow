@@ -22,6 +22,7 @@ use imgstow_application::model::{
     StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
+use imgstow_application::photo_export::PhotoExportRequest;
 use imgstow_domain::{
     AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
     TagPath,
@@ -337,6 +338,29 @@ pub async fn create_export(
         .app
         .start_export(library, &body.parent, body.include_trashed, body.include_originals)
         .await?;
+    Ok((StatusCode::ACCEPTED, Json(export)))
+}
+
+/// Starts an export of photos rendered with their edits (JPEG, PNG, TIFF or
+/// WebP, sRGB) into a new folder outside the library folders. Originals are
+/// only read and never replaced.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/photo-exports", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = PhotoExportRequest,
+    responses(
+        (status = 202, body = Export),
+        (status = 400, body = ErrorBody, description = "Invalid settings, not a folder, or inside a library folder"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "An export of this library is running"),
+    ),
+    security(("session" = [])))]
+pub async fn create_photo_export(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<PhotoExportRequest>,
+) -> ApiResult<(StatusCode, Json<Export>)> {
+    let export = state.app.start_photo_export(library, body).await?;
     Ok((StatusCode::ACCEPTED, Json(export)))
 }
 

@@ -185,17 +185,10 @@ impl App {
             .ok_or_else(|| AppError::NotFound("export not found".into()))
     }
 
-    /// Starts a metadata export of the library into a new folder inside
-    /// `parent`. The folder must exist, lie within the allowed folders and not
-    /// inside a folder of any library (those are never written, ADR 0004).
-    pub async fn start_export(
-        &self,
-        library: LibraryId,
-        parent: &str,
-        include_trashed: bool,
-        include_originals: bool,
-    ) -> AppResult<Export> {
-        let lib = self.require_library(library).await?;
+    /// The folder an export is written into: existing, within the allowed
+    /// folders and not inside a folder of any library (those are never
+    /// written, ADR 0004).
+    pub(crate) async fn export_parent(&self, parent: &str) -> AppResult<(PathBuf, String)> {
         let parent = self.inner.storage.resolve_folder(parent).await?;
         self.check_folder_policy(&parent)?;
         for other in self.inner.catalog.list_libraries().await? {
@@ -212,6 +205,21 @@ impl App {
             .to_str()
             .ok_or_else(|| AppError::Unsupported("folder paths that are not valid UTF-8 are not supported yet".into()))?
             .to_owned();
+        Ok((parent, parent_str))
+    }
+
+    /// Starts a metadata export of the library into a new folder inside
+    /// `parent`. The folder must exist, lie within the allowed folders and not
+    /// inside a folder of any library (those are never written, ADR 0004).
+    pub async fn start_export(
+        &self,
+        library: LibraryId,
+        parent: &str,
+        include_trashed: bool,
+        include_originals: bool,
+    ) -> AppResult<Export> {
+        let lib = self.require_library(library).await?;
+        let (parent, parent_str) = self.export_parent(parent).await?;
         let running = self.inner.catalog.exports_with_status(ExportStatus::Running).await?;
         if running.iter().any(|e| e.library_id == library) {
             return Err(AppError::Conflict(
@@ -264,6 +272,7 @@ impl App {
             id,
             library_id: library,
             job_id: job.id,
+            kind: crate::model::ExportKind::Metadata,
             parent: parent_str,
             folder: partial,
             status: ExportStatus::Running,
@@ -314,6 +323,21 @@ impl App {
     async fn run_export(&self, mut export: Export, dir: PathBuf, name: String, cancel: CancellationToken) {
         let mut progress = JobProgress::default();
         let outcome = self.write_export(&mut export, &dir, &mut progress, &cancel).await;
+        self.finish_export(export, &dir, &name, outcome, &cancel, progress)
+            .await;
+    }
+
+    /// Records the end of an export: a complete folder gets its final name,
+    /// anything else is removed.
+    pub(crate) async fn finish_export(
+        &self,
+        mut export: Export,
+        dir: &Path,
+        name: &str,
+        outcome: AppResult<()>,
+        cancel: &CancellationToken,
+        progress: JobProgress,
+    ) {
         let catalog = &self.inner.catalog;
         let (status, job_status, message) = match outcome {
             Ok(()) if cancel.is_cancelled() => (
@@ -321,7 +345,7 @@ impl App {
                 JobStatus::Cancelled,
                 "the export was cancelled; nothing was kept".to_owned(),
             ),
-            Ok(()) => match self.inner.storage.finish_export_dir(&dir, &name).await {
+            Ok(()) => match self.inner.storage.finish_export_dir(dir, name).await {
                 Ok(folder) => {
                     export.folder = folder;
                     let status = if progress.warning_count > 0 || progress.error_count > 0 {
@@ -345,7 +369,7 @@ impl App {
             ),
         };
         if status != ExportStatus::Finished {
-            if let Err(err) = self.inner.storage.remove_partial_export(&dir).await {
+            if let Err(err) = self.inner.storage.remove_partial_export(dir).await {
                 tracing::error!(error = %err, "cannot remove an unfinished export");
             }
             export.files = 0;
@@ -767,7 +791,7 @@ fn record(row: ExportAssetRow) -> ExportAssetRecord {
 }
 
 /// A folder or file name that is valid on Windows, macOS and Linux.
-fn safe_name(name: &str, fallback: &str) -> String {
+pub(crate) fn safe_name(name: &str, fallback: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| {
@@ -834,7 +858,7 @@ fn album_paths(albums: &[Album]) -> HashMap<AlbumId, String> {
         .collect()
 }
 
-fn xml_escape(value: &str) -> String {
+pub(crate) fn xml_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
         match c {

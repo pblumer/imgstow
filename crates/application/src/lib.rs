@@ -15,6 +15,7 @@ pub mod integrity;
 pub mod localtime;
 pub mod metrics;
 pub mod model;
+pub mod photo_export;
 pub mod ports;
 pub mod scan;
 pub mod service;

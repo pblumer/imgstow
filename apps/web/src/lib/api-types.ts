@@ -670,6 +670,10 @@ export type Export = {
   include_originals: boolean;
   include_trashed: boolean;
   job_id: JobId;
+  /**
+   * Metadata (with or without originals) or rendered photos.
+   */
+  kind: ExportKind;
   library_id: LibraryId;
   message?: string | null;
   /**
@@ -683,6 +687,11 @@ export type Export = {
  * Identifier of a metadata export.
  */
 export type ExportId = string;
+
+/**
+ * What an export contains.
+ */
+export type ExportKind = "metadata" | "photos";
 
 export type ExportStatus = "running" | "finished" | "failed" | "cancelled";
 
@@ -982,7 +991,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export";
 
 /**
  * Lifecycle state of a durable job.
@@ -1087,6 +1096,60 @@ export type MetricsReport = {
  * Whether an original can be read now.
  */
 export type OnlineRule = "online" | "offline";
+
+/**
+ * How a picture is encoded.
+ */
+export type PhotoEncoding = {
+  format: PhotoFormat;
+  /**
+   * Longer edge in pixels after cropping; `None` keeps the full size.
+   * Pictures are never enlarged.
+   */
+  max_edge?: number | null;
+  /**
+   * 1 to 100; used for JPEG and WebP.
+   */
+  quality: number;
+  /**
+   * 16 bits per channel (PNG and TIFF only).
+   */
+  sixteen_bit: boolean;
+};
+
+/**
+ * One photo to export, with the variant to apply.
+ */
+export type PhotoExportItem = {
+  asset: AssetId;
+  variant?: EditVariantId | null;
+};
+
+/**
+ * What to export and how.
+ */
+export type PhotoExportRequest = {
+  encoding: PhotoEncoding;
+  /**
+   * Include the GPS position in the sidecars (default false).
+   */
+  include_gps?: boolean | null;
+  items: PhotoExportItem[];
+  /**
+   * Absolute path of an existing folder outside the library folders; the
+   * pictures are written into a new folder inside it.
+   */
+  parent: string;
+  /**
+   * Write an XMP sidecar next to each picture (default false).
+   */
+  sidecars?: boolean | null;
+};
+
+/**
+ * File format of exported photos.
+ */
+export type PhotoFormat = "jpeg" | "png" | "tiff" | "webp";
 
 /**
  * Presence of one physical copy (location) of an asset.

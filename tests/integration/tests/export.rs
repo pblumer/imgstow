@@ -7,8 +7,8 @@
 use async_trait::async_trait;
 use imgstow_application::export::{ExportAssetRecord, ExportManifest};
 use imgstow_application::model::{
-    AlbumKind, AssetChanges, AssetVersion, Export, ExportStatus, ExtractedMetadata, Job, PageStart, TimelineFilter,
-    ToolStatus,
+    AlbumKind, AssetChanges, AssetVersion, Export, ExportKind, ExportStatus, ExtractedMetadata, Job, PageStart,
+    TimelineFilter, ToolStatus,
 };
 use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
@@ -314,6 +314,7 @@ async fn an_export_interrupted_by_a_crash_is_removed_at_start() {
             id,
             library_id: library,
             job_id: job.id,
+            kind: ExportKind::Metadata,
             parent: path_string(&out),
             folder: partial.clone(),
             status: ExportStatus::Running,

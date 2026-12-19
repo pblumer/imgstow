@@ -23,6 +23,7 @@
   import ImportDialog from './components/ImportDialog.svelte';
   import DuplicatesDialog from './components/DuplicatesDialog.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
+  import PhotoExportDialog from './components/PhotoExportDialog.svelte';
   import ApplyExportDialog from './components/ApplyExportDialog.svelte';
   import ScanRulesDialog from './components/ScanRulesDialog.svelte';
 
@@ -133,6 +134,7 @@
   <DuplicatesDialog bind:this={duplicatesDialog} />
   <ExportDialog bind:this={exportDialog} onApply={() => applyExportDialog?.open()} />
   <ApplyExportDialog bind:this={applyExportDialog} />
+  <PhotoExportDialog />
   <ScanRulesDialog bind:this={rulesDialog} />
   <SettingsDialog bind:this={settings} />
   <IssuesDialog bind:this={issues} />

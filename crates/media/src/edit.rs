@@ -34,6 +34,71 @@ pub fn apply(image: Image, recipe: &EditRecipe) -> Image {
     image
 }
 
+/// Shrinks the image so its longer edge is at most `max_edge`, averaging the
+/// source area under each target pixel (exact for any factor, no aliasing).
+/// Smaller images are returned unchanged; nothing is enlarged.
+pub fn shrink_to(image: Image, max_edge: usize) -> Image {
+    let long = image.width.max(image.height);
+    if max_edge == 0 || long <= max_edge {
+        return image;
+    }
+    let scale = max_edge as f64 / long as f64;
+    let width = ((image.width as f64 * scale).round() as usize).max(1);
+    let height = ((image.height as f64 * scale).round() as usize).max(1);
+    let horizontal = area_pass(&image, width, true);
+    area_pass(&horizontal, height, false)
+}
+
+/// One axis of an area-average resize to `size` samples.
+fn area_pass(src: &Image, size: usize, horizontal: bool) -> Image {
+    let (src_len, other) = if horizontal {
+        (src.width, src.height)
+    } else {
+        (src.height, src.width)
+    };
+    let (w, h) = if horizontal {
+        (size, src.height)
+    } else {
+        (src.width, size)
+    };
+    let mut out = Image::new(w, h);
+    let ratio = src_len as f64 / size as f64;
+    // Weights per target sample: (first source index, weights).
+    let spans: Vec<(usize, Vec<f32>)> = (0..size)
+        .map(|i| {
+            let start = i as f64 * ratio;
+            let end = start + ratio;
+            let first = start.floor() as usize;
+            let last = (end.ceil() as usize).min(src_len);
+            let weights = (first..last)
+                .map(|j| ((end.min(j as f64 + 1.0) - start.max(j as f64)) / ratio) as f32)
+                .collect();
+            (first, weights)
+        })
+        .collect();
+    for o in 0..other {
+        for (i, (first, weights)) in spans.iter().enumerate() {
+            let mut acc = [0.0f32; 3];
+            for (k, weight) in weights.iter().enumerate() {
+                let p = if horizontal {
+                    src.pixel(first + k, o)
+                } else {
+                    src.pixel(o, first + k)
+                };
+                for c in 0..3 {
+                    acc[c] += p[c] * weight;
+                }
+            }
+            if horizontal {
+                out.set(i, o, acc);
+            } else {
+                out.set(o, i, acc);
+            }
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------- geometry
 
 fn geometry(mut image: Image, recipe: &EditRecipe) -> Image {
@@ -410,6 +475,25 @@ mod tests {
             }
         }
         img
+    }
+
+    #[test]
+    fn shrinking_averages_areas_and_never_enlarges() {
+        let mut img = Image::new(4, 2);
+        for x in 0..4 {
+            for y in 0..2 {
+                img.set(x, y, if x % 2 == 0 { [1.0; 3] } else { [0.0; 3] });
+            }
+        }
+        let half = shrink_to(img.clone(), 2);
+        assert_eq!((half.width, half.height), (2, 1));
+        assert!(half.data.iter().all(|v| (v - 0.5).abs() < 1e-6));
+        // A factor that is not an integer keeps the mean.
+        let third = shrink_to(gradient(30, 9), 7);
+        assert_eq!((third.width, third.height), (7, 2));
+        let mean = |i: &Image| i.data.iter().sum::<f32>() / i.data.len() as f32;
+        assert!((mean(&third) - mean(&gradient(30, 9))).abs() < 0.01);
+        assert_eq!(shrink_to(img.clone(), 10), img);
     }
 
     #[test]

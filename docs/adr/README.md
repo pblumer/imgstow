@@ -41,6 +41,7 @@ corrections are fine.
 | [0032](0032-product-license-agpl.md) | Product license: AGPL-3.0 | Accepted |
 | [0033](0033-edit-render-engine.md) | Edit render engine | Accepted |
 | [0034](0034-edit-variants-and-revisions.md) | Edit variants and revisions | Accepted |
+| [0035](0035-photo-export.md) | Export of edited photos | Accepted |
 
 Template:
 

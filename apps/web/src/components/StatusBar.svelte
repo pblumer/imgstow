@@ -12,6 +12,7 @@
   function describe(job: Job): string {
     const folder = app.folderName(job.storage_root_id);
     if (job.kind === 'export') return describeExport(job);
+    if (job.kind === 'photo_export') return describePhotoExport(job);
     if (job.kind === 'apply_export') return describeApply(job);
     if (job.kind === 'integrity') return describeIntegrity(job);
     if (job.kind !== 'scan') return describeImport(job, folder);
@@ -43,6 +44,16 @@
       return app.tp('status.export.done', job.processed);
     }
     return app.t(`job.${job.status}`);
+  }
+
+  function describePhotoExport(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.photoExport.running', { processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      return app.tp('status.photoExport.done', job.added);
+    }
+    return job.message ?? app.t(`job.${job.status}`);
   }
 
   function describeIntegrity(job: Job): string {
@@ -114,7 +125,7 @@
             ? app.t('status.cancelling')
             : job.kind === 'scan'
               ? app.t('status.cancel')
-              : job.kind === 'export'
+              : job.kind === 'export' || job.kind === 'photo_export'
                 ? app.t('status.export.cancel')
                 : job.kind === 'integrity'
                   ? app.t('status.integrity.cancel')

@@ -1,0 +1,321 @@
+//! EDIT-01 export with every real adapter: photos of a scanned folder are
+//! edited, exported in each format and checked on disk. Originals stay
+//! byte-identical, nothing is written into the library folder and an export
+//! never replaces a file. Skips with a notice when libvips is missing, unless
+//! IMGSTOW_REQUIRE_MEDIA_TOOLS=1.
+
+use imgstow_application::model::{
+    AssetChanges, AssetVersion, ExportKind, ExportStatus, Job, PageStart, TimelineFilter,
+};
+use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
+use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
+use imgstow_catalog::SqliteCatalog;
+use imgstow_domain::{AssetId, EditRecipe, JobId, JobStatus, LibraryId, TagPath};
+use imgstow_media::{MediaRenderer, RenderTools};
+use imgstow_metadata::{MediaMetadataReader, MetadataTools};
+use imgstow_storage::FilesystemStorage;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+fn tools_present() -> bool {
+    let ok = ["vipsthumbnail", "vipsheader", "vips"].iter().all(|t| {
+        Command::new(t)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    });
+    if !ok {
+        assert!(
+            std::env::var("IMGSTOW_REQUIRE_MEDIA_TOOLS").as_deref() != Ok("1"),
+            "media tools are required but missing"
+        );
+        eprintln!("skipping: libvips tools are not installed");
+    }
+    ok
+}
+
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (Vec<u8>, SystemTime)> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).unwrap() {
+            let e = e.unwrap();
+            let meta = fs::symlink_metadata(e.path()).unwrap();
+            if meta.is_dir() {
+                stack.push(e.path());
+            } else {
+                out.insert(e.path(), (fs::read(e.path()).unwrap(), meta.modified().unwrap()));
+            }
+        }
+    }
+    out
+}
+
+fn header(file: &Path, field: &str) -> String {
+    let out = Command::new("vipsheader")
+        .arg("-f")
+        .arg(field)
+        .arg(file)
+        .env("VIPS_WARNING", "0")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+async fn wait(app: &App, job: JobId) -> Job {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let j = app.get_job(job).await.unwrap();
+        if j.status.is_terminal() {
+            return j;
+        }
+        assert!(Instant::now() < deadline, "job did not finish");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+struct Setup {
+    app: App,
+    library: LibraryId,
+    media: tempfile::TempDir,
+    out: tempfile::TempDir,
+    _data: tempfile::TempDir,
+    photo: AssetId,
+    twin: AssetId,
+    video: AssetId,
+}
+
+async fn setup() -> Setup {
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/media");
+    let media = tempfile::tempdir().unwrap();
+    for name in ["exif-full-rot6.jpg", "photo.avif", "video-rot90.mp4"] {
+        fs::copy(fixtures.join(name), media.path().join(name)).unwrap();
+    }
+    // A second photo with the same stem as the first: names must stay unique.
+    fs::create_dir(media.path().join("sub")).unwrap();
+    fs::copy(
+        fixtures.join("exif-full-rot6.jpg"),
+        media.path().join("sub/EXIF-FULL-ROT6.jpeg"),
+    )
+    .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let app = App::new(
+        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        Arc::new(FilesystemStorage::new()),
+        Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
+        Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
+        AppConfig {
+            folder_policy: FolderPolicy::AnyLocalFolder,
+            cache_dir: data.path().join("cache"),
+            thumbnail_concurrency: 2,
+            scan_concurrency: 4,
+            cache_budget_bytes: 0,
+            upload_dir: None,
+        },
+    );
+    let library = app.create_library("Photos").await.unwrap().id;
+    let root = app
+        .add_referenced_folder(library, media.path().to_str().unwrap())
+        .await
+        .unwrap();
+    let job = app.start_scan(root.id).await.unwrap();
+    assert_eq!(wait(&app, job.id).await.status, JobStatus::Succeeded);
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    let id = |n: &str| page.items.iter().find(|a| a.file_name == n).unwrap().id;
+    Setup {
+        photo: id("exif-full-rot6.jpg"),
+        twin: id("EXIF-FULL-ROT6.jpeg"),
+        video: id("video-rot90.mp4"),
+        app,
+        library,
+        media,
+        out,
+        _data: data,
+    }
+}
+
+fn request(parent: &Path, items: &[AssetId], encoding: PhotoEncoding, sidecars: bool, gps: bool) -> PhotoExportRequest {
+    PhotoExportRequest {
+        parent: parent.to_str().unwrap().into(),
+        items: items
+            .iter()
+            .map(|&asset| PhotoExportItem { asset, variant: None })
+            .collect(),
+        encoding,
+        sidecars,
+        include_gps: gps,
+    }
+}
+
+#[tokio::test]
+async fn edited_photos_are_exported_without_touching_originals() {
+    if !tools_present() {
+        return;
+    }
+    let s = setup().await;
+    let app = &s.app;
+    let before = snapshot(s.media.path());
+
+    // The photo gets a rating, a tag and an edit (a quarter turn, black and white).
+    let detail = app.get_asset(s.photo).await.unwrap();
+    app.update_assets(
+        s.library,
+        vec![AssetVersion {
+            id: s.photo,
+            revision: detail.summary.revision,
+        }],
+        AssetChanges {
+            rating: Some(4),
+            add_tags: vec![TagPath::new("Places/Zurich").unwrap()],
+            ..AssetChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    let variant = app.create_edit_variant(s.photo, "Edit", None).await.unwrap();
+    let mut recipe = EditRecipe::default();
+    recipe.geometry.quarter_turns = 1;
+    recipe.color.black_and_white = true;
+    app.save_edit(variant.id, variant.revision, &recipe).await.unwrap();
+
+    let encoding = PhotoEncoding {
+        format: PhotoFormat::Jpeg,
+        quality: 90,
+        max_edge: Some(32),
+        sixteen_bit: false,
+    };
+    let export = app
+        .start_photo_export(
+            s.library,
+            request(s.out.path(), &[s.photo, s.twin, s.video], encoding, true, false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(export.kind, ExportKind::Photos);
+    let job = wait(app, export.job_id).await;
+    assert_eq!(job.status, JobStatus::CompletedWithErrors, "{job:?}");
+    assert_eq!((job.added, job.warning_count), (2, 1), "the video is skipped");
+    let issues = app.job_issues(export.job_id, 10).await.unwrap();
+    assert!(issues[0].message.contains("video"), "{issues:?}");
+
+    let export = app.get_export(export.id).await.unwrap();
+    assert_eq!(export.status, ExportStatus::Finished);
+    assert!(export.folder.starts_with("imgstow-photos-Photos-"), "{}", export.folder);
+    assert_eq!((export.assets, export.files), (2, 4));
+    let dir = s.out.path().join(&export.folder);
+    let mut names: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "EXIF-FULL-ROT6-2.jpg",
+            "EXIF-FULL-ROT6-2.xmp",
+            "exif-full-rot6.jpg",
+            "exif-full-rot6.xmp"
+        ],
+        "unique names, a sidecar each"
+    );
+    assert_eq!(
+        export.bytes,
+        names
+            .iter()
+            .map(|n| fs::metadata(dir.join(n)).unwrap().len())
+            .sum::<u64>()
+    );
+
+    // The edited photo: turned twice (orientation and recipe), grey, profile embedded.
+    let edited = dir.join("exif-full-rot6.jpg");
+    assert_eq!(
+        (header(&edited, "width"), header(&edited, "height")),
+        ("32".into(), "24".into())
+    );
+    assert!(!header(&edited, "icc-profile-data").is_empty());
+    assert!(header(&edited, "exif-data").is_empty(), "no EXIF, so no GPS either");
+    // The unedited twin keeps the displayed orientation.
+    let plain = dir.join("EXIF-FULL-ROT6-2.jpg");
+    assert_eq!(
+        (header(&plain, "width"), header(&plain, "height")),
+        ("24".into(), "32".into())
+    );
+
+    let xmp = fs::read_to_string(dir.join("exif-full-rot6.xmp")).unwrap();
+    assert!(xmp.contains("xmp:Rating=\"4\""), "{xmp}");
+    assert!(xmp.contains("<rdf:li>Zurich</rdf:li>"), "{xmp}");
+    assert!(xmp.contains("<rdf:li>Places|Zurich</rdf:li>"), "{xmp}");
+    assert!(
+        xmp.contains("exif:DateTimeOriginal=\"2023-07-14T18:30:05+02:00\""),
+        "{xmp}"
+    );
+    assert!(!xmp.contains("GPS"), "GPS only when asked for: {xmp}");
+
+    // GPS on request, 16-bit TIFF at full size.
+    let encoding = PhotoEncoding {
+        format: PhotoFormat::Tiff,
+        quality: 90,
+        max_edge: None,
+        sixteen_bit: true,
+    };
+    let export = app
+        .start_photo_export(s.library, request(s.out.path(), &[s.photo], encoding, true, true))
+        .await
+        .unwrap();
+    assert_eq!(wait(app, export.job_id).await.status, JobStatus::Succeeded);
+    let export = app.get_export(export.id).await.unwrap();
+    let dir = s.out.path().join(&export.folder);
+    let tiff = dir.join("exif-full-rot6.tif");
+    assert_eq!(
+        (header(&tiff, "width"), header(&tiff, "height")),
+        ("64".into(), "48".into())
+    );
+    assert!(header(&tiff, "format").contains("USHORT"));
+    let xmp = fs::read_to_string(dir.join("exif-full-rot6.xmp")).unwrap();
+    assert!(xmp.contains("exif:GPSLatitude=\"47,22.614000N\""), "{xmp}");
+    assert!(xmp.contains("exif:GPSLongitude=\"8,32.502000E\""), "{xmp}");
+
+    // Same files, same bytes, same times: nothing changed or added in the library folder.
+    assert_eq!(snapshot(s.media.path()), before, "originals unchanged");
+}
+
+#[tokio::test]
+async fn exports_refuse_library_folders_and_bad_settings() {
+    if !tools_present() {
+        return;
+    }
+    let s = setup().await;
+    let encoding = PhotoEncoding {
+        format: PhotoFormat::Png,
+        quality: 90,
+        max_edge: None,
+        sixteen_bit: false,
+    };
+    let inside = s.media.path().join("sub");
+    let err = s
+        .app
+        .start_photo_export(s.library, request(&inside, &[s.photo], encoding, false, false))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
+    let webp16 = PhotoEncoding {
+        format: PhotoFormat::Webp,
+        sixteen_bit: true,
+        ..encoding
+    };
+    let err = s
+        .app
+        .start_photo_export(s.library, request(s.out.path(), &[s.photo], webp16, false, false))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
+    assert_eq!(fs::read_dir(s.out.path()).unwrap().count(), 0, "nothing was created");
+}
