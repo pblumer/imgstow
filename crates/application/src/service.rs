@@ -23,6 +23,12 @@ pub enum FolderPolicy {
     AllowList(Vec<PathBuf>),
 }
 
+/// Shortest and longest interval of automatic rescans, in minutes.
+pub const AUTO_SCAN_MIN_MINUTES: u32 = 5;
+pub const AUTO_SCAN_MAX_MINUTES: u32 = 7 * 24 * 60;
+/// How often due automatic rescans are looked for.
+const AUTO_SCAN_TICK: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub folder_policy: FolderPolicy,
@@ -205,6 +211,7 @@ impl App {
             created_at: OffsetDateTime::now_utc(),
             last_scan_at: None,
             scan_filter: imgstow_domain::ScanFilter::default(),
+            auto_scan_minutes: None,
         };
         self.inner.catalog.insert_storage_root(&root).await?;
         self.inner
@@ -400,6 +407,75 @@ impl App {
             .append_audit("scan.resume", &root_id.to_string(), json!({ "job": id.to_string() }))
             .await?;
         self.get_job(id).await
+    }
+
+    /// Sets how often a folder is rescanned automatically (ADR 0026): every
+    /// 5 to 10080 minutes, or `None` for manual scans only.
+    pub async fn set_auto_scan(&self, root_id: StorageRootId, minutes: Option<u32>) -> AppResult<StorageRoot> {
+        if minutes.is_some_and(|m| !(AUTO_SCAN_MIN_MINUTES..=AUTO_SCAN_MAX_MINUTES).contains(&m)) {
+            return Err(AppError::InvalidInput(format!(
+                "automatic rescans run every {AUTO_SCAN_MIN_MINUTES} to {AUTO_SCAN_MAX_MINUTES} minutes"
+            )));
+        }
+        self.require_root(root_id).await?;
+        self.inner.catalog.set_auto_scan(root_id, minutes).await?;
+        self.inner
+            .catalog
+            .append_audit("folder.auto_scan", &root_id.to_string(), json!({ "minutes": minutes }))
+            .await?;
+        self.require_root(root_id).await
+    }
+
+    /// Starts the automatic rescans that are due at `now` and returns their
+    /// jobs. A folder is due when its newest scan started at least its interval
+    /// ago (or it was never scanned). A running scan, or a paused one (the user
+    /// stopped it on purpose), is left alone; so is a folder that was offline
+    /// at its last attempt, until the next interval.
+    pub async fn start_due_scans(&self, now: OffsetDateTime) -> AppResult<Vec<Job>> {
+        let mut started = Vec::new();
+        for root in self.inner.catalog.auto_scan_roots().await? {
+            let Some(minutes) = root.auto_scan_minutes else {
+                continue;
+            };
+            let latest = self.inner.catalog.latest_scan_job(root.id).await?;
+            let due = match &latest {
+                None => true,
+                Some(job) if job.status == JobStatus::Paused || !job.status.is_terminal() => false,
+                Some(job) => job.created_at + time::Duration::minutes(i64::from(minutes)) <= now,
+            };
+            if !due {
+                continue;
+            }
+            match self.start_scan(root.id).await {
+                Ok(job) => {
+                    tracing::info!(folder = %root.display_name, job = %job.id, "automatic rescan started");
+                    started.push(job);
+                }
+                // Started by someone else in the meantime.
+                Err(AppError::Conflict(_)) => {}
+                Err(err) => tracing::warn!(folder = %root.display_name, error = %err, "automatic rescan not started"),
+            }
+        }
+        Ok(started)
+    }
+
+    /// Runs [`App::start_due_scans`] every minute until `stop` is cancelled.
+    pub fn spawn_auto_scans(&self, stop: CancellationToken) {
+        let app = self.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(AUTO_SCAN_TICK);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    () = stop.cancelled() => break,
+                    _ = tick.tick() => {
+                        if let Err(err) = app.start_due_scans(OffsetDateTime::now_utc()).await {
+                            tracing::warn!(error = %err, "checking for automatic rescans failed");
+                        }
+                    }
+                }
+            }
+        });
     }
 
     /// Replaces the filter rules of a folder; the next scan applies them.

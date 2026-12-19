@@ -64,6 +64,9 @@ pub struct StorageRoot {
     /// Which files a scan catalogs (ADR 0024); empty: every media file.
     #[serde(default)]
     pub scan_filter: imgstow_domain::ScanFilter,
+    /// Minutes between automatic rescans (ADR 0026); `None`: manual only.
+    #[serde(default)]
+    pub auto_scan_minutes: Option<u32>,
 }
 
 /// Technical metadata extracted from an original.

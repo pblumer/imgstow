@@ -41,6 +41,7 @@ erDiagram
         text availability "online | offline | unknown"
         text last_scan_at
         text scan_filter "JSON include/exclude globs, NULL without rules (ADR 0024)"
+        int auto_scan_minutes "5..10080, NULL: manual scans only (ADR 0026)"
     }
     assets {
         text id PK

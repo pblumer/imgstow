@@ -203,6 +203,8 @@ pub async fn start(
     let router = imgstow_api::router(app.clone(), SecurityConfig::loopback(addr, options.access_key.clone()));
 
     let shutdown = CancellationToken::new();
+    // Periodic reconciliation of folders with automatic rescans (ADR 0026).
+    app.spawn_auto_scans(shutdown.clone());
     let stop = shutdown.clone();
     let events = app.clone();
     let task = tokio::spawn(async move {

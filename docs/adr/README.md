@@ -32,6 +32,7 @@ corrections are fine.
 | [0023](0023-manual-album-order-and-covers.md) | Manual album order and covers | Accepted |
 | [0024](0024-scan-pause-resume-and-filter-rules.md) | Scan pause and resume, and filter rules per folder | Accepted |
 | [0025](0025-resource-limits-cache-budget-and-metrics.md) | Resource limits, thumbnail cache budget and metrics | Accepted |
+| [0026](0026-periodic-reconciliation.md) | Periodic reconciliation of referenced folders | Accepted |
 
 Template:
 

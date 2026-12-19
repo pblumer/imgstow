@@ -733,3 +733,40 @@ async fn filter_rules_choose_what_is_cataloged_and_never_mark_left_out_files_mis
     };
     assert!(env.app.set_scan_filter(env.root, bad).await.is_err());
 }
+
+#[tokio::test]
+async fn due_folders_are_rescanned_automatically() {
+    let env = env(&["a.jpg"]).await;
+    let now = time::OffsetDateTime::now_utc();
+    // Without an interval nothing happens.
+    assert!(env.app.start_due_scans(now).await.unwrap().is_empty());
+    // Out of range is refused.
+    assert!(env.app.set_auto_scan(env.root, Some(4)).await.is_err());
+    assert!(env.app.set_auto_scan(env.root, Some(10_081)).await.is_err());
+    let root = env.app.set_auto_scan(env.root, Some(15)).await.unwrap();
+    assert_eq!(root.auto_scan_minutes, Some(15));
+
+    // Never scanned: due at once.
+    let started = env.app.start_due_scans(now).await.unwrap();
+    assert_eq!(started.len(), 1);
+    assert_eq!(wait(&env, started[0].id).await.status, JobStatus::Succeeded);
+    // Scanned just now: not due; due once the interval has passed.
+    assert!(env.app.start_due_scans(now).await.unwrap().is_empty());
+    let later = time::OffsetDateTime::now_utc() + time::Duration::minutes(16);
+    write(&env.media(), "b.jpg", b"new");
+    let started = env.app.start_due_scans(later).await.unwrap();
+    assert_eq!(started.len(), 1);
+    assert_eq!(wait(&env, started[0].id).await.added, 1);
+
+    // A paused scan is left alone.
+    let paused = env.app.start_scan(env.root).await.unwrap();
+    if env.app.pause_job(paused.id).await.is_ok() && wait(&env, paused.id).await.status == JobStatus::Paused {
+        let much_later = later + time::Duration::hours(2);
+        assert!(env.app.start_due_scans(much_later).await.unwrap().is_empty());
+    }
+
+    // Switched off again: nothing is started.
+    env.app.set_auto_scan(env.root, None).await.unwrap();
+    let much_later = later + time::Duration::days(30);
+    assert!(env.app.start_due_scans(much_later).await.unwrap().is_empty());
+}

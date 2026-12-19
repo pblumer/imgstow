@@ -223,8 +223,10 @@ branch `claude/m1-import-source`). List view (grid/list switch, `claude/m1-list-
 Scan pause/resume with per-file checkpoints and filter rules per folder (ADR 0024,
 migration 0015, branch `claude/m1-scan-control`), merged as PR #20. Resource limits (`--scan-workers`, `--thumbnail-workers`,
 `--cache-size-mb`), LRU thumbnail cache budget and runtime metrics (`/system/metrics`,
-settings "Performance"; ADR 0025, branch `claude/m1-perf-limits`); the folder watcher of
-item 14 is still open.
+settings "Performance"; ADR 0025, branch `claude/m1-perf-limits`), merged as PR #21.
+Periodic reconciliation: automatic rescans per folder (ADR 0026, migration 0016,
+branch `claude/m1-auto-scan`). A native file system watcher (crate `notify`) is open
+and waits for the user's decision on the new dependency.
 Next: items 14 (rest)–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).

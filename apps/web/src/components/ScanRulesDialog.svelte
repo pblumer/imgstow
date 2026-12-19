@@ -9,6 +9,9 @@
   let folder = $state<StorageRoot | null>(null);
   let include = $state('');
   let exclude = $state('');
+  /** Minutes between automatic rescans as a select value; '' is off. */
+  let auto = $state('');
+  const intervals = [15, 60, 360, 1440];
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -18,6 +21,7 @@
     folder = target;
     include = (target.scan_filter?.include ?? []).join('\n');
     exclude = (target.scan_filter?.exclude ?? []).join('\n');
+    auto = target.auto_scan_minutes ? String(target.auto_scan_minutes) : '';
     error = null;
     busy = false;
     dialog.open();
@@ -26,7 +30,11 @@
   async function save(thenScan: boolean) {
     if (!folder) return;
     busy = true;
-    error = await app.setScanFilter(folder.id, { include: parsePatterns(include), exclude: parsePatterns(exclude) });
+    error = await app.setScanSettings(
+      folder.id,
+      { include: parsePatterns(include), exclude: parsePatterns(exclude) },
+      auto ? Number(auto) : null,
+    );
     busy = false;
     if (error) return;
     dialog.close();
@@ -52,6 +60,18 @@
       <textarea bind:value={exclude} rows="4" spellcheck="false" placeholder={app.t('rules.excludeHint')}></textarea>
     </label>
     <p class="note">{app.t('rules.note')}</p>
+    <label class="field">
+      <span>{app.t('rules.auto')}</span>
+      <select bind:value={auto}>
+        <option value="">{app.t('rules.autoOff')}</option>
+        {#if auto && !intervals.includes(Number(auto))}
+          <option value={auto}>{app.t('rules.autoMinutes', { minutes: auto })}</option>
+        {/if}
+        {#each intervals as minutes (minutes)}
+          <option value={String(minutes)}>{app.t(`rules.auto${minutes}` as 'rules.auto15')}</option>
+        {/each}
+      </select>
+    </label>
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <div class="actions">
       <button class="button primary" type="button" disabled={busy || scanning} onclick={() => void save(true)}>

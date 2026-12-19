@@ -76,6 +76,15 @@ test('scan rules leave a folder out without marking its media missing', async ()
   await dialog.getByLabel('Leave out').fill('');
   await dialog.getByRole('button', { name: 'Save and scan' }).click();
   await expect(count(page)).toHaveText('9 items', { timeout: 30_000 });
+
+  // Automatic rescans are remembered per folder.
+  await nav.getByRole('button', { name: 'Scan rules of media' }).click();
+  await dialog.getByLabel('Rescan automatically').selectOption({ label: 'Every hour' });
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await nav.getByRole('button', { name: 'Scan rules of media' }).click();
+  await expect(dialog.getByLabel('Rescan automatically')).toHaveValue('60');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 });
 
 test('the settings show the limits and what was measured', async () => {
