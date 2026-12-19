@@ -1555,6 +1555,22 @@ impl CatalogRepository for SqliteCatalog {
         rows.iter().map(root_from_row).collect()
     }
 
+    async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size), 0) FROM (
+                SELECT MAX(l.size_bytes) AS size
+                  FROM assets a JOIN asset_locations l ON l.asset_id = a.id
+                 WHERE a.library_id = ?1 AND (?2 OR a.trashed_at IS NULL) AND l.presence = 'present'
+                 GROUP BY a.id)",
+        )
+        .bind(library.to_string())
+        .bind(include_trashed)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
+        ucount("original bytes", total)
+    }
+
     async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>> {
         let row = sqlx::query(
             "SELECT * FROM jobs WHERE storage_root_id = ?1 AND kind = 'scan' ORDER BY created_at DESC, id DESC LIMIT 1",

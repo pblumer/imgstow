@@ -12,7 +12,7 @@ use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvi
 use imgstow_application::smart::SmartRule;
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
-use imgstow_domain::{AccessMode, ImportId, JobStatus, LibraryId, MediaFormat, StorageRootId};
+use imgstow_domain::{AccessMode, Availability, ImportId, JobStatus, LibraryId, MediaFormat, StorageRootId};
 use imgstow_storage::FilesystemStorage;
 use std::collections::BTreeMap;
 use std::fs;
@@ -579,4 +579,48 @@ async fn smart_albums_find_media_by_import_source() {
             .map(|s| s.count),
         Some(1)
     );
+}
+
+#[tokio::test]
+async fn nothing_is_written_into_a_folder_that_is_not_the_managed_one() {
+    let env = env().await;
+    put(&env.source(), "DCIM/a.jpg", b"photo a", 1);
+    let import = plan(&env, ImportLayout::YearMonth).await;
+    assert!(
+        env.target().join(".imgstow/root-id").is_file(),
+        "marker written at setup"
+    );
+
+    // The drive is not connected: an empty folder sits where the library was.
+    let away = env.dirs.path().join("Library-on-the-drive");
+    fs::rename(env.target(), &away).unwrap();
+    fs::create_dir(env.target()).unwrap();
+    let refused = env.app.start_import(import.id).await;
+    assert!(matches!(refused, Err(AppError::Unavailable(_))), "{refused:?}");
+    assert_eq!(fs::read_dir(env.target()).unwrap().count(), 0, "nothing written");
+    let root = env.app.list_storage_roots(env.library).await.unwrap();
+    let managed = root.iter().find(|r| r.id == env.managed).unwrap();
+    assert_eq!(managed.availability, Availability::Offline);
+
+    // Another library's folder mounted at the same place is refused too.
+    fs::remove_dir(env.target()).unwrap();
+    fs::rename(&away, env.target()).unwrap();
+    fs::write(
+        env.target().join(".imgstow/root-id"),
+        "01a28db0-0000-7000-8000-000000000000\n",
+    )
+    .unwrap();
+    let refused = env.app.start_import(import.id).await;
+    assert!(matches!(refused, Err(AppError::Unavailable(_))), "{refused:?}");
+
+    // A folder set up before markers existed is adopted, and the copy runs.
+    fs::remove_file(env.target().join(".imgstow/root-id")).unwrap();
+    let (done, job) = copy(&env.app, import.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+    assert_eq!(done.summary.committed, 1);
+    let marker = fs::read_to_string(env.target().join(".imgstow/root-id")).unwrap();
+    assert_eq!(marker.trim(), env.managed.to_string());
+    let roots = env.app.list_storage_roots(env.library).await.unwrap();
+    let managed = roots.iter().find(|r| r.id == env.managed).unwrap();
+    assert_eq!(managed.availability, Availability::Online, "online again");
 }

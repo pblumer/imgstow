@@ -131,7 +131,8 @@ Order chosen by risk and dependency:
     options, LRU thumbnail cache budget, cached thumbnails without waiting, metrics
     endpoint and settings view).
 15. Managed storage: removing files from managed folders through the journal
-    (LIB-03.6), free space, permission and volume checks before writing (STO-01.2).
+    (LIB-03.6), free space, permission and volume checks before writing (STO-01.2,
+    DONE: ADR 0027; identity marker, write probe, free space on Linux/macOS).
 16. Integrity report with safe repair suggestions (OPS-01.3).
 17. Browser upload and drag and drop into a managed folder (IMP-01).
 18. Desktop E2E on Linux (QA-04); needs `tauri-driver` and WebKitWebDriver, to be
@@ -219,7 +220,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
-| STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | In Progress: offline/swapped root detection verified |
+| STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
 | STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | Planned |
 | STO-03 | Four storage modes, migration, replication, offline cache | M4 | | Planned |
 

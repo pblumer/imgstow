@@ -21,6 +21,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::model::*;
+use crate::ports::RootMarker;
 use crate::scan::{METADATA_VERSION, capture_time, prewarm_thumbnail};
 use crate::service::App;
 use imgstow_domain::{
@@ -60,6 +61,10 @@ enum Copied {
     Duplicate,
 }
 
+/// Space left free on a volume after writing (ADR 0027).
+pub(crate) const FREE_SPACE_RESERVE: u64 = 256 * MB;
+const MB: u64 = 1024 * 1024;
+
 impl App {
     // ----- managed folders -------------------------------------------------------
 
@@ -75,14 +80,15 @@ impl App {
             .to_str()
             .ok_or_else(|| AppError::Unsupported("folder paths that are not valid UTF-8 are not supported yet".into()))?
             .to_owned();
-        storage.prepare_managed_folder(&canonical).await?;
+        let id = StorageRootId::new();
+        storage.prepare_managed_folder(&canonical, id).await?;
         let display_name = canonical
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(&location)
             .to_owned();
         let root = StorageRoot {
-            id: StorageRootId::new(),
+            id,
             library_id: library,
             provider: ProviderKind::Filesystem,
             location,
@@ -104,6 +110,62 @@ impl App {
             )
             .await?;
         Ok(root)
+    }
+
+    /// Checks a managed root before writing into it (STO-01.2, ADR 0027): it is
+    /// reachable, it is the registered folder (identity marker), it is writable
+    /// and its volume has `needed` bytes plus a reserve free. A folder that is
+    /// not the registered one is marked offline.
+    pub(crate) async fn ensure_writable_root(&self, root: &StorageRoot, needed: u64) -> AppResult<()> {
+        let storage = &self.inner.storage;
+        let catalog = &self.inner.catalog;
+        if let Err(err) = storage.check_available(root).await {
+            let _ = catalog.set_root_availability(root.id, Availability::Offline).await;
+            return Err(err);
+        }
+        let refuse = |reason: String| AppError::Unavailable(reason);
+        match storage.root_marker(root).await? {
+            RootMarker::Matches => {}
+            RootMarker::Unmarked => {
+                // Set up before markers existed; its work area shows it is the real folder.
+                storage.write_root_marker(root).await?;
+                catalog
+                    .append_audit("storage_root.marker", &root.id.to_string(), json!({ "written": true }))
+                    .await?;
+            }
+            RootMarker::Other(other) => {
+                let _ = catalog.set_root_availability(root.id, Availability::Offline).await;
+                return Err(refuse(format!(
+                    "'{}' now holds another managed folder ({other}); is the right drive connected?",
+                    root.display_name
+                )));
+            }
+            RootMarker::Missing => {
+                let _ = catalog.set_root_availability(root.id, Availability::Offline).await;
+                return Err(refuse(format!(
+                    "'{}' is not the managed folder that was set up (its work area is missing); is the drive connected?",
+                    root.display_name
+                )));
+            }
+        }
+        if root.availability != Availability::Online {
+            let _ = catalog.set_root_availability(root.id, Availability::Online).await;
+        }
+        let location = std::path::Path::new(&root.location);
+        storage.probe_writable(location).await?;
+        if let Some(free) = storage.free_space(location).await? {
+            let wanted = needed.saturating_add(FREE_SPACE_RESERVE);
+            if free < wanted {
+                return Err(AppError::Conflict(format!(
+                    "not enough free space in '{}': {} MB needed (including a reserve of {} MB), {} MB free",
+                    root.display_name,
+                    wanted.div_ceil(MB),
+                    FREE_SPACE_RESERVE / MB,
+                    free / MB
+                )));
+            }
+        }
+        Ok(())
     }
 
     // ----- imports -----------------------------------------------------------------
@@ -236,6 +298,16 @@ impl App {
                 "the managed folder is busy (job {active}); try again when it has finished"
             )));
         }
+        // What is left to copy, estimated from the plan.
+        let summary = &import.summary;
+        let left = summary.to_copy.saturating_sub(summary.committed);
+        let needed = if summary.to_copy == 0 {
+            0
+        } else {
+            u64::try_from(u128::from(summary.copy_bytes) * u128::from(left) / u128::from(summary.to_copy))
+                .unwrap_or(u64::MAX)
+        };
+        self.ensure_writable_root(&target, needed).await?;
         let job = self.new_job(JobKind::Import, import.library_id, target.id).await?;
         self.inner
             .catalog

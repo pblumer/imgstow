@@ -42,6 +42,7 @@ License expressions of the third-party crates linked into the server binary (cou
 | MIT OR Apache-2.0 OR LGPL-2.1-or-later (`r-efi`, used under MIT/Apache) | 1 |
 | MIT AND BSD-3-Clause (`matchit`, axum router) | 1 |
 | Apache-2.0 OR BSL-1.0 OR MIT (`whoami`) | 1 |
+| Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (`rustix`, `linux-raw-sys`) | already linked through `tempfile`; direct dependency of the storage crate since M1 (free space, ADR 0027) |
 
 Additional licenses only in the desktop app (Tauri, WebView glue):
 

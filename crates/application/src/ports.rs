@@ -278,6 +278,9 @@ pub trait CatalogRepository: Send + Sync {
     async fn set_auto_scan(&self, root: StorageRootId, minutes: Option<u32>) -> AppResult<()>;
     /// Storage roots of every library with automatic rescans.
     async fn auto_scan_roots(&self) -> AppResult<Vec<StorageRoot>>;
+    /// Size of one present copy of every medium of a library (the bytes a full
+    /// export copies), trashed media included on request.
+    async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64>;
     /// The most recent scan job of a storage root.
     async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>>;
     /// Ends a paused job as cancelled with `message` (a newer scan replaced it).
@@ -363,6 +366,19 @@ pub struct StorageCapabilities {
     pub local_path_access: bool,
 }
 
+/// Identity of a managed folder as found on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RootMarker {
+    /// The marker names this root.
+    Matches,
+    /// The marker names another root: a different folder or drive is mounted here.
+    Other(String),
+    /// The work area exists but has no marker (set up before markers existed).
+    Unmarked,
+    /// No work area: an empty mount point, or not a managed folder at all.
+    Missing,
+}
+
 /// Access to the content below storage roots.
 #[async_trait]
 pub trait StorageProvider: Send + Sync {
@@ -409,8 +425,22 @@ pub trait StorageProvider: Send + Sync {
     async fn managed_folder_candidate(&self, location: &str) -> AppResult<PathBuf>;
 
     /// Creates the folder from [`Self::managed_folder_candidate`] if needed
-    /// (it must still be empty) and the hidden work area for staging.
-    async fn prepare_managed_folder(&self, folder: &Path) -> AppResult<()>;
+    /// (it must still be empty), the hidden work area for staging and the
+    /// marker with the root's id (ADR 0027).
+    async fn prepare_managed_folder(&self, folder: &Path, root: StorageRootId) -> AppResult<()>;
+
+    /// What a managed root's folder says about its identity (ADR 0027).
+    async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker>;
+
+    /// Writes the identity marker into the existing work area of a managed root.
+    async fn write_root_marker(&self, root: &StorageRoot) -> AppResult<()>;
+
+    /// Free bytes for this user on the volume holding `dir`; `None` where the
+    /// platform is not supported yet.
+    async fn free_space(&self, dir: &Path) -> AppResult<Option<u64>>;
+
+    /// Creates and removes a small file in `dir`: fails when it is not writable.
+    async fn probe_writable(&self, dir: &Path) -> AppResult<()>;
 
     /// Whether a file or folder exists at `path` below the root.
     async fn exists(&self, root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<bool>;
