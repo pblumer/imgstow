@@ -1,6 +1,7 @@
 {
   "name": "imgstow-e2e",
   "version": "0.1.0-m0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "description": "End-to-end tests of the imgstow web interface against a real server (QA-04).",
   "type": "module",

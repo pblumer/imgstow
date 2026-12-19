@@ -153,6 +153,8 @@ docs/                specification, planning, architecture, ADRs, security, desi
 
 ## License
 
-No license has been chosen for imgstow yet. Until there is one, all rights are
-reserved. Third-party components keep their own licenses, listed in the
+imgstow is free software under the [GNU Affero General Public License, version 3](LICENSE)
+(`AGPL-3.0-only`). If you run a modified version as a network service, its users must
+be able to get its source code (section 13); the web UI links to the source. Third-party
+components keep their own licenses, listed in the
 [license inventory](docs/legal/license-inventory.md).

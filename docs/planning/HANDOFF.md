@@ -254,6 +254,9 @@ Merged as PR #27. Native folder watcher (LIB-01.4, ADR 0031, `notify` approved b
 owner, branch `claude/m1-watcher`): folders with automatic rescans are watched; after
 5 s without changes an incremental scan starts. CAT-07 network mounts and the NAS test
 moved after M2 with the owner's agreement. M1 is complete apart from those.
+Merged as PR #28 (plus #29: catalog write transactions with `BEGIN IMMEDIATE`). Product
+license: AGPL-3.0-only, chosen by the owner (ADR 0032, branch `claude/license-agpl`);
+the web UI links to the source (section 13).
 
 ## Environment notes
 

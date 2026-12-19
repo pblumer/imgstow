@@ -32,7 +32,9 @@ version = "0.1.0-m0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
-# No product license has been chosen yet (see docs/adr/0009-dependency-and-license-policy.md).
+# Product license chosen by the owner on 2026-12-19 (ADR 0032).
+license = "AGPL-3.0-only"
+repository = "https://github.com/pblumer/imgstow"
 
 [workspace.dependencies]
 imgstow-domain = { path = "crates/domain" }

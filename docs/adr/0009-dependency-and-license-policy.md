@@ -13,7 +13,8 @@ Versions must be pinned and justified.
 ## Decision
 
 - **No product license is chosen** until the owner decides. Workspace crates are
-  `publish = false` and have no `license` field.
+  `publish = false` and have no `license` field. *Update 2026-12-19: the owner chose
+  AGPL-3.0-only, see ADR 0032.*
 - Rust: versions pinned in `Cargo.toml` (exact minor/patch where behaviour matters) and
   locked by `Cargo.lock`; toolchain pinned in `rust-toolchain.toml`.
   JavaScript: exact versions, `package-lock.json` committed.

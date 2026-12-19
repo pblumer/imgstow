@@ -1,6 +1,7 @@
 {
   "name": "imgstow-web",
   "version": "0.1.0-m0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "description": "Shared web interface of imgstow (desktop and browser).",
   "type": "module",

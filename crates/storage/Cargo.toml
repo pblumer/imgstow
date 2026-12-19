@@ -3,6 +3,8 @@ name = "imgstow-storage"
 description = "Storage provider adapters (local file system / NAS) for imgstow."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
