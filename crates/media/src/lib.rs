@@ -171,7 +171,8 @@ impl MediaRenderer {
             input.path().as_os_str().to_owned(),
             "--size".into(),
             format!("{edge}x{edge}>").into(),
-            "--output-profile=srgb".into(),
+            // `--export-profile` is understood by libvips 8.15 (Ubuntu 24.04) and 8.19.
+            "--export-profile=srgb".into(),
             "-o".into(),
             target,
         ];

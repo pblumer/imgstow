@@ -20,7 +20,7 @@ process (ADR 0003, ADR 0019). No dependency should be added without need
   curves as up to 16 points, interpolated monotonically (Fritsch–Carlson).
 - **Decode:** `vipsthumbnail` (subprocess, same limits and loader block list as
   thumbnails) writes a binary PPM: EXIF orientation applied exactly once,
-  converted to sRGB (`--output-profile=srgb`), alpha dropped, shrunk to the
+  converted to sRGB (`--export-profile=srgb`, the spelling libvips 8.15 to 8.19 accept), alpha dropped, shrunk to the
   preview edge or kept at full size.
 - **Edit:** pure Rust (`imgstow_media::edit`) on 32-bit float RGB. Fixed order:
   geometry → white balance and exposure on linear light → tone (levels,
