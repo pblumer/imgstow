@@ -453,6 +453,13 @@
         <button class="button" type="button" disabled={!variant?.edited} onclick={() => commit(neutralRecipe())}>
           {app.t('editor.resetAll')}
         </button>
+        <button
+          class="button primary"
+          type="button"
+          onclick={() => app.exportPhotos([{ asset: asset!.id, variant: variant?.id ?? null }])}
+        >
+          {app.t('editor.export')}
+        </button>
         <button class="icon-button" type="button" aria-label={app.t('editor.close')} onclick={close}>
           <Icon name="close" />
         </button>

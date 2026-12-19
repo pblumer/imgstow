@@ -149,6 +149,10 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             get(routes::list_exports).post(routes::create_export),
         )
         .route(
+            "/libraries/{library_id}/photo-exports",
+            post(routes::create_photo_export),
+        )
+        .route(
             "/libraries/{library_id}/export-applications/preview",
             post(routes::preview_apply_export),
         )

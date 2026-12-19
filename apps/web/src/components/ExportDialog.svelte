@@ -37,7 +37,8 @@
     const library = app.libraryId;
     if (!library) return;
     try {
-      recent = await app.api.exports(library);
+      // Photo exports (EDIT-01) have their own dialog.
+      recent = (await app.api.exports(library)).filter((e) => e.kind === 'metadata');
     } catch (err) {
       error = app.describeError(err);
     }

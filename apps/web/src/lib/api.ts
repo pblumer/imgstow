@@ -2,6 +2,7 @@
 // HttpOnly cookie the script never sees.
 import type {
   ApplyExportSummary,
+  PhotoExportRequest,
   ApplyMode,
   Album,
   AlbumItemsResult,
@@ -275,6 +276,10 @@ export class Api {
       include_trashed: includeTrashed,
       include_originals: includeOriginals,
     });
+  }
+  /** Renders photos with their edits into a new folder (EDIT-01); a job. */
+  createPhotoExport(library: string, request: PhotoExportRequest): Promise<Export> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/photo-exports`, request);
   }
   getExport(id: string): Promise<Export> {
     return this.request('GET', `/exports/${encodeURIComponent(id)}`);

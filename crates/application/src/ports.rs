@@ -663,6 +663,21 @@ pub trait ThumbnailRenderer: Send + Sync {
     ) -> AppResult<()> {
         Err(crate::AppError::Unavailable("this renderer cannot apply edits".into()))
     }
+    /// Renders `file` at full resolution with `recipe` applied, shrinks it to
+    /// `encoding.max_edge` and writes it to `output` in the chosen format with
+    /// an embedded sRGB profile and no other metadata. The original is only read.
+    async fn export_edit(
+        &self,
+        _file: &Path,
+        _format: MediaFormat,
+        _recipe: &imgstow_domain::EditRecipe,
+        _encoding: &crate::photo_export::PhotoEncoding,
+        _output: &Path,
+    ) -> AppResult<()> {
+        Err(crate::AppError::Unavailable(
+            "this renderer cannot export edited photos".into(),
+        ))
+    }
     /// Availability of the external tools this renderer relies on.
     async fn tools(&self) -> Vec<ToolStatus>;
 }

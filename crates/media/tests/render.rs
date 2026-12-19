@@ -378,3 +378,73 @@ async fn edited_renders_apply_orientation_then_the_recipe() {
         .collect();
     assert!(left.is_empty(), "temporary files left: {left:?}");
 }
+
+/// `vipsheader -f <field>` of a file.
+fn header(file: &Path, field: &str) -> String {
+    let out = Command::new("vipsheader")
+        .arg("-f")
+        .arg(field)
+        .arg(file)
+        .env("VIPS_WARNING", "0")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// EDIT-01 export: every format is written at the requested size (never
+/// enlarged), with the sRGB profile embedded, 16 bits when asked for, and the
+/// original unchanged.
+#[tokio::test]
+async fn exports_write_every_format_with_profile_and_size() {
+    if !have("vipsthumbnail") || !have("vips") || !have("vipsheader") {
+        return;
+    }
+    use imgstow_application::photo_export::{PhotoEncoding, PhotoFormat};
+    let dir = tempfile::tempdir().unwrap();
+    let source = fixture("exif-full-rot6.jpg");
+    let before = digest(&source);
+    let r = renderer().await;
+    let mut recipe = imgstow_domain::EditRecipe::default();
+    recipe.geometry.quarter_turns = 1;
+    for (format, sixteen_bit, max_edge, size, loader, bits) in [
+        (PhotoFormat::Jpeg, false, Some(32), (32, 24), "jpegload", "UCHAR"),
+        (PhotoFormat::Png, true, None, (64, 48), "pngload", "USHORT"),
+        (PhotoFormat::Tiff, true, Some(40), (40, 30), "tiffload", "USHORT"),
+        (PhotoFormat::Webp, false, Some(1000), (64, 48), "webpload", "UCHAR"),
+    ] {
+        let out = dir.path().join(format!("out.{}", format.extension()));
+        let encoding = PhotoEncoding {
+            format,
+            quality: 85,
+            max_edge,
+            sixteen_bit,
+        };
+        r.export_edit(&source, MediaFormat::Jpeg, &recipe, &encoding, &out)
+            .await
+            .unwrap();
+        let dims: (u32, u32) = (
+            header(&out, "width").parse().unwrap(),
+            header(&out, "height").parse().unwrap(),
+        );
+        assert_eq!(dims, size, "{format:?}");
+        let orientation = header(&out, "orientation");
+        assert!(
+            orientation.is_empty() || orientation == "1",
+            "{format:?} must not ask for a turn: {orientation}"
+        );
+        assert_eq!(header(&out, "vips-loader"), loader, "{format:?}");
+        assert!(header(&out, "format").contains(bits), "{format:?}");
+        assert!(
+            !header(&out, "icc-profile-data").is_empty(),
+            "{format:?} carries an ICC profile"
+        );
+        assert!(header(&out, "exif-data").is_empty(), "{format:?} carries no EXIF");
+    }
+    assert_eq!(digest(&source), before, "the original is unchanged");
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .collect();
+    assert!(left.is_empty(), "temporary files left: {left:?}");
+}

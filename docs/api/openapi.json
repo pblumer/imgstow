@@ -3640,6 +3640,90 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/photo-exports": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Starts an export of photos rendered with their edits (JPEG, PNG, TIFF or\nWebP, sRGB) into a new folder outside the library folders. Originals are\nonly read and never replaced.",
+        "operationId": "create_photo_export",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings, not a folder, or inside a library folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An export of this library is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/smart-albums": {
       "get": {
         "tags": [
@@ -6445,6 +6529,7 @@
           "id",
           "library_id",
           "job_id",
+          "kind",
           "parent",
           "folder",
           "status",
@@ -6501,6 +6586,10 @@
           "job_id": {
             "$ref": "#/components/schemas/JobId"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ExportKind",
+            "description": "Metadata (with or without originals) or rendered photos."
+          },
           "library_id": {
             "$ref": "#/components/schemas/LibraryId"
           },
@@ -6523,6 +6612,14 @@
         "type": "string",
         "format": "uuid",
         "description": "Identifier of a metadata export."
+      },
+      "ExportKind": {
+        "type": "string",
+        "description": "What an export contains.",
+        "enum": [
+          "metadata",
+          "photos"
+        ]
       },
       "ExportStatus": {
         "type": "string",
@@ -7331,7 +7428,8 @@
           "import",
           "export",
           "apply_export",
-          "integrity"
+          "integrity",
+          "photo_export"
         ]
       },
       "JobStatus": {
@@ -7557,6 +7655,106 @@
         "enum": [
           "online",
           "offline"
+        ]
+      },
+      "PhotoEncoding": {
+        "type": "object",
+        "description": "How a picture is encoded.",
+        "required": [
+          "format",
+          "quality",
+          "sixteen_bit"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/PhotoFormat"
+          },
+          "max_edge": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longer edge in pixels after cropping; `None` keeps the full size.\nPictures are never enlarged.",
+            "minimum": 0
+          },
+          "quality": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 100; used for JPEG and WebP.",
+            "minimum": 0
+          },
+          "sixteen_bit": {
+            "type": "boolean",
+            "description": "16 bits per channel (PNG and TIFF only)."
+          }
+        }
+      },
+      "PhotoExportItem": {
+        "type": "object",
+        "description": "One photo to export, with the variant to apply.",
+        "required": [
+          "asset"
+        ],
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "variant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditVariantId",
+                "description": "The edit variant to apply; when absent, the most recently changed\nvariant of the photo (the unedited picture when it has none)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoExportRequest": {
+        "type": "object",
+        "description": "What to export and how.",
+        "required": [
+          "parent",
+          "items",
+          "encoding"
+        ],
+        "properties": {
+          "encoding": {
+            "$ref": "#/components/schemas/PhotoEncoding"
+          },
+          "include_gps": {
+            "type": "boolean",
+            "description": "Include the GPS position in the sidecars (default false)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoExportItem"
+            }
+          },
+          "parent": {
+            "type": "string",
+            "description": "Absolute path of an existing folder outside the library folders; the\npictures are written into a new folder inside it."
+          },
+          "sidecars": {
+            "type": "boolean",
+            "description": "Write an XMP sidecar next to each picture (default false)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoFormat": {
+        "type": "string",
+        "description": "File format of exported photos.",
+        "enum": [
+          "jpeg",
+          "png",
+          "tiff",
+          "webp"
         ]
       },
       "Presence": {

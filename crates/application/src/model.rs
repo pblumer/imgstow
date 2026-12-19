@@ -736,6 +736,8 @@ pub struct Export {
     pub id: ExportId,
     pub library_id: LibraryId,
     pub job_id: JobId,
+    /// Metadata (with or without originals) or rendered photos.
+    pub kind: ExportKind,
     /// Folder chosen for the export.
     pub parent: String,
     /// Name of the export folder inside `parent`.
@@ -756,6 +758,33 @@ pub struct Export {
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
     pub finished_at: Option<OffsetDateTime>,
+}
+
+/// What an export contains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportKind {
+    /// The documented metadata format, optionally with the originals (LIB-04.4).
+    #[default]
+    Metadata,
+    /// Rendered photos with their edits applied (EDIT-01).
+    Photos,
+}
+
+impl ExportKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Metadata => "metadata",
+            Self::Photos => "photos",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "metadata" => Some(Self::Metadata),
+            "photos" => Some(Self::Photos),
+            _ => None,
+        }
+    }
 }
 
 /// One file of a medium as the catalog knows it (export rows).
@@ -1106,6 +1135,8 @@ pub enum JobKind {
     ApplyExport,
     /// Integrity check of a library's catalog and folders (ADR 0029).
     Integrity,
+    /// Export of rendered photos with their edits (ADR 0035).
+    PhotoExport,
 }
 
 impl JobKind {
@@ -1117,6 +1148,7 @@ impl JobKind {
             Self::Export => "export",
             Self::ApplyExport => "apply_export",
             Self::Integrity => "integrity",
+            Self::PhotoExport => "photo_export",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1127,6 +1159,7 @@ impl JobKind {
             "export" => Some(Self::Export),
             "apply_export" => Some(Self::ApplyExport),
             "integrity" => Some(Self::Integrity),
+            "photo_export" => Some(Self::PhotoExport),
             _ => None,
         }
     }

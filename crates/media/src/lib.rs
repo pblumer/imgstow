@@ -19,6 +19,7 @@ pub mod ppm;
 
 use async_trait::async_trait;
 use imgstow_application::model::ToolStatus;
+use imgstow_application::photo_export::{PhotoEncoding, PhotoFormat};
 use imgstow_application::ports::ThumbnailRenderer;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{MediaFormat, MediaKind};
@@ -147,6 +148,7 @@ impl MediaRenderer {
         recipe: &imgstow_domain::EditRecipe,
         max_edge: Option<u32>,
         output: &Path,
+        export: Option<&PhotoEncoding>,
     ) -> AppResult<()> {
         if format.kind() == MediaKind::Video {
             return Err(AppError::Unsupported("videos are edited in a later version".into()));
@@ -185,6 +187,7 @@ impl MediaRenderer {
         .await?;
 
         let recipe = recipe.clone();
+        let encoding = export.copied();
         let source = decoded.0.clone();
         let target = edited.0.clone();
         let max_pixels = if max_edge.is_some() {
@@ -197,15 +200,24 @@ impl MediaRenderer {
             let image = ppm::Image::from_ppm(&bytes, max_pixels)
                 .map_err(|reason| AppError::Unsupported(format!("the picture cannot be edited: {reason}")))?;
             drop(bytes);
-            let result = edit::apply(image, &recipe);
-            std::fs::write(&target, result.to_ppm8()).map_err(AppError::internal)
+            let mut result = edit::apply(image, &recipe);
+            let sixteen_bit = encoding.is_some_and(|e| e.sixteen_bit);
+            if let Some(edge) = encoding.and_then(|e| e.max_edge) {
+                result = edit::shrink_to(result, edge as usize);
+            }
+            let bytes = if sixteen_bit {
+                result.to_ppm16()
+            } else {
+                result.to_ppm8()
+            };
+            std::fs::write(&target, bytes).map_err(AppError::internal)
         })
         .await
         .map_err(AppError::internal)??;
 
-        let mut jpeg = output.as_os_str().to_owned();
-        jpeg.push(format!("[Q={EDIT_PREVIEW_QUALITY},strip]"));
-        let args: Vec<OsString> = vec!["copy".into(), edited.0.as_os_str().to_owned(), jpeg];
+        let mut encoded = output.as_os_str().to_owned();
+        encoded.push(save_options(export));
+        let args: Vec<OsString> = vec!["copy".into(), edited.0.as_os_str().to_owned(), encoded];
         process::run(&self.tools.vips, &args, self.tools.timeout).await?;
         match tokio::fs::metadata(output).await {
             Ok(meta) if meta.len() > 0 => Ok(()),
@@ -299,7 +311,19 @@ impl ThumbnailRenderer for MediaRenderer {
         max_edge: Option<u32>,
         output: &Path,
     ) -> AppResult<()> {
-        self.render_edited(file, format, recipe, max_edge, output).await
+        self.render_edited(file, format, recipe, max_edge, output, None).await
+    }
+
+    async fn export_edit(
+        &self,
+        file: &Path,
+        format: MediaFormat,
+        recipe: &imgstow_domain::EditRecipe,
+        encoding: &PhotoEncoding,
+        output: &Path,
+    ) -> AppResult<()> {
+        self.render_edited(file, format, recipe, None, output, Some(encoding))
+            .await
     }
 
     async fn tools(&self) -> Vec<ToolStatus> {
@@ -324,6 +348,21 @@ impl ThumbnailRenderer for MediaRenderer {
             });
         }
         out
+    }
+}
+
+/// libvips save options: an edit preview is a plain JPEG; an export embeds
+/// the sRGB profile and nothing else (`strip` drops every other piece of
+/// metadata, the PPM carries none anyway).
+fn save_options(export: Option<&PhotoEncoding>) -> String {
+    let Some(e) = export else {
+        return format!("[Q={EDIT_PREVIEW_QUALITY},strip]");
+    };
+    match e.format {
+        PhotoFormat::Jpeg => format!("[Q={},optimize_coding,strip,profile=srgb]", e.quality),
+        PhotoFormat::Webp => format!("[Q={},strip,profile=srgb]", e.quality),
+        PhotoFormat::Png => "[compression=6,strip,profile=srgb]".into(),
+        PhotoFormat::Tiff => "[compression=lzw,predictor=horizontal,strip,profile=srgb]".into(),
     }
 }
 

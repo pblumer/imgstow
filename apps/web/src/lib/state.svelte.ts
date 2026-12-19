@@ -5,6 +5,7 @@ import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, mergeJobs, upser
 import type {
   AssetDetail,
   AssetSummary,
+  PhotoExportItem,
   FolderNode,
   Job,
   JobItemIssue,
@@ -1081,13 +1082,30 @@ export class AppState {
     this.editor = null;
   }
 
-  private async findLoaded(id: string): Promise<AssetSummary | undefined> {
-    void this.pagesVersion;
+  /** Photos waiting for the export dialog (EDIT-01); the dialog takes them. */
+  photoExport = $state.raw<PhotoExportItem[] | null>(null);
+
+  /** Opens the photo export for the given items, or the selection (videos left out). */
+  exportPhotos(items?: PhotoExportItem[]): void {
+    const chosen =
+      items ??
+      this.targets()
+        .filter((t) => this.loadedAsset(t.id)?.kind !== 'video')
+        .map((t) => ({ asset: t.id }));
+    if (chosen.length > 0) this.photoExport = chosen;
+  }
+
+  private loadedAsset(id: string): AssetSummary | undefined {
     for (const page of this.pages.values()) {
-      const hit = page.find((a) => a.id === id);
-      if (hit) return hit;
+      const found = page.find((a) => a.id === id);
+      if (found) return found;
     }
     return undefined;
+  }
+
+  private async findLoaded(id: string): Promise<AssetSummary | undefined> {
+    void this.pagesVersion;
+    return this.loadedAsset(id);
   }
 
   /** Ctrl/Cmd+click: adds or removes one item. */

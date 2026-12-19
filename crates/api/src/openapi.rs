@@ -11,10 +11,11 @@ use imgstow_application::model::{
 };
 use imgstow_application::model::{
     CameraCount, DuplicateDecision, DuplicateGroup, DuplicatePage, DuplicateResolution, DuplicateSummary, Export,
-    ExportStatus, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout,
+    ExportKind, ExportStatus, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout,
     ImportSourceCount, ImportStatus, ImportSummary, LocationRule, OnlineRule, RuleMatch, SmartAlbum, SmartRule,
     TrashResult, ValueCount,
 };
+use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
 use imgstow_domain::{Flag, MediaFormat};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
 use utoipa::{Modify, OpenApi};
@@ -45,6 +46,7 @@ use utoipa::{Modify, OpenApi};
         routes::start_import,
         routes::discard_import,
         routes::create_export,
+        routes::create_photo_export,
         routes::list_exports,
         routes::preview_apply_export,
         routes::apply_export,
@@ -121,7 +123,7 @@ use utoipa::{Modify, OpenApi};
         TrashRequest, TrashResult, UpdateLibraryRequest,
         DuplicateSummary, DuplicateGroup, DuplicatePage, DuplicateDecision, DuplicateResolution,
         ResolveDuplicatesRequest, IgnoreDuplicatesRequest,
-        CreateExport, Export, ExportStatus, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
+        CreateExport, Export, ExportKind, ExportStatus, PhotoExportRequest, PhotoExportItem, PhotoEncoding, PhotoFormat, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
     )),
     modifiers(&SessionCookie),
