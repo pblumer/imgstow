@@ -22,7 +22,8 @@ use imgstow_application::model::{
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_domain::{
-    AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, SearchTerms, SmartAlbumId, StorageRootId, TagPath,
+    AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
+    TagPath,
 };
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
@@ -603,6 +604,61 @@ pub async fn cancel_job(
     ApiPath(job): ApiPath<JobId>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     Ok((StatusCode::ACCEPTED, Json(state.app.cancel_job(job).await?)))
+}
+
+/// Pauses a running scan. It stops at the next file and ends as `paused`;
+/// everything cataloged so far is kept.
+#[utoipa::path(post, path = "/api/v1/jobs/{job_id}/pause", tag = "jobs",
+    params(("job_id" = JobId, Path)),
+    responses(
+        (status = 202, body = Job),
+        (status = 400, body = ErrorBody, description = "Not a scan"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "The job is not running"),
+    ),
+    security(("session" = [])))]
+pub async fn pause_job(
+    State(state): State<ApiState>,
+    ApiPath(job): ApiPath<JobId>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    Ok((StatusCode::ACCEPTED, Json(state.app.pause_job(job).await?)))
+}
+
+/// Resumes a paused or interrupted scan as the same job; files it already saw
+/// are skipped.
+#[utoipa::path(post, path = "/api/v1/jobs/{job_id}/resume", tag = "jobs",
+    params(("job_id" = JobId, Path)),
+    responses(
+        (status = 202, body = Job),
+        (status = 400, body = ErrorBody, description = "Not a scan"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Not paused or interrupted, a scan of the folder is running, or the folder was scanned again since"),
+    ),
+    security(("session" = [])))]
+pub async fn resume_job(
+    State(state): State<ApiState>,
+    ApiPath(job): ApiPath<JobId>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    Ok((StatusCode::ACCEPTED, Json(state.app.resume_scan(job).await?)))
+}
+
+/// Replaces the filter rules of a folder (include and exclude patterns); the
+/// next scan applies them.
+#[utoipa::path(put, path = "/api/v1/folders/{folder_id}/scan-filter", tag = "libraries",
+    params(("folder_id" = StorageRootId, Path)),
+    request_body = ScanFilter,
+    responses(
+        (status = 200, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Invalid pattern or too many"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn set_scan_filter(
+    State(state): State<ApiState>,
+    ApiPath(folder): ApiPath<StorageRootId>,
+    ApiJson(filter): ApiJson<ScanFilter>,
+) -> ApiResult<Json<StorageRoot>> {
+    Ok(Json(state.app.set_scan_filter(folder, filter).await?))
 }
 
 #[utoipa::path(get, path = "/api/v1/jobs/{job_id}/issues", tag = "jobs",

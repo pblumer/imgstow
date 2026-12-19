@@ -18,6 +18,7 @@ import type {
   KindFilter,
   Library,
   TagCount,
+  ScanFilter,
   StorageRoot,
   SystemInfo,
   Timeline,
@@ -433,6 +434,38 @@ export class AppState {
       if (!this.events) this.schedulePoll();
     } catch (err) {
       this.error = this.describeError(err);
+    }
+  }
+
+  /** Pauses a running scan; it can be resumed where it stopped. */
+  async pause(job: string): Promise<void> {
+    this.cancelling.add(job);
+    try {
+      this.jobs = upsertJob(this.jobs, await this.api.pauseJob(job));
+    } catch (err) {
+      this.cancelling.delete(job);
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** Resumes a paused or interrupted scan as the same job. */
+  async resume(job: string): Promise<void> {
+    try {
+      this.jobs = upsertJob(this.jobs, await this.api.resumeJob(job));
+      if (!this.events) this.schedulePoll();
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  /** Replaces the filter rules of a folder; returns an error text or null. */
+  async setScanFilter(folder: string, filter: ScanFilter): Promise<string | null> {
+    try {
+      const updated = await this.api.setScanFilter(folder, filter);
+      this.folders = this.folders.map((f) => (f.id === updated.id ? updated : f));
+      return null;
+    } catch (err) {
+      return this.describeError(err);
     }
   }
 

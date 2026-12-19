@@ -268,6 +268,18 @@ pub trait CatalogRepository: Send + Sync {
     ) -> AppResult<Option<(StorageRoot, RelativeMediaPath, String, MediaFormat)>>;
 
     async fn create_job(&self, job: &Job) -> AppResult<()>;
+    /// Replaces the filter rules of a storage root (ADR 0024).
+    async fn set_scan_filter(&self, root: StorageRootId, filter: &imgstow_domain::ScanFilter) -> AppResult<()>;
+    /// The most recent scan job of a storage root.
+    async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>>;
+    /// Ends a paused job as cancelled with `message` (a newer scan replaced it).
+    async fn close_paused_job(&self, id: JobId, message: &str) -> AppResult<()>;
+    /// Sets a paused or interrupted job running again (`Conflict` otherwise).
+    async fn reopen_job(&self, id: JobId) -> AppResult<()>;
+    /// Present locations of a root that `job` has not seen, with their paths.
+    async fn unseen_locations(&self, root: StorageRootId, job: JobId) -> AppResult<Vec<(LocationId, String)>>;
+    /// Marks these present locations missing; returns how many changed.
+    async fn mark_locations_missing(&self, ids: &[LocationId]) -> AppResult<u64>;
     async fn update_job_progress(&self, id: JobId, progress: &JobProgress) -> AppResult<()>;
     async fn finish_job(
         &self,

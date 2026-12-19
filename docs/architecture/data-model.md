@@ -40,6 +40,7 @@ erDiagram
         text access_mode "read_only | read_write"
         text availability "online | offline | unknown"
         text last_scan_at
+        text scan_filter "JSON include/exclude globs, NULL without rules (ADR 0024)"
     }
     assets {
         text id PK
@@ -140,7 +141,7 @@ erDiagram
         text kind "scan | import_plan | import | export (checked by the application)"
         text library_id FK
         text storage_root_id FK
-        text status "queued … cancelled"
+        text status "queued … cancelled, interrupted, paused (ADR 0024)"
         int discovered
         int processed
         int added

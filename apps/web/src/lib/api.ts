@@ -27,6 +27,7 @@ import type {
   SessionState,
   SmartAlbum,
   SmartRule,
+  ScanFilter,
   StorageRoot,
   SystemInfo,
   TagCount,
@@ -350,6 +351,15 @@ export class Api {
   }
   cancelJob(id: string): Promise<Job> {
     return this.request('POST', `/jobs/${encodeURIComponent(id)}/cancel`);
+  }
+  pauseJob(id: string): Promise<Job> {
+    return this.request('POST', `/jobs/${encodeURIComponent(id)}/pause`);
+  }
+  resumeJob(id: string): Promise<Job> {
+    return this.request('POST', `/jobs/${encodeURIComponent(id)}/resume`);
+  }
+  setScanFilter(folder: string, filter: ScanFilter): Promise<StorageRoot> {
+    return this.request('PUT', `/folders/${encodeURIComponent(folder)}/scan-filter`, filter);
   }
   jobIssues(id: string, limit = 200): Promise<JobItemIssue[]> {
     return this.request('GET', `/jobs/${encodeURIComponent(id)}/issues?limit=${limit}`);

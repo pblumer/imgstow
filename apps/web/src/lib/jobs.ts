@@ -26,8 +26,27 @@ export function jobOutcome(job: Pick<Job, 'status'>): Outcome {
       return 'problem';
     case 'cancelled':
     case 'interrupted':
+    case 'paused':
       return 'stopped';
   }
+}
+
+/**
+ * True when a scan can be resumed: it is paused or was interrupted, and no
+ * newer scan of the same folder exists (`jobs` is newest first).
+ */
+export function canResume(job: Job, jobs: readonly Job[]): boolean {
+  if (job.kind !== 'scan' || (job.status !== 'paused' && job.status !== 'interrupted')) return false;
+  const latest = jobs.find((j) => j.kind === 'scan' && j.storage_root_id === job.storage_root_id);
+  return latest?.id === job.id;
+}
+
+/** Patterns from a text field: one per line, blank lines dropped. */
+export function parsePatterns(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 }
 
 /**

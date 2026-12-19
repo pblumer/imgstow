@@ -53,6 +53,7 @@ async fn fixture() -> Fixture {
         availability: Availability::Online,
         created_at: OffsetDateTime::now_utc(),
         last_scan_at: None,
+        scan_filter: imgstow_domain::ScanFilter::default(),
     };
     catalog.insert_storage_root(&root).await.unwrap();
     Fixture {

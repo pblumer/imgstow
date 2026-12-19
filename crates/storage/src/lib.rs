@@ -301,7 +301,12 @@ fn display(relative: &Path) -> String {
 }
 
 /// Walks `base` synchronously; runs on a blocking thread.
-fn walk(base: &Path, events: &Sender<ScanEvent>, cancel: &CancellationToken) -> AppResult<()> {
+fn walk(
+    base: &Path,
+    filter: &imgstow_domain::ScanFilter,
+    events: &Sender<ScanEvent>,
+    cancel: &CancellationToken,
+) -> AppResult<()> {
     let send = |event: ScanEvent| events.blocking_send(event).is_ok();
     let walker = walkdir::WalkDir::new(base)
         .follow_links(false)
@@ -313,7 +318,11 @@ fn walk(base: &Path, events: &Sender<ScanEvent>, cancel: &CancellationToken) -> 
                 return true;
             }
             let name = entry.file_name().to_string_lossy();
-            !(entry.is_hidden() || (entry.file_type().is_dir() && is_skipped_folder(&name)))
+            if entry.is_hidden() || (entry.file_type().is_dir() && is_skipped_folder(&name)) {
+                return false;
+            }
+            // Folders left out by the filter rules are not even read.
+            !(entry.file_type().is_dir() && filter.excludes_folder(&display(entry.relative_path())))
         });
     for result in walker {
         if cancel.is_cancelled() {
@@ -347,6 +356,9 @@ fn walk(base: &Path, events: &Sender<ScanEvent>, cancel: &CancellationToken) -> 
             continue;
         };
         let relative = entry.relative_path().to_path_buf();
+        if !filter.accepts_file(&display(&relative)) {
+            continue;
+        }
         let path = match relative_media_path(&relative) {
             Ok(path) => path,
             Err(reason) => {
@@ -625,7 +637,7 @@ impl StorageProvider for FilesystemStorage {
         let root = root.clone();
         blocking(move || {
             let base = canonical_root(&root)?;
-            walk(&base, &events, &cancel)
+            walk(&base, &root.scan_filter, &events, &cancel)
         })
         .await
     }

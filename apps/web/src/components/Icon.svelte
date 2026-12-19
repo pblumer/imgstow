@@ -29,6 +29,7 @@
     smart: 'M6 4h12v16H6zM9 4v16M14.5 8.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z',
     more: 'M5 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6M12 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6M19 11.2a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6',
     history: 'M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2',
+    filter: 'M4 5h16l-6 7v6l-4 2v-8z',
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>

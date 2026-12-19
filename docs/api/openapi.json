@@ -430,6 +430,70 @@
         ]
       }
     },
+    "/api/v1/folders/{folder_id}/scan-filter": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Replaces the filter rules of a folder (include and exclude patterns); the\nnext scan applies them.",
+        "operationId": "set_scan_filter",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid pattern or too many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/folders/{folder_id}/scans": {
       "post": {
         "tags": [
@@ -929,6 +993,134 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/pause": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Pauses a running scan. It stops at the next file and ends as `paused`;\neverything cataloged so far is kept.",
+        "operationId": "pause_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a scan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job is not running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/resume": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Resumes a paused or interrupted scan as the same job; files it already saw\nare skipped.",
+        "operationId": "resume_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a scan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not paused or interrupted, a scan of the folder is running, or the folder was scanned again since",
             "content": {
               "application/json": {
                 "schema": {
@@ -5226,7 +5418,8 @@
           "completed_with_errors",
           "failed",
           "cancelled",
-          "interrupted"
+          "interrupted",
+          "paused"
         ]
       },
       "KindFilter": {
@@ -5399,6 +5592,28 @@
             "minimum": 0
           }
         }
+      },
+      "ScanFilter": {
+        "type": "object",
+        "properties": {
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files and folders matching one of these are left out.",
+            "default": []
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only files matching one of these are cataloged (empty: every file).",
+            "default": []
+          }
+        },
+        "additionalProperties": false
       },
       "SessionState": {
         "type": "object",
@@ -5632,6 +5847,10 @@
           },
           "provider": {
             "$ref": "#/components/schemas/ProviderKind"
+          },
+          "scan_filter": {
+            "$ref": "#/components/schemas/ScanFilter",
+            "description": "Which files a scan catalogs (ADR 0024); empty: every media file."
           }
         }
       },

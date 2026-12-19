@@ -739,7 +739,7 @@ export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_expo
 /**
  * Lifecycle state of a durable job.
  */
-export type JobStatus = "queued" | "running" | "succeeded" | "completed_with_errors" | "failed" | "cancelled" | "interrupted";
+export type JobStatus = "queued" | "running" | "succeeded" | "completed_with_errors" | "failed" | "cancelled" | "interrupted" | "paused";
 
 /**
  * Restricts a timeline to a kind of media.
@@ -823,6 +823,17 @@ export type ResolveDuplicatesRequest = {
  */
 export type RuleMatch = {
   count: number;
+};
+
+export type ScanFilter = {
+  /**
+   * Files and folders matching one of these are left out.
+   */
+  exclude?: string[] | null;
+  /**
+   * Only files matching one of these are cataloged (empty: every file).
+   */
+  include?: string[] | null;
 };
 
 export type SessionState = {
@@ -916,6 +927,10 @@ export type StorageRoot = {
    */
   location: string;
   provider: ProviderKind;
+  /**
+   * Which files a scan catalogs (ADR 0024); empty: every media file.
+   */
+  scan_filter?: ScanFilter | null;
 };
 
 /**
