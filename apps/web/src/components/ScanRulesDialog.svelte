@@ -72,6 +72,7 @@
         {/each}
       </select>
     </label>
+    {#if auto}<p class="note">{app.t('rules.autoNote')}</p>{/if}
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <div class="actions">
       <button class="button primary" type="button" disabled={busy || scanning} onclick={() => void save(true)}>

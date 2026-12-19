@@ -632,6 +632,8 @@ export const en = {
   'rules.auto360': 'Every 6 hours',
   'rules.auto1440': 'Once a day',
   'rules.autoMinutes': 'Every {minutes} minutes',
+  'rules.autoNote':
+    'Changes in the folder are also picked up a few seconds after they happen, where the file system reports them. The interval covers the rest, e.g. network shares.',
   'rules.saveAndScan': 'Save and scan',
   'issues.warning': 'Warning',
   'issues.error': 'Error',
@@ -1271,6 +1273,8 @@ export const deCH: Messages = {
   'rules.auto360': 'Alle 6 Stunden',
   'rules.auto1440': 'Einmal täglich',
   'rules.autoMinutes': 'Alle {minutes} Minuten',
+  'rules.autoNote':
+    'Änderungen im Ordner werden zudem wenige Sekunden danach erkannt, wo das Dateisystem sie meldet. Das Intervall deckt den Rest ab, z. B. Netzfreigaben.',
   'rules.saveAndScan': 'Speichern und scannen',
   'issues.warning': 'Warnung',
   'issues.error': 'Fehler',

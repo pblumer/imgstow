@@ -250,6 +250,10 @@ program, then M2. Item 18 (desktop E2E, branch `claude/m1-desktop-e2e`):
 2.2.0`). Arch has no WebKitWebDriver, so it runs in CI only. The window is driven
 by page script only: WebKitWebDriver's element lookup and element references fail
 under Tauri's `freezePrototype` (kept on).
+Merged as PR #27. Native folder watcher (LIB-01.4, ADR 0031, `notify` approved by the
+owner, branch `claude/m1-watcher`): folders with automatic rescans are watched; after
+5 s without changes an incremental scan starts. CAT-07 network mounts and the NAS test
+moved after M2 with the owner's agreement. M1 is complete apart from those.
 
 ## Environment notes
 

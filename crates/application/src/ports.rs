@@ -405,6 +405,9 @@ pub enum RootMarker {
     Missing,
 }
 
+/// Keeps a folder watched while it lives.
+pub type WatchHandle = Box<dyn std::any::Any + Send>;
+
 /// Access to the content below storage roots.
 #[async_trait]
 pub trait StorageProvider: Send + Sync {
@@ -478,6 +481,21 @@ pub trait StorageProvider: Send + Sync {
         root: &StorageRoot,
         path: &RelativeMediaPath,
     ) -> AppResult<Option<(u64, Option<time::OffsetDateTime>)>>;
+
+    /// Watches a root recursively and sends its id after changes below it
+    /// (ADR 0031). Changes in imgstow's own work area are left out. Watching
+    /// stops when the returned handle is dropped. `Unsupported` where the
+    /// provider or the file system cannot report changes.
+    fn watch_root(
+        &self,
+        root: &StorageRoot,
+        changed: tokio::sync::mpsc::UnboundedSender<imgstow_domain::StorageRootId>,
+    ) -> AppResult<WatchHandle> {
+        let _ = (root, changed);
+        Err(crate::AppError::Unsupported(
+            "this storage cannot report changes".into(),
+        ))
+    }
 
     /// Free bytes for this user on the volume holding `dir`; `None` where the
     /// platform is not supported yet.

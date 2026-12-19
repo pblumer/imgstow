@@ -999,6 +999,35 @@ impl StorageProvider for FilesystemStorage {
         .await
     }
 
+    fn watch_root(
+        &self,
+        root: &StorageRoot,
+        changed: tokio::sync::mpsc::UnboundedSender<StorageRootId>,
+    ) -> AppResult<imgstow_application::ports::WatchHandle> {
+        use notify::{EventKind, RecursiveMode, Watcher};
+        let base = canonical_root(root)?;
+        let id = root.id;
+        let work_area = base.join(WORK_DIR);
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+            let relevant = match &event {
+                // A lost event (queue overflow) may hide any change.
+                Err(_) => true,
+                Ok(event) => {
+                    !matches!(event.kind, EventKind::Access(_))
+                        && event.paths.iter().any(|p| !p.starts_with(&work_area))
+                }
+            };
+            if relevant {
+                let _ = changed.send(id);
+            }
+        })
+        .map_err(|e| AppError::Unsupported(format!("'{}' cannot be watched: {e}", root.display_name)))?;
+        watcher
+            .watch(&base, RecursiveMode::Recursive)
+            .map_err(|e| AppError::Unsupported(format!("'{}' cannot be watched: {e}", root.display_name)))?;
+        Ok(Box::new(watcher))
+    }
+
     async fn free_space(&self, dir: &Path) -> AppResult<Option<u64>> {
         let dir = dir.to_path_buf();
         blocking(move || free_bytes(&dir)).await
