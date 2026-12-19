@@ -223,6 +223,41 @@ pub trait CatalogRepository: Send + Sync {
     /// `Conflict` on a stale revision or a taken name.
     async fn update_smart_album(&self, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()>;
     async fn delete_smart_album(&self, id: SmartAlbumId, revision: u64) -> AppResult<()>;
+
+    // Edit variants (EDIT-01, CAT-06, ADR 0034).
+    async fn edit_variants(&self, asset: AssetId) -> AppResult<Vec<crate::edit::EditVariant>>;
+    /// Fails with a conflict when the name is taken or `max_variants` exist.
+    async fn create_edit_variant(
+        &self,
+        asset: AssetId,
+        name: &str,
+        recipe: Option<&imgstow_domain::EditRecipe>,
+        max_variants: usize,
+    ) -> AppResult<crate::edit::EditVariant>;
+    /// Saves the next revision after the head, drops the redo branch and keeps
+    /// at most `max_revisions`.
+    async fn save_edit(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        recipe: &imgstow_domain::EditRecipe,
+        max_revisions: u32,
+    ) -> AppResult<crate::edit::EditVariant>;
+    async fn step_edit(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        step: crate::edit::EditStep,
+    ) -> AppResult<crate::edit::EditVariant>;
+    async fn rename_edit_variant(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+        revision: u64,
+        name: &str,
+    ) -> AppResult<crate::edit::EditVariant>;
+    /// Returns the asset the variant belonged to.
+    async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId>;
+    async fn edit_history(&self, variant: imgstow_domain::EditVariantId) -> AppResult<Vec<crate::edit::EditRevision>>;
     /// Cameras, lenses and formats of a library, most frequent first.
     async fn facets(&self, library: LibraryId, limit: u32) -> AppResult<Facets>;
 

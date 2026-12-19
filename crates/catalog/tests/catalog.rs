@@ -1940,3 +1940,43 @@ async fn albums_keep_a_manual_order_and_a_cover() {
     let r = cat.list_assets(f.library, &no_album, &PageStart::Beginning, 10).await;
     assert!(matches!(r, Err(AppError::InvalidInput(_))), "{r:?}");
 }
+
+/// EDIT-01, CAT-06: old revisions beyond the limit are dropped; undo stops at
+/// the oldest one kept instead of jumping to the original; purging the asset
+/// removes its edits.
+#[tokio::test]
+async fn edit_history_is_bounded_and_purged_with_the_asset() {
+    use imgstow_application::edit::EditStep;
+    use imgstow_domain::EditRecipe;
+    let f = fixture().await;
+    let job = scan_job(&f).await;
+    let (asset, _) = add(&f, job, "a.jpg", "2020:01:01 10:00:00", 1).await;
+    let c = &f.catalog;
+    let mut v = c.create_edit_variant(asset, "Edit", None, 5).await.unwrap();
+    for i in 1..=5 {
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure = i as f32 / 10.0;
+        v = c.save_edit(v.id, v.revision, &recipe, 3).await.unwrap();
+    }
+    assert_eq!((v.head, v.latest, v.oldest), (5, 5, 3));
+    assert_eq!(c.edit_history(v.id).await.unwrap().len(), 3);
+    v = c.step_edit(v.id, v.revision, EditStep::Undo).await.unwrap();
+    v = c.step_edit(v.id, v.revision, EditStep::Undo).await.unwrap();
+    assert_eq!(v.head, 3);
+    assert!((v.recipe.light.exposure - 0.3).abs() < 1e-6);
+    assert!(!v.can_undo(), "revision 2 is gone; the original is not one step away");
+    assert!(c.step_edit(v.id, v.revision, EditStep::Undo).await.is_err());
+
+    for n in 0..4 {
+        c.create_edit_variant(asset, &format!("V{n}"), None, 5).await.unwrap();
+    }
+    let err = c.create_edit_variant(asset, "One too many", None, 5).await.unwrap_err();
+    assert!(matches!(err, imgstow_application::AppError::Conflict(_)), "{err:?}");
+
+    c.set_trashed(f.library, &[asset], Some(OffsetDateTime::now_utc()))
+        .await
+        .unwrap();
+    assert_eq!(c.purge_trashed(f.library, &[asset]).await.unwrap(), 1);
+    assert!(c.edit_variants(asset).await.unwrap().is_empty());
+    assert!(c.edit_history(v.id).await.is_err());
+}

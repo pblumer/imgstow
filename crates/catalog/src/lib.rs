@@ -10,6 +10,7 @@
 mod albums;
 mod convert;
 mod duplicates;
+mod edits;
 mod exports;
 mod fsguard;
 mod imports;

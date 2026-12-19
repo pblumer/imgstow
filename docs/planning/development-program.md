@@ -156,12 +156,12 @@ preview/render golden tests, format matrix, real export file. Order:
 1. DONE — Viewer (LIB-02.5, PR #31): full-size preview derivative (longer edge 2048 px, cached like
    thumbnails), full screen, zoom and pan, next/previous, filmstrip, slideshow, video
    playback of browser-playable originals (range requests), compare two media.
-2. DONE — Render engine (EDIT-01, ADR 0033; `POST /assets/{id}/edit-preview`): libvips (subprocess) decodes the original with
+2. DONE — Render engine (EDIT-01, ADR 0033, PR #32; `POST /assets/{id}/edit-preview`): libvips (subprocess) decodes the original with
    orientation applied into a 16-bit or float intermediate at the needed size; the
    edit operations run in Rust on linear float pixels (no new dependencies, untrusted
    formats are still decoded out of process); libvips encodes the result. The same
    code renders preview and export, so both match; golden tests on synthetic images.
-3. Edit recipes and revisions (CAT-06, EDIT-01): versioned, deterministic recipe JSON
+3. DONE — Edit recipes and revisions (CAT-06, EDIT-01, ADR 0034): versioned, deterministic recipe JSON
    per asset, revisions (undo/redo across restarts), reset, several variants;
    original byte-identical; smart album criterion "edited" (LIB-03.2).
 4. Editor UI: geometry (rotate, flip, straighten, crop with aspect ratios), light,
@@ -214,7 +214,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | CAT-03 | Reconciliation distinguishes unreachable, missing, changed; no purge after a failed scan; external changes keep provenance | M0 | scan tests | Verified (damaged/archived states planned) |
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Implemented for imports (per-file journal, recovery at start; crash tests for every state); deletes in managed storage follow with their own journal steps |
-| CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | In Progress (asset marks, tags and albums; ADR 0012, 0013) |
+| CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | Implemented (asset marks, tags, albums and edit revisions; ADR 0012, 0013, 0034) |
 | CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR Moved after M2 with the owner's agreement (FFI decision). |
 
 ### Library (§6)
@@ -233,7 +233,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | | Planned |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |
-| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | In Progress (all done incl. the "import source" criterion; only "edited" follows with the M2 editor) |
+| LIB-03.2 | Stars, favourites, picks/rejects, hierarchical tags, parameterized smart albums | M1 | | Implemented (all criteria incl. "import source" and "edited", ADR 0034) |
 | LIB-03.3 | Indexed search with combinable filters and stable paging | M1 | p95 < 200 ms on 100k | Verified (ADR 0020; names, folders, tags, albums, cameras, lenses; IPTC/XMP descriptions inside files open) |
 | LIB-03.4 | Safe batch operations with preview, durable jobs, per-item errors | M1 | | In Progress (rating/tags with preview and per-item conflicts) |
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |

@@ -40,6 +40,7 @@ corrections are fine.
 | [0031](0031-native-folder-watcher.md) | Native folder watcher | Accepted |
 | [0032](0032-product-license-agpl.md) | Product license: AGPL-3.0 | Accepted |
 | [0033](0033-edit-render-engine.md) | Edit render engine | Accepted |
+| [0034](0034-edit-variants-and-revisions.md) | Edit variants and revisions | Accepted |
 
 Template:
 

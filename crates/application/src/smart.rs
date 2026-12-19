@@ -63,6 +63,8 @@ pub struct SmartRule {
     /// Tag paths, all of.
     pub tags: Vec<String>,
     pub availability: Option<OnlineRule>,
+    /// Edited (an edit variant changes the picture) or never edited.
+    pub edited: Option<bool>,
     /// Storage roots (sources) holding a present copy, any of.
     pub storage_roots: Vec<StorageRootId>,
     /// Import sources, any of: media copied into a managed folder by an import

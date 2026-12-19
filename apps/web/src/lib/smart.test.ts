@@ -40,6 +40,7 @@ describe("smart album rules", () => {
       flag: "pick",
       tags: ["Reisen/Italien"],
       availability: "offline",
+      edited: false,
       storage_roots: ["r1"],
       import_sources: ["/run/media/pat/EOS_DIGITAL"],
     };
@@ -52,6 +53,8 @@ describe("smart album rules", () => {
       captured_from: null,
       min_rating: null,
     } as SmartRule;
+    expect(toDraft({ edited: true }).edited).toBe("yes");
+    expect(toDraft({ edited: null } as SmartRule).edited).toBe("");
     expect(toRule(toDraft(full))).toEqual(rule);
   });
 

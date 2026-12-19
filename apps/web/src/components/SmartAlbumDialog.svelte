@@ -212,6 +212,14 @@
             <option value="offline">{app.t('smart.availability.offline')}</option>
           </select>
         </label>
+        <label class="field">
+          <span>{app.t('smart.edited')}</span>
+          <select bind:value={draft.edited}>
+            <option value="">{app.t('smart.any')}</option>
+            <option value="yes">{app.t('smart.edited.yes')}</option>
+            <option value="no">{app.t('smart.edited.no')}</option>
+          </select>
+        </label>
         <label class="check favorite">
           <input type="checkbox" bind:checked={draft.favorite} />
           <span>{app.t('smart.favorite')}</span>
