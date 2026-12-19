@@ -74,6 +74,7 @@ id_type!(ImportId, "Identifier of an import (plan and copy of a source folder)."
 id_type!(UploadId, "Identifier of a browser upload (files staged for an import).");
 id_type!(ExportId, "Identifier of a metadata export.");
 id_type!(EditVariantId, "Identifier of an edit variant of an asset.");
+id_type!(EditPresetId, "Identifier of an edit preset.");
 
 #[cfg(test)]
 mod tests {

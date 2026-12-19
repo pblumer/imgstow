@@ -210,6 +210,9 @@
       <button class="button small" type="button" onclick={() => app.exportPhotos()}>
         <Icon name="export" size={14} />{app.t('photoExport.open')}
       </button>
+      <button class="button small" type="button" onclick={() => app.choosePreset()}>
+        {app.t('presets.applyMany')}
+      </button>
       <button class="button quiet small" type="button" onclick={() => app.askTrash()}>
         <Icon name="trash" size={14} />{app.t('trash.move')}
       </button>

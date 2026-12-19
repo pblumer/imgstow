@@ -14,6 +14,7 @@
     if (job.kind === 'export') return describeExport(job);
     if (job.kind === 'photo_export') return describePhotoExport(job);
     if (job.kind === 'apply_export') return describeApply(job);
+    if (job.kind === 'apply_preset') return describeApplyPreset(job);
     if (job.kind === 'integrity') return describeIntegrity(job);
     if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
@@ -52,6 +53,16 @@
     }
     if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
       return app.tp('status.photoExport.done', job.added);
+    }
+    return job.message ?? app.t(`job.${job.status}`);
+  }
+
+  function describeApplyPreset(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.applyPreset.running', { processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      return app.tp('status.applyPreset.done', job.updated + job.unchanged);
     }
     return job.message ?? app.t(`job.${job.status}`);
   }
@@ -127,6 +138,8 @@
               ? app.t('status.cancel')
               : job.kind === 'export' || job.kind === 'photo_export'
                 ? app.t('status.export.cancel')
+                : job.kind === 'apply_preset'
+                  ? app.t('common.cancel')
                 : job.kind === 'integrity'
                   ? app.t('status.integrity.cancel')
                   : app.t('status.import.cancel')}

@@ -70,7 +70,7 @@ pub enum EditStep {
     Redo,
 }
 
-fn variant_name(name: &str) -> AppResult<String> {
+pub(crate) fn variant_name(name: &str) -> AppResult<String> {
     let name = name.trim();
     let chars = name.chars().count();
     if chars == 0 || chars > MAX_VARIANT_NAME_CHARS || name.chars().any(char::is_control) {

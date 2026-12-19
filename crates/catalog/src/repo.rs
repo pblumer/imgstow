@@ -1081,6 +1081,40 @@ impl CatalogRepository for SqliteCatalog {
         crate::edits::history(&self.pool, variant).await
     }
 
+    async fn edit_presets(&self) -> AppResult<Vec<imgstow_application::preset::EditPreset>> {
+        crate::presets::list(&self.pool).await
+    }
+
+    async fn edit_preset(
+        &self,
+        id: imgstow_domain::EditPresetId,
+    ) -> AppResult<Option<imgstow_application::preset::EditPreset>> {
+        crate::presets::get_one(&self.pool, id).await
+    }
+
+    async fn create_edit_preset(
+        &self,
+        name: &str,
+        recipe: &imgstow_domain::EditRecipe,
+        max_presets: usize,
+    ) -> AppResult<imgstow_application::preset::EditPreset> {
+        crate::presets::create(&self.pool, name, recipe, max_presets).await
+    }
+
+    async fn update_edit_preset(
+        &self,
+        id: imgstow_domain::EditPresetId,
+        revision: u64,
+        name: Option<&str>,
+        recipe: Option<&imgstow_domain::EditRecipe>,
+    ) -> AppResult<imgstow_application::preset::EditPreset> {
+        crate::presets::update(&self.pool, id, revision, name, recipe).await
+    }
+
+    async fn delete_edit_preset(&self, id: imgstow_domain::EditPresetId, revision: u64) -> AppResult<()> {
+        crate::presets::delete(&self.pool, id, revision).await
+    }
+
     async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary> {
         crate::duplicates::summary(&self.pool, library).await
     }

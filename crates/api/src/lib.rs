@@ -7,6 +7,7 @@
 pub mod edits;
 pub mod error;
 pub mod openapi;
+pub mod presets;
 pub mod routes;
 pub mod security;
 pub mod uploads;
@@ -189,6 +190,17 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/edits/{variant_id}/recipe", axum::routing::put(edits::save_edit))
         .route("/edits/{variant_id}/steps", post(edits::step_edit))
         .route("/edits/{variant_id}/history", get(edits::edit_history))
+        .route("/edit-presets", get(presets::list_presets).post(presets::create_preset))
+        .route("/edit-presets/import", post(presets::import_preset))
+        .route(
+            "/edit-presets/{preset_id}",
+            axum::routing::patch(presets::update_preset).delete(presets::delete_preset),
+        )
+        .route("/edit-presets/{preset_id}/file", get(presets::export_preset))
+        .route(
+            "/libraries/{library_id}/edit-presets/{preset_id}/apply",
+            post(presets::apply_preset).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
         .route_layer(middleware::from_fn_with_state(
             sessions.clone(),
             security::require_session,

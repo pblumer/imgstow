@@ -258,6 +258,26 @@ pub trait CatalogRepository: Send + Sync {
     /// Returns the asset the variant belonged to.
     async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId>;
     async fn edit_history(&self, variant: imgstow_domain::EditVariantId) -> AppResult<Vec<crate::edit::EditRevision>>;
+    // Edit presets (EDIT-01, ADR 0037).
+    /// All presets, sorted by name.
+    async fn edit_presets(&self) -> AppResult<Vec<crate::preset::EditPreset>>;
+    async fn edit_preset(&self, id: imgstow_domain::EditPresetId) -> AppResult<Option<crate::preset::EditPreset>>;
+    /// Fails with a conflict when the name is taken or `max_presets` exist.
+    async fn create_edit_preset(
+        &self,
+        name: &str,
+        recipe: &imgstow_domain::EditRecipe,
+        max_presets: usize,
+    ) -> AppResult<crate::preset::EditPreset>;
+    /// `Conflict` on a stale revision or a taken name.
+    async fn update_edit_preset(
+        &self,
+        id: imgstow_domain::EditPresetId,
+        revision: u64,
+        name: Option<&str>,
+        recipe: Option<&imgstow_domain::EditRecipe>,
+    ) -> AppResult<crate::preset::EditPreset>;
+    async fn delete_edit_preset(&self, id: imgstow_domain::EditPresetId, revision: u64) -> AppResult<()>;
     /// Cameras, lenses and formats of a library, most frequent first.
     async fn facets(&self, library: LibraryId, limit: u32) -> AppResult<Facets>;
 

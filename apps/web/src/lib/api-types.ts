@@ -160,6 +160,17 @@ export type ApplyExportSummary = {
 export type ApplyMode = "fill" | "export_wins";
 
 /**
+ * Photos to apply a preset to.
+ */
+export type ApplyPresetRequest = {
+  assets: AssetId[];
+  /**
+   * Name of the variant created for photos that have none yet.
+   */
+  variant_name: string;
+};
+
+/**
  * Changes for several media at once. Absent fields stay unchanged.
  */
 export type AssetChangeRequest = {
@@ -380,6 +391,14 @@ export type CreateAlbumRequest = {
   parent_id?: AlbumId | null;
 };
 
+export type CreateEditPreset = {
+  name: string;
+  /**
+   * The look to save; its geometry (crop, rotation) is dropped.
+   */
+  recipe: EditRecipe;
+};
+
 export type CreateEditVariant = {
   name: string;
   recipe?: EditRecipe | null;
@@ -551,6 +570,29 @@ export type DuplicateSummary = {
    */
   ignored: number;
 };
+
+/**
+ * A named look that can be applied to many photos (EDIT-01).
+ */
+export type EditPreset = {
+  created_at: string;
+  id: EditPresetId;
+  name: string;
+  /**
+   * The look; its geometry is always neutral.
+   */
+  recipe: EditRecipe;
+  /**
+   * Concurrency token (CAT-06): send it back with every change.
+   */
+  revision: number;
+  updated_at: string;
+};
+
+/**
+ * Identifier of an edit preset.
+ */
+export type EditPresetId = string;
 
 /**
  * A recipe to preview on one photo.
@@ -998,7 +1040,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset";
 
 /**
  * Lifecycle state of a durable job.
@@ -1162,6 +1204,31 @@ export type PhotoFormat = "jpeg" | "png" | "tiff" | "webp";
  * Presence of one physical copy (location) of an asset.
  */
 export type Presence = "present" | "missing";
+
+/**
+ * A preset as a portable JSON file.
+ */
+export type PresetFile = {
+  /**
+   * Always `imgstow.edit-preset`.
+   */
+  format: string;
+  name: string;
+  recipe: EditRecipe;
+  /**
+   * File version; see [`PRESET_FILE_VERSION`].
+   */
+  version: number;
+};
+
+/**
+ * A change of a preset: a new name, a new look, or both.
+ */
+export type PresetUpdate = {
+  name?: string | null;
+  recipe?: EditRecipe | null;
+  revision: number;
+};
 
 export type PreviewApplyExport = {
   /**
