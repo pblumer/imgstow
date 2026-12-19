@@ -13,6 +13,7 @@
     const folder = app.folderName(job.storage_root_id);
     if (job.kind === 'export') return describeExport(job);
     if (job.kind === 'apply_export') return describeApply(job);
+    if (job.kind === 'integrity') return describeIntegrity(job);
     if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
       case 'running':
@@ -42,6 +43,17 @@
       return app.tp('status.export.done', job.processed);
     }
     return app.t(`job.${job.status}`);
+  }
+
+  function describeIntegrity(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.integrity.running', { processed: job.processed });
+    }
+    if (job.status === 'succeeded') return app.t('status.integrity.clean');
+    if (job.status === 'completed_with_errors') {
+      return app.tp('status.integrity.found', job.error_count + job.warning_count);
+    }
+    return job.message ?? app.t(`job.${job.status}`);
   }
 
   function describeApply(job: Job): string {

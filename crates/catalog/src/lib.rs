@@ -13,6 +13,7 @@ mod duplicates;
 mod exports;
 mod fsguard;
 mod imports;
+mod integrity;
 mod repo;
 mod smart;
 mod trash;

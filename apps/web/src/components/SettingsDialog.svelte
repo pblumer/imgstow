@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { MetricsReport, Timing } from '../lib/api-types';
+  import { isActive } from '../lib/api';
+  import type { IntegrityReport, MetricsReport, Timing } from '../lib/api-types';
   import { formatBytes, formatMs } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import { LOCALES, type Locale } from '../lib/messages';
@@ -28,6 +29,25 @@
       p95: formatMs(app.locale, t.p95_ms),
       count: num.format(t.count),
     });
+  }
+
+  let verifyContent = $state(false);
+  let report = $state<IntegrityReport | null | undefined>(undefined);
+  const check = $derived(app.jobs.find((j) => j.kind === 'integrity'));
+  const checkKey = $derived(check && !isActive(check) ? `${check.id}:${check.status}` : null);
+
+  $effect(() => {
+    const key = checkKey;
+    const job = check;
+    report = undefined;
+    if (!key || !job) return;
+    void app.integrityReport(job.id).then((r) => {
+      if (checkKey === key) report = r;
+    });
+  });
+
+  function when(time: string | null | undefined): string {
+    return time ? new Date(time).toLocaleString(app.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   }
 
   function setLocale(value: string) {
@@ -125,6 +145,54 @@
       <button class="button quiet small" type="button" onclick={() => void loadMetrics()}>{app.t('perf.refresh')}</button>
     {/if}
   </details>
+  <details class="perf" aria-label={app.t('integrity.title')}>
+    <summary>{app.t('integrity.title')}</summary>
+    <p class="lead">{app.t('integrity.lead')}</p>
+    <label class="choice">
+      <input type="checkbox" bind:checked={verifyContent} />
+      {app.t('integrity.verify')}
+    </label>
+    <div class="row">
+      <button
+        class="button small"
+        type="button"
+        disabled={!app.libraryId || (check !== undefined && isActive(check))}
+        onclick={() => void app.startIntegrityCheck(verifyContent)}>{app.t('integrity.start')}</button
+      >
+      {#if check && isActive(check)}
+        <span class="lead" role="status">{app.t('integrity.running', { processed: num.format(check.processed) })}</span>
+      {/if}
+    </div>
+    {#if check && !isActive(check)}
+      {#if report === null}
+        <p class="error-text" role="alert">{app.t('integrity.unavailable')}</p>
+      {:else if report && report.counts.length === 0}
+        <p class="lead" role="status">{app.t('integrity.clean', { time: when(check.finished_at) })}</p>
+      {:else if report}
+        {@const total = report.counts.reduce((sum, c) => sum + c.count, 0)}
+        <p class="lead">{app.t('integrity.summary', { time: when(check.finished_at) })}</p>
+        <dl>
+          {#each report.counts as c (c.kind)}
+            <dt>{app.t(`integrity.kind.${c.kind}`)}</dt>
+            <dd>{num.format(c.count)}</dd>
+          {/each}
+        </dl>
+        <ul class="findings" aria-label={app.t('integrity.title')}>
+          {#each report.findings as f, i (i)}
+            <li>
+              <strong>{app.t(`integrity.kind.${f.kind}`)}</strong>
+              {#if f.relative_path}<span class="path">{app.folderName(f.storage_root_id ?? null)}/{f.relative_path}</span
+                >{:else if f.storage_root_id}<span class="path">{app.folderName(f.storage_root_id)}</span>{/if}
+              <span class="hint" title={f.suggestion}>{app.t(`integrity.hint.${f.kind}`)}</span>
+            </li>
+          {/each}
+        </ul>
+        {#if total > report.findings.length}
+          <p class="lead">{app.t('integrity.more', { shown: report.findings.length, count: num.format(total) })}</p>
+        {/if}
+      {/if}
+    {/if}
+  </details>
 </Dialog>
 
 <style>
@@ -171,5 +239,32 @@
   }
   dd {
     margin: 0;
+  }
+  .row {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    margin: var(--space-2) 0;
+  }
+  .findings {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 240px;
+    overflow: auto;
+    font-size: 13px;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .findings li {
+    display: grid;
+    gap: 2px;
+  }
+  .path {
+    font-family: var(--font-mono, monospace);
+    overflow-wrap: anywhere;
+  }
+  .hint {
+    color: var(--muted);
   }
 </style>

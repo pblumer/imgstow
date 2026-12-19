@@ -18,6 +18,7 @@ import type {
   KindFilter,
   Library,
   TagCount,
+  IntegrityReport,
   MetricsReport,
   PurgePreview,
   TrashResult,
@@ -441,6 +442,25 @@ export class AppState {
   }
 
   /** Runtime metrics of the server (PERF-05), or null when unavailable. */
+  /** Starts a read-only integrity check of the library (OPS-01.3). */
+  async startIntegrityCheck(verifyContent: boolean): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      this.jobs = upsertJob(this.jobs, await this.api.startIntegrityCheck(library, verifyContent));
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  async integrityReport(job: string): Promise<IntegrityReport | null> {
+    try {
+      return await this.api.integrityReport(job);
+    } catch {
+      return null;
+    }
+  }
+
   async loadMetrics(): Promise<MetricsReport | null> {
     try {
       return await this.api.metrics();

@@ -27,6 +27,7 @@ import type {
   SessionState,
   SmartAlbum,
   SmartRule,
+  IntegrityReport,
   MetricsReport,
   PurgePreview,
   ScanFilter,
@@ -175,6 +176,14 @@ export class Api {
   }
   metrics(): Promise<MetricsReport> {
     return this.request('GET', '/system/metrics');
+  }
+  startIntegrityCheck(library: string, verifyContent: boolean): Promise<Job> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/integrity-checks`, {
+      verify_content: verifyContent,
+    });
+  }
+  integrityReport(job: string, limit = 200): Promise<IntegrityReport> {
+    return this.request('GET', `/jobs/${encodeURIComponent(job)}/integrity-report?limit=${limit}`);
   }
   libraries(): Promise<Library[]> {
     return this.request('GET', '/libraries');

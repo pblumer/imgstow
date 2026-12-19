@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod export;
 pub mod import;
+pub mod integrity;
 pub mod localtime;
 pub mod metrics;
 pub mod model;

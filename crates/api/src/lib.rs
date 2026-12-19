@@ -59,6 +59,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/libraries/{library_id}/trash/empty", post(routes::empty_trash))
         .route("/libraries/{library_id}/file-deletions", get(routes::file_deletions))
         .route(
+            "/libraries/{library_id}/integrity-checks",
+            post(routes::start_integrity_check),
+        )
+        .route("/jobs/{job_id}/integrity-report", get(routes::integrity_report))
+        .route(
             "/libraries/{library_id}/trash/purge-preview",
             post(routes::purge_preview).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )

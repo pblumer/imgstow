@@ -17,9 +17,9 @@ use imgstow_application::metrics::MetricsReport;
 use imgstow_application::model::Export;
 use imgstow_application::model::{
     Album, AlbumItemsResult, AlbumKind, AssetChanges, AssetDetail, AssetPage, AssetVersion, BatchUpdateResult, Facets,
-    FileDeletionEntry, FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout, Job, JobItemIssue,
-    KindFilter, Library, PageStart, PurgePreview, RuleMatch, SmartAlbum, SmartRule, StorageRoot, TagCount, Timeline,
-    TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
+    FileDeletionEntry, FindingKind, FolderFilter, FolderNode, Import, ImportAction, ImportItem, ImportLayout,
+    IntegrityReport, Job, JobItemIssue, KindFilter, Library, PageStart, PurgePreview, RuleMatch, SmartAlbum, SmartRule,
+    StorageRoot, TagCount, Timeline, TimelineFilter, TimelineOrder, ToolStatus, TrashResult,
 };
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_domain::{
@@ -525,6 +525,61 @@ pub async fn start_scan(
     ApiPath(folder): ApiPath<StorageRootId>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     Ok((StatusCode::ACCEPTED, Json(state.app.start_scan(folder).await?)))
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrityCheckRequest {
+    /// Also read every present file and compare its SHA-256 (slow).
+    #[serde(default)]
+    pub verify_content: bool,
+}
+
+/// Starts an integrity check of the library's catalog and folders. It only
+/// reads: nothing is changed, findings come with suggestions (OPS-01.3).
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/integrity-checks", tag = "jobs",
+    params(("library_id" = LibraryId, Path)),
+    request_body = IntegrityCheckRequest,
+    responses(
+        (status = 202, body = Job),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "A check of this library is already running"),
+    ),
+    security(("session" = [])))]
+pub async fn start_integrity_check(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(request): ApiJson<IntegrityCheckRequest>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    let job = state.app.start_integrity_check(library, request.verify_content).await?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ReportQuery {
+    /// Only findings of this kind.
+    pub kind: Option<FindingKind>,
+    /// Maximum number of findings (1 to 1000, default 200).
+    pub limit: Option<u32>,
+}
+
+/// Findings of an integrity check: counts per kind and the findings.
+#[utoipa::path(get, path = "/api/v1/jobs/{job_id}/integrity-report", tag = "jobs",
+    params(("job_id" = JobId, Path), ReportQuery),
+    responses((status = 200, body = IntegrityReport), (status = 404, body = ErrorBody)),
+    security(("session" = [])))]
+pub async fn integrity_report(
+    State(state): State<ApiState>,
+    ApiPath(job): ApiPath<JobId>,
+    ApiQuery(query): ApiQuery<ReportQuery>,
+) -> ApiResult<Json<IntegrityReport>> {
+    Ok(Json(
+        state
+            .app
+            .integrity_report(job, query.kind, query.limit.unwrap_or(200))
+            .await?,
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

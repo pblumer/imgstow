@@ -517,6 +517,99 @@ pub struct FileDeletionEntry {
     pub created_at: OffsetDateTime,
 }
 
+/// What an integrity check can find (ADR 0029).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    /// The catalog database reports a problem.
+    Catalog,
+    /// A folder cannot be reached; its files were not checked.
+    Offline,
+    /// A managed folder holds another folder's marker or none.
+    ForeignFolder,
+    /// A cataloged file is not in its folder.
+    Missing,
+    /// A cataloged file has another size or time than cataloged.
+    Changed,
+    /// Same size and time, but other content than cataloged.
+    Damaged,
+    /// A media file in a folder that is not in the catalog.
+    Unlisted,
+}
+
+impl FindingKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::Offline => "offline",
+            Self::ForeignFolder => "foreign_folder",
+            Self::Missing => "missing",
+            Self::Changed => "changed",
+            Self::Damaged => "damaged",
+            Self::Unlisted => "unlisted",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "catalog" => Self::Catalog,
+            "offline" => Self::Offline,
+            "foreign_folder" => Self::ForeignFolder,
+            "missing" => Self::Missing,
+            "changed" => Self::Changed,
+            "damaged" => Self::Damaged,
+            "unlisted" => Self::Unlisted,
+            _ => return None,
+        })
+    }
+
+    /// Problems that may cost data; the others are hints.
+    pub fn is_problem(self) -> bool {
+        matches!(
+            self,
+            Self::Catalog | Self::ForeignFolder | Self::Missing | Self::Damaged
+        )
+    }
+}
+
+/// One finding of an integrity check, with a safe suggestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct IntegrityFinding {
+    pub kind: FindingKind,
+    pub storage_root_id: Option<StorageRootId>,
+    pub relative_path: Option<String>,
+    pub asset_id: Option<AssetId>,
+    /// What was found.
+    pub detail: String,
+    /// What can be done about it; nothing is done automatically.
+    pub suggestion: String,
+}
+
+/// Findings of an integrity check: counts per kind and the first findings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct IntegrityReport {
+    pub counts: Vec<FindingCount>,
+    pub findings: Vec<IntegrityFinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FindingCount {
+    pub kind: FindingKind,
+    pub count: u64,
+}
+
+/// A cataloged file of a storage root, as the integrity check reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogedFile {
+    pub asset_id: AssetId,
+    pub location_id: LocationId,
+    pub relative_path: RelativeMediaPath,
+    pub size_bytes: u64,
+    pub modified_at: Option<OffsetDateTime>,
+    pub content_sha256: String,
+    pub presence: Presence,
+}
+
 /// A copy of a trashed medium in a managed folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagedCopy {
@@ -1011,6 +1104,8 @@ pub enum JobKind {
     Export,
     /// An imgstow export applied to a library (ratings, tags, albums).
     ApplyExport,
+    /// Integrity check of a library's catalog and folders (ADR 0029).
+    Integrity,
 }
 
 impl JobKind {
@@ -1021,6 +1116,7 @@ impl JobKind {
             Self::Import => "import",
             Self::Export => "export",
             Self::ApplyExport => "apply_export",
+            Self::Integrity => "integrity",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1030,6 +1126,7 @@ impl JobKind {
             "import" => Some(Self::Import),
             "export" => Some(Self::Export),
             "apply_export" => Some(Self::ApplyExport),
+            "integrity" => Some(Self::Integrity),
             _ => None,
         }
     }

@@ -153,6 +153,33 @@ fn staging_file(base: &Path, staging: &str) -> AppResult<PathBuf> {
     Ok(base.join(WORK_DIR).join(STAGING_DIR).join(format!("{staging}.part")))
 }
 
+/// Path of an entry below a root with only its parent folder resolved, so that
+/// a link in place of the file is seen as a link, not followed. `None` when
+/// the parent folder does not exist.
+fn entry_path(root: &StorageRoot, path: &RelativeMediaPath) -> AppResult<Option<PathBuf>> {
+    let base = canonical_root(root)?;
+    let components: Vec<&str> = path.components().collect();
+    let Some((name, folders)) = components.split_last() else {
+        return Err(AppError::InvalidInput("empty path".into()));
+    };
+    let mut parent = base.clone();
+    for component in folders {
+        parent.push(component);
+    }
+    let parent = match dunce::canonicalize(&parent) {
+        Ok(parent) => parent,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(io_err(&format!("cannot open the folder of '{}'", path.as_str()), err)),
+    };
+    if !parent.starts_with(&base) {
+        return Err(AppError::Forbidden(format!(
+            "'{}' points outside its folder",
+            path.as_str()
+        )));
+    }
+    Ok(Some(parent.join(name)))
+}
+
 /// Writes the identity marker atomically (temporary file, then rename).
 fn write_marker(work: &Path, id: &str) -> AppResult<()> {
     let temp = work.join(format!(".{ROOT_ID_FILE}.{}.tmp", imgstow_domain::JobId::new()));
@@ -913,29 +940,9 @@ impl StorageProvider for FilesystemStorage {
         }
         let (root, path) = (root.clone(), path.clone());
         blocking(move || {
-            // Only the parent folder is resolved: a link in place of the file is
-            // not followed (its target is not the cataloged file).
-            let base = canonical_root(&root)?;
-            let Some(name) = path.components().last().map(str::to_owned) else {
-                return Err(AppError::InvalidInput("empty path".into()));
+            let Some(file) = entry_path(&root, &path)? else {
+                return Ok(FileDeletion::Gone);
             };
-            let mut parent = base.clone();
-            let components: Vec<&str> = path.components().collect();
-            for component in &components[..components.len() - 1] {
-                parent.push(component);
-            }
-            let parent = match dunce::canonicalize(&parent) {
-                Ok(parent) => parent,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FileDeletion::Gone),
-                Err(err) => return Err(io_err(&format!("cannot open the folder of '{}'", path.as_str()), err)),
-            };
-            if !parent.starts_with(&base) {
-                return Err(AppError::Forbidden(format!(
-                    "'{}' points outside its folder",
-                    path.as_str()
-                )));
-            }
-            let file = parent.join(&name);
             let meta = match std::fs::symlink_metadata(&file) {
                 Ok(meta) => meta,
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(FileDeletion::Gone),
@@ -968,6 +975,26 @@ impl StorageProvider for FilesystemStorage {
                 )));
             }
             write_marker(&work, &root.id.to_string())
+        })
+        .await
+    }
+
+    async fn stat_file(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+    ) -> AppResult<Option<(u64, Option<OffsetDateTime>)>> {
+        let (root, path) = (root.clone(), path.clone());
+        blocking(move || {
+            let Some(file) = entry_path(&root, &path)? else {
+                return Ok(None);
+            };
+            match std::fs::symlink_metadata(&file) {
+                Ok(meta) if meta.is_file() => Ok(Some((meta.len(), meta.modified().ok().and_then(to_offset_datetime)))),
+                Ok(_) => Ok(None),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(err) => Err(io_err(&format!("cannot read '{}'", path.as_str()), err)),
+            }
         })
         .await
     }
