@@ -224,6 +224,35 @@ pub struct AssetLocationView {
     pub access_mode: AccessMode,
     /// XMP sidecar read with this file, relative to the same storage root.
     pub sidecar_path: Option<String>,
+    /// Whether imgstow's marks are in a sidecar next to this file (ADR 0038).
+    pub sidecar_state: SidecarState,
+    /// Why the sidecar was left unchanged, when `sidecar_state` is `failed`.
+    pub sidecar_error: Option<String>,
+}
+
+/// Where the marks of a file are kept (LIB-04.2, ADR 0038).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SidecarState {
+    /// Referenced folder: imgstow never writes there; the catalog and exports
+    /// keep the marks.
+    CatalogOnly,
+    /// A change is waiting to be written.
+    Pending,
+    /// The sidecar has the current marks (or none is needed).
+    Current,
+    /// The last write was refused; see `sidecar_error`.
+    Failed,
+}
+
+/// A file in a managed folder whose sidecar is due (ADR 0038).
+#[derive(Debug, Clone)]
+pub struct PendingSidecar {
+    pub location: LocationId,
+    pub asset: AssetId,
+    pub root: StorageRootId,
+    pub path: RelativeMediaPath,
+    pub sidecar: Option<SidecarFile>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -44,6 +44,7 @@ corrections are fine.
 | [0035](0035-photo-export.md) | Export of edited photos | Accepted |
 | [0036](0036-edited-thumbnails.md) | Edited photos in the grid and the viewer | Accepted |
 | [0037](0037-edit-presets.md) | Edit presets | Accepted |
+| [0038](0038-xmp-sidecars-next-to-managed-files.md) | XMP sidecars next to files in managed folders | Accepted |
 
 Template:
 

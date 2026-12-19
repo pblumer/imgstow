@@ -6029,7 +6029,8 @@
           "content_sha256",
           "presence",
           "root_availability",
-          "access_mode"
+          "access_mode",
+          "sidecar_state"
         ],
         "properties": {
           "access_mode": {
@@ -6053,12 +6054,23 @@
           "root_display_name": {
             "type": "string"
           },
+          "sidecar_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the sidecar was left unchanged, when `sidecar_state` is `failed`."
+          },
           "sidecar_path": {
             "type": [
               "string",
               "null"
             ],
             "description": "XMP sidecar read with this file, relative to the same storage root."
+          },
+          "sidecar_state": {
+            "$ref": "#/components/schemas/SidecarState",
+            "description": "Whether imgstow's marks are in a sidecar next to this file (ADR 0038)."
           },
           "size_bytes": {
             "type": "integer",
@@ -8526,6 +8538,16 @@
             "type": "boolean"
           }
         }
+      },
+      "SidecarState": {
+        "type": "string",
+        "description": "Where the marks of a file are kept (LIB-04.2, ADR 0038).",
+        "enum": [
+          "catalog_only",
+          "pending",
+          "current",
+          "failed"
+        ]
       },
       "SmartAlbum": {
         "type": "object",

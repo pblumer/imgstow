@@ -178,9 +178,10 @@ preview/render golden tests, format matrix, real export file. Order:
 7. DONE — Format matrix (MED-01.1/.2): fixtures for WebP, TIFF (8 and 16 bit), GIF (animated), HEIC;
    reading, orientation, thumbnails and edits tested per format; RAW stays "unverified" until
    licensed samples exist; public support matrix in `docs/formats/support-matrix.md`.
-8. XMP sidecars (LIB-04.2/04.3): ratings, tags, descriptions written to sidecars next to
-   managed files (atomic, unknown namespaces kept); read-only sources get them in a
-   protected area and in exports.
+8. DONE — XMP sidecars (LIB-04.2/04.3, ADR 0038): rating, flag, favourite and tags merged into
+   sidecars next to files in managed folders (atomic, unknown namespaces kept, three-way merge of
+   rating and keywords, unsafe sidecars left unchanged with the reason shown); referenced folders
+   keep the marks in the catalog and in exports.
 9. Similar photos (LIB-03.5): classic perceptual hash (dHash) computed from the
    thumbnail, grouping with a threshold, never automatic deletion.
 10. Map view (LIB-02.6): GPS positions on an offline world outline; online map tiles
@@ -244,8 +245,8 @@ preview/render golden tests, format matrix, real export file. Order:
 | LIB-03.5 | Duplicates: identical by hash, similar by perceptual hash; never auto-delete | M1/M2 | duplicate tests | In Progress (identical by hash done; perceptual hash M2) |
 | LIB-03.6 | Trash with retention; album/catalog/storage removal distinguished; no physical delete of read-only assets | M1 | | Implemented (catalog-level trash, retention and exclusions, ADR 0015; deleting files from managed folders on explicit request with journal, ADR 0028) |
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
-| LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | In Progress (catalog changes; sidecars generated into exports; sidecars next to managed files open) |
-| LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Planned |
+| LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | Done (catalog changes; sidecars in exports; sidecars next to managed files, ADR 0038) |
+| LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Done (three-way merge, unknown content kept, atomic rename, ADR 0038) |
 | LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Verified (metadata and full export, format v1; roundtrip into a library, ADR 0022) |
 
 ### Photo and video workshop (§7)

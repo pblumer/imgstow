@@ -85,6 +85,8 @@ impl App {
 
     /// Announces changed assets (organisation fields); clients reload what they show.
     pub(crate) fn publish_assets(&self, library: LibraryId, ids: Vec<AssetId>) {
+        // Marks may have changed: sidecars next to managed files follow (ADR 0038).
+        self.request_sidecar_sync();
         if self.inner.events.receiver_count() > 0 {
             let _ = self.inner.events.send(AppEvent::Assets {
                 library_id: library,

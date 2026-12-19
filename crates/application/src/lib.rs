@@ -20,6 +20,7 @@ pub mod ports;
 pub mod preset;
 pub mod scan;
 pub mod service;
+pub mod sidecars;
 pub mod smart;
 pub mod thumbnails;
 pub mod trash;

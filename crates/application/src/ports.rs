@@ -258,6 +258,24 @@ pub trait CatalogRepository: Send + Sync {
     /// Returns the asset the variant belonged to.
     async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId>;
     async fn edit_history(&self, variant: imgstow_domain::EditVariantId) -> AppResult<Vec<crate::edit::EditRevision>>;
+    // Sidecars next to files in managed folders (LIB-04.2, ADR 0038).
+    /// Present files in available managed roots whose sidecar is due, among
+    /// `assets` (all when `None`), at most `limit`.
+    async fn pending_sidecars(
+        &self,
+        assets: Option<&[AssetId]>,
+        limit: u32,
+    ) -> AppResult<Vec<crate::model::PendingSidecar>>;
+    /// Records the outcome for a location: the asset revision handled and why
+    /// the sidecar was left unchanged (if it was). The sidecar's own file
+    /// information stays with the scan, which reads a new sidecar like any other.
+    async fn finish_sidecar(
+        &self,
+        location: imgstow_domain::LocationId,
+        revision: u64,
+        error: Option<&str>,
+    ) -> AppResult<()>;
+
     // Edit presets (EDIT-01, ADR 0037).
     /// All presets, sorted by name.
     async fn edit_presets(&self) -> AppResult<Vec<crate::preset::EditPreset>>;
@@ -503,6 +521,20 @@ pub trait StorageProvider: Send + Sync {
 
     // ----- writes, only below managed (read-write) roots --------------------
 
+    /// Writes an XMP sidecar below a managed root atomically: the bytes go into
+    /// a temporary file that replaces `path` only when complete and flushed.
+    /// Refused below referenced roots and when `path` is a link or a folder.
+    async fn write_sidecar(
+        &self,
+        _root: &StorageRoot,
+        _path: &RelativeMediaPath,
+        _bytes: Vec<u8>,
+    ) -> AppResult<SidecarFile> {
+        Err(crate::AppError::Unavailable(
+            "this storage cannot write sidecars".into(),
+        ))
+    }
+
     /// Validates a folder for a new managed root without changing anything:
     /// an existing empty folder, or a new folder in an existing parent. Returns
     /// the canonical path it will have.
@@ -655,6 +687,35 @@ pub trait MetadataReader: Send + Sync {
     /// [`MAX_SIDECAR_BYTES`]). Readers without XMP support return nothing.
     fn parse_sidecar(&self, _xmp: &[u8]) -> AppResult<DescriptiveMetadata> {
         Ok(DescriptiveMetadata::default())
+    }
+
+    /// A sidecar with imgstow's marks merged into `existing` (LIB-04.2/04.3,
+    /// ADR 0038): unknown content is kept, keywords and the rating are merged
+    /// three-way. `Unsupported` when `existing` is not an XMP packet that can
+    /// be changed safely.
+    fn merge_sidecar(&self, _existing: Option<&[u8]>, _marks: &SidecarMarks) -> AppResult<Vec<u8>> {
+        Err(crate::AppError::Unavailable(
+            "this reader cannot write XMP sidecars".into(),
+        ))
+    }
+}
+
+/// The organisation imgstow writes into a sidecar (ADR 0038).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SidecarMarks {
+    /// 0 to 5.
+    pub rating: u8,
+    pub favorite: bool,
+    /// `none`, `pick` or `reject`.
+    pub flag: String,
+    /// Tag paths with `/` between levels.
+    pub tags: Vec<String>,
+}
+
+impl SidecarMarks {
+    /// Nothing to write: no sidecar is created for it.
+    pub fn is_empty(&self) -> bool {
+        self.rating == 0 && !self.favorite && self.flag == "none" && self.tags.is_empty()
     }
 }
 

@@ -18,6 +18,7 @@ pub mod exif;
 pub mod limits;
 pub mod probe;
 pub mod process;
+pub mod sidecar;
 
 use async_trait::async_trait;
 use imgstow_application::model::{DescriptiveMetadata, ExtractedMetadata, ToolStatus};
@@ -221,5 +222,14 @@ impl MetadataReader for MediaMetadataReader {
 
     fn parse_sidecar(&self, xmp: &[u8]) -> AppResult<DescriptiveMetadata> {
         descriptive::parse_xmp(xmp).map_err(|e| AppError::Unsupported(format!("the XMP sidecar is not valid: {e}")))
+    }
+
+    fn merge_sidecar(
+        &self,
+        existing: Option<&[u8]>,
+        marks: &imgstow_application::ports::SidecarMarks,
+    ) -> AppResult<Vec<u8>> {
+        sidecar::merge(existing, marks)
+            .map_err(|e| AppError::Unsupported(format!("the existing sidecar is left as it is: {e}")))
     }
 }

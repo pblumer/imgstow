@@ -820,6 +820,68 @@ impl StorageProvider for FilesystemStorage {
         .await
     }
 
+    async fn write_sidecar(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        bytes: Vec<u8>,
+    ) -> AppResult<SidecarFile> {
+        let (root, path) = (root.clone(), path.clone());
+        blocking(move || {
+            let base = writable_root(&root)?;
+            let Some(target) = entry_path(&root, &path)? else {
+                return Err(AppError::NotFound(format!("the folder of '{}' is gone", path.as_str())));
+            };
+            match std::fs::symlink_metadata(&target) {
+                Ok(meta) if !meta.is_file() => {
+                    return Err(AppError::Forbidden(format!(
+                        "'{}' is not a regular file; it is left as it is",
+                        path.as_str()
+                    )));
+                }
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(io_err(&format!("cannot read '{}'", path.as_str()), err)),
+            }
+            let flushed = |temp: &Path| -> std::io::Result<()> {
+                let mut file = std::fs::File::create_new(temp)?;
+                std::io::Write::write_all(&mut file, &bytes)?;
+                file.sync_all()
+            };
+            // The work area is on the same volume as the root; a folder mounted
+            // below it is not, so the temporary file then goes next to the target.
+            let staging = base.join(WORK_DIR).join(STAGING_DIR);
+            let name = format!("{}.xmp.part", imgstow_domain::JobId::new());
+            let mut temp = staging.join(&name);
+            let written = std::fs::create_dir_all(&staging).and_then(|()| flushed(&temp));
+            let renamed = written.and_then(|()| std::fs::rename(&temp, &target));
+            if let Err(err) = renamed {
+                let _ = std::fs::remove_file(&temp);
+                if err.kind() != std::io::ErrorKind::CrossesDevices {
+                    return Err(io_err(&format!("cannot write '{}'", path.as_str()), err));
+                }
+                temp = target.with_file_name(format!(".{name}"));
+                flushed(&temp)
+                    .and_then(|()| std::fs::rename(&temp, &target))
+                    .map_err(|e| {
+                        let _ = std::fs::remove_file(&temp);
+                        io_err(&format!("cannot write '{}'", path.as_str()), e)
+                    })?;
+            }
+            if let Some(parent) = target.parent() {
+                let _ = sync_dir(parent);
+            }
+            let meta = std::fs::symlink_metadata(&target)
+                .map_err(|e| io_err(&format!("cannot read '{}'", path.as_str()), e))?;
+            Ok(SidecarFile {
+                path,
+                size_bytes: meta.len(),
+                modified_at: meta.modified().ok().and_then(to_offset_datetime),
+            })
+        })
+        .await
+    }
+
     async fn managed_folder_candidate(&self, location: &str) -> AppResult<PathBuf> {
         let location = location.trim();
         if location.is_empty() {
