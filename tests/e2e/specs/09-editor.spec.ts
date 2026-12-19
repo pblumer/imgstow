@@ -107,8 +107,14 @@ test('rotating drops the redo branch; black and white and a square crop render',
   await editor().getByRole('combobox', { name: 'Aspect ratio' }).selectOption('1:1');
   await editor().getByRole('button', { name: 'Apply crop' }).click();
   await expect(revision()).toHaveText('Revision 4 of 4');
-  const square = await renderedSize(grey.src);
-  expect(Math.abs(square.w - square.h)).toBeLessThanOrEqual(1);
+  // Crop mode renders the uncropped frame first: wait for the cropped one.
+  await renderedSize(grey.src);
+  await expect
+    .poll(async () => {
+      const square = await renderedSize();
+      return Math.abs(square.w - square.h);
+    })
+    .toBeLessThanOrEqual(1);
 
   await editor().getByRole('button', { name: 'Before' }).click();
   await expect(editor().getByRole('img', { name: `${NAME}, original` })).toBeVisible();
