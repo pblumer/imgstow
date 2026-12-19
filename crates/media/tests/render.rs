@@ -3,7 +3,7 @@
 
 use imgstow_application::AppError;
 use imgstow_application::ports::ThumbnailRenderer;
-use imgstow_domain::MediaFormat;
+use imgstow_domain::{EditRecipe, MediaFormat};
 use imgstow_media::{MediaRenderer, RenderTools};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -447,4 +447,80 @@ async fn exports_write_every_format_with_profile_and_size() {
         .filter(|n| n.starts_with('.'))
         .collect();
     assert!(left.is_empty(), "temporary files left: {left:?}");
+}
+
+/// Format matrix (MED-01.1): every photo format renders thumbnails and edits
+/// upright, from the first frame of an animation, without touching the file.
+#[tokio::test]
+async fn format_matrix_renders_thumbnails_and_edits() {
+    if !have("vipsthumbnail") || !have("vips") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = renderer().await;
+    for (name, format) in [
+        ("format-rot6.webp", MediaFormat::Webp),
+        ("format-rot6.tif", MediaFormat::Tiff),
+        ("format-rot6.heic", MediaFormat::Heif),
+    ] {
+        let source = fixture(name);
+        let before = digest(&source);
+        let out = dir.path().join(format!("{name}.jpg"));
+        r.render(&source, format, 32, &out).await.unwrap();
+        assert_eq!(dimensions(&out), (24, 32), "{name}: shown as portrait");
+        // The blue marker of the stored top-left corner ends up top-right.
+        let marker = pixel(&out, 22, 1);
+        assert!(marker[2] > 150.0 && marker[0] < 100.0, "{name}: marker {marker:?}");
+
+        let mut recipe = EditRecipe::default();
+        recipe.color.black_and_white = true;
+        let edited = dir.path().join(format!("{name}-edit.jpg"));
+        r.render_edit(&source, format, &recipe, Some(64), &edited)
+            .await
+            .unwrap();
+        assert_eq!(dimensions(&edited), (48, 64), "{name}: edit upright");
+        let p = pixel(&edited, 30, 40);
+        assert!((p[0] - p[2]).abs() <= 3.0, "{name}: black and white {p:?}");
+        assert_eq!(digest(&source), before, "{name}: original unchanged");
+    }
+
+    // 16 bits per channel with alpha.
+    let out = dir.path().join("deep.jpg");
+    r.render(&fixture("format-16bit.tif"), MediaFormat::Tiff, 320, &out)
+        .await
+        .unwrap();
+    assert_eq!(dimensions(&out), (30, 20));
+    let p = pixel(&out, 10, 10);
+    assert!(p[1] > 100.0 && p[0] < 40.0, "green kept: {p:?}");
+    let edited = dir.path().join("deep-edit.jpg");
+    r.render_edit(
+        &fixture("format-16bit.tif"),
+        MediaFormat::Tiff,
+        &EditRecipe::default(),
+        Some(64),
+        &edited,
+    )
+    .await
+    .unwrap();
+    assert_eq!(dimensions(&edited), (30, 20));
+
+    // An animation shows its first frame (red).
+    let out = dir.path().join("gif.jpg");
+    r.render(&fixture("format-animated.gif"), MediaFormat::Gif, 320, &out)
+        .await
+        .unwrap();
+    assert_eq!(dimensions(&out), (40, 30), "one frame, not a strip");
+    let p = pixel(&out, 20, 15);
+    assert!(p[0] > 180.0 && p[1] < 80.0, "first frame: {p:?}");
+    let edited = dir.path().join("gif-edit.jpg");
+    r.render_edit(
+        &fixture("format-animated.gif"),
+        MediaFormat::Gif,
+        &EditRecipe::default(),
+        Some(64),
+        &edited,
+    )
+    .await
+    .unwrap();
+    assert_eq!(dimensions(&edited), (40, 30));
 }

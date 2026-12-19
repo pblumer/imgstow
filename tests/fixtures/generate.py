@@ -98,3 +98,35 @@ sidecar.unlink(missing_ok=True)
 subprocess.run(["exiftool", "-q", "-o", str(sidecar),
     "-XMP-dc:Title=Title from the sidecar", "-XMP-dc:Subject=sidecar keyword",
     "-XMP-xmp:Rating=5"], check=True)
+
+# --- format matrix (MED-01.1)
+# The same picture as exif-full-rot6.jpg (stored 64x48 with a blue marker top-left,
+# EXIF orientation 6, a capture time and a camera) in every other photo format, so
+# one set of expectations checks reading, orientation and rendering per format.
+def format_matrix():
+    base = Image.open(OUT / "exif-full-rot6.jpg")
+    exif = base.getexif()
+    pixels = base.convert("RGB")
+    pixels.save(OUT / "format-rot6.webp", exif=exif.tobytes(), quality=90)
+    # Pillow cannot write an EXIF sub-IFD into TIFF; exiftool copies the tags.
+    pixels.save(OUT / "format-rot6.tif", compression="tiff_deflate")
+    subprocess.run(["exiftool", "-q", "-overwrite_original", "-TagsFromFile", str(OUT / "exif-full-rot6.jpg"),
+                    "-all:all", str(OUT / "format-rot6.tif")], check=True)
+    # HEIC (HEVC) via libheif; libvips writes the rotation into the file.
+    subprocess.run(["vips", "copy", str(OUT / "exif-full-rot6.jpg"), str(OUT / "format-rot6.heic") + "[Q=60]"],
+                   check=True)
+    # 16 bits per channel, as scanners and raw converters write them.
+    wide = OUT / "_wide.v"
+    subprocess.run(["vips", "linear", str(OUT / "no-exif.png"), str(wide), "257", "0"], check=True)
+    deep = OUT / "_deep.v"
+    subprocess.run(["vips", "cast", str(wide), str(deep), "ushort"], check=True)
+    subprocess.run(["vips", "copy", str(deep), str(OUT / "format-16bit.tif") + "[compression=deflate]",
+                    "--interpretation", "rgb16"], check=True)
+    wide.unlink()
+    deep.unlink()
+    # An animation: the first frame (red) is the one shown.
+    frames = [Image.new("RGB", (40, 30), c) for c in [(220, 30, 30), (30, 200, 30), (30, 30, 220)]]
+    frames[0].save(OUT / "format-animated.gif", save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+format_matrix()

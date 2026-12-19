@@ -175,8 +175,9 @@ preview/render golden tests, format matrix, real export file. Order:
 6. DONE — Presets (EDIT-01, ADR 0037): save the look (without geometry) in the editor, export and import as
    JSON files, apply in the editor or to a selection as a job (`apply_preset`); each photo keeps its
    geometry and gets a revision it can undo on its own.
-7. Format matrix (MED-01.1/.2): fixtures for WebP, TIFF, GIF, HEIC; RAW stays
-   "unverified" until licensed samples exist; public support matrix in the docs.
+7. DONE — Format matrix (MED-01.1/.2): fixtures for WebP, TIFF (8 and 16 bit), GIF (animated), HEIC;
+   reading, orientation, thumbnails and edits tested per format; RAW stays "unverified" until
+   licensed samples exist; public support matrix in `docs/formats/support-matrix.md`.
 8. XMP sidecars (LIB-04.2/04.3): ratings, tags, descriptions written to sidecars next to
    managed files (atomic, unknown namespaces kept); read-only sources get them in a
    protected area and in exports.
@@ -251,8 +252,8 @@ preview/render golden tests, format matrix, real export file. Order:
 
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
-| MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | In Progress: JPEG, PNG, AVIF verified with fixtures; HEIC metadata seen on real files; WebP/TIFF/GIF untested; unsupported files → placeholder |
-| MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample) |
+| MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | Done: JPEG, PNG, WebP, TIFF (8/16 bit), HEIC, AVIF, GIF (first frame) verified with fixtures (`docs/formats/support-matrix.md`); unsupported files → placeholder |
+| MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine, recipe v1 with golden tests, variants with persistent undo/redo, editor UI with geometry, light, colour, curves, detail, histogram, before/after and auto tone; ADR 0033, 0034; export as JPEG/PNG/TIFF/WebP with size, quality, sRGB, XMP sidecars with optional GPS, ADR 0035; edited pictures in grid and viewer, ADR 0036; presets with JSON import/export and batch apply, ADR 0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Planned |
