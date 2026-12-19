@@ -170,6 +170,8 @@ preview/render golden tests, format matrix, real export file. Order:
    control, before/after, classic auto tone.
 5. DONE — Export of edited photos (EDIT-01; ADR 0035; from the editor and from a selection): JPEG, PNG, TIFF, WebP; size, quality, colour
    profile (sRGB), metadata options incl. removing GPS; never over an original.
+   DONE also: the grid, filmstrip and viewer show the edit, the editor compares
+   with the original (ADR 0036).
 6. Presets: save, import/export as JSON, apply to many photos (batch job).
 7. Format matrix (MED-01.1/.2): fixtures for WebP, TIFF, GIF, HEIC; RAW stays
    "unverified" until licensed samples exist; public support matrix in the docs.
@@ -250,7 +252,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | In Progress: JPEG, PNG, AVIF verified with fixtures; HEIC metadata seen on real files; WebP/TIFF/GIF untested; unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample) |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
-| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine, recipe v1 with golden tests, variants with persistent undo/redo, editor UI with geometry, light, colour, curves, detail, histogram, before/after and auto tone; ADR 0033, 0034; export as JPEG/PNG/TIFF/WebP with size, quality, sRGB, XMP sidecars with optional GPS, ADR 0035. Presets and rendered variants in the grid open) |
+| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine, recipe v1 with golden tests, variants with persistent undo/redo, editor UI with geometry, light, colour, curves, detail, histogram, before/after and auto tone; ADR 0033, 0034; export as JPEG/PNG/TIFF/WebP with size, quality, sRGB, XMP sidecars with optional GPS, ADR 0035; edited pictures in grid and viewer, ADR 0036. Presets open) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Planned |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
 | VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |

@@ -1654,10 +1654,23 @@ pub async fn get_asset(
 #[schema(value_type = String, format = Binary)]
 pub struct ImageBytes(pub Vec<u8>);
 
-/// JPEG thumbnail (longer edge at most 320 px, orientation applied), rendered on
-/// first request and cached as a regenerable derivative.
+/// Which picture a thumbnail or preview shows.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DerivativeQuery {
+    /// Show the original even when the photo is edited (default false).
+    #[serde(default)]
+    pub original: bool,
+    /// The asset's `edit` token; only makes the URL change with the edit.
+    #[serde(default)]
+    pub e: Option<String>,
+}
+
+/// JPEG thumbnail (longer edge at most 320 px, orientation applied, the edit
+/// shown unless `original`), rendered on first request and cached as a
+/// regenerable derivative.
 #[utoipa::path(get, path = "/api/v1/assets/{asset_id}/thumbnail", tag = "assets",
-    params(("asset_id" = AssetId, Path)),
+    params(("asset_id" = AssetId, Path), DerivativeQuery),
     responses(
         (status = 200, content_type = "image/jpeg", body = ImageBytes),
         (status = 304, description = "Not modified (matching If-None-Match)"),
@@ -1669,15 +1682,16 @@ pub struct ImageBytes(pub Vec<u8>);
 pub async fn thumbnail(
     State(state): State<ApiState>,
     ApiPath(asset): ApiPath<AssetId>,
+    ApiQuery(query): ApiQuery<DerivativeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    serve_derivative(state.app.thumbnail(asset).await?, &headers).await
+    serve_derivative(state.app.thumbnail(asset, query.original).await?, &headers).await
 }
 
 /// JPEG preview for the viewer (longer edge at most 2048 px, orientation
-/// applied), cached like thumbnails.
+/// applied, the edit shown unless `original`), cached like thumbnails.
 #[utoipa::path(get, path = "/api/v1/assets/{asset_id}/preview", tag = "assets",
-    params(("asset_id" = AssetId, Path)),
+    params(("asset_id" = AssetId, Path), DerivativeQuery),
     responses(
         (status = 200, content_type = "image/jpeg", body = ImageBytes),
         (status = 304, description = "Not modified (matching If-None-Match)"),
@@ -1689,9 +1703,10 @@ pub async fn thumbnail(
 pub async fn preview(
     State(state): State<ApiState>,
     ApiPath(asset): ApiPath<AssetId>,
+    ApiQuery(query): ApiQuery<DerivativeQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    serve_derivative(state.app.preview(asset).await?, &headers).await
+    serve_derivative(state.app.preview(asset, query.original).await?, &headers).await
 }
 
 /// Serves a cached JPEG derivative with a content-derived validator.

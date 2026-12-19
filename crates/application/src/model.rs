@@ -204,6 +204,11 @@ pub struct AssetSummary {
     pub trashed_at: Option<OffsetDateTime>,
     /// Optimistic concurrency token; send it back with changes.
     pub revision: u64,
+    /// The edit the photo is shown with (ADR 0036): a token that changes with
+    /// every change of that edit; absent when the photo is shown unedited.
+    /// Thumbnails and previews show the edit; add it to their URL as `e` so a
+    /// browser fetches the new picture after a change.
+    pub edit: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

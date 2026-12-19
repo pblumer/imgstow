@@ -319,3 +319,68 @@ async fn exports_refuse_library_folders_and_bad_settings() {
     assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
     assert_eq!(fs::read_dir(s.out.path()).unwrap().count(), 0, "nothing was created");
 }
+
+/// ADR 0036: thumbnails and previews show the edit of the most recently changed
+/// variant; `original` shows the original; undoing to the unedited picture
+/// shows the original again. The summary's `edit` token follows every change.
+#[tokio::test]
+async fn thumbnails_and_previews_show_the_edit() {
+    if !tools_present() {
+        return;
+    }
+    let s = setup().await;
+    let app = &s.app;
+    let dims = |p: &Path| (header(p, "width"), header(p, "height"));
+    let token = |app: &App, id: AssetId| {
+        let app = app.clone();
+        async move { app.get_asset(id).await.unwrap().summary.edit }
+    };
+    let plain = app.thumbnail(s.photo, false).await.unwrap();
+    assert_eq!(
+        dims(&plain),
+        ("48".into(), "64".into()),
+        "portrait, unedited, never enlarged"
+    );
+    assert_eq!(token(app, s.photo).await, None);
+
+    let variant = app.create_edit_variant(s.photo, "Edit", None).await.unwrap();
+    assert_eq!(token(app, s.photo).await, None, "an empty variant changes nothing");
+    let mut recipe = EditRecipe::default();
+    recipe.geometry.quarter_turns = 1;
+    let saved = app.save_edit(variant.id, variant.revision, &recipe).await.unwrap();
+    let first = token(app, s.photo).await.expect("edited");
+    let edited = app.thumbnail(s.photo, false).await.unwrap();
+    assert_ne!(edited, plain);
+    assert_eq!(dims(&edited), ("64".into(), "48".into()), "turned");
+    let preview = app.preview(s.photo, false).await.unwrap();
+    assert_eq!(dims(&preview), ("64".into(), "48".into()), "never enlarged");
+    assert_eq!(
+        app.thumbnail(s.photo, true).await.unwrap(),
+        plain,
+        "original on request"
+    );
+
+    // A crop: decoded large enough that the kept part keeps its pixels.
+    recipe.geometry.crop = Some(imgstow_domain::edit::CropRect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.5,
+        height: 1.0,
+    });
+    let cropped = app.save_edit(saved.id, saved.revision, &recipe).await.unwrap();
+    let second = token(app, s.photo).await.expect("edited");
+    assert_ne!(first, second, "the token follows the edit");
+    let thumb = app.thumbnail(s.photo, false).await.unwrap();
+    assert_eq!(dims(&thumb), ("32".into(), "48".into()), "the left half of 64 x 48");
+
+    // Undo twice: back to the unedited picture.
+    let undone = app
+        .step_edit(cropped.id, cropped.revision, imgstow_application::edit::EditStep::Undo)
+        .await
+        .unwrap();
+    app.step_edit(undone.id, undone.revision, imgstow_application::edit::EditStep::Undo)
+        .await
+        .unwrap();
+    assert_eq!(token(app, s.photo).await, None);
+    assert_eq!(app.thumbnail(s.photo, false).await.unwrap(), plain);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody } from './api';
-import { eventsUrl, mergeJobs, upsertJob } from './api';
+import { eventsUrl, mergeJobs, previewUrl, thumbnailUrl, upsertJob } from './api';
 
 type Call = { input: string; init: RequestInit | undefined };
 
@@ -140,5 +140,14 @@ describe('job events', () => {
     const list = [job('a', 'failed')];
     expect(upsertJob(list, job('a', 'running'))[0]!.status).toBe('failed');
     expect(upsertJob(list, job('a', 'queued'))[0]!.status).toBe('failed');
+  });
+});
+
+describe('picture URLs', () => {
+  it('change with the edit and can ask for the original', () => {
+    expect(thumbnailUrl('a1')).toBe('/api/v1/assets/a1/thumbnail');
+    expect(thumbnailUrl('a1', null)).toBe('/api/v1/assets/a1/thumbnail');
+    expect(thumbnailUrl('a1', 'v-3')).toBe('/api/v1/assets/a1/thumbnail?e=v-3');
+    expect(previewUrl('a1', 'original')).toBe('/api/v1/assets/a1/preview?original=true');
   });
 });

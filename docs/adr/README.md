@@ -42,6 +42,7 @@ corrections are fine.
 | [0033](0033-edit-render-engine.md) | Edit render engine | Accepted |
 | [0034](0034-edit-variants-and-revisions.md) | Edit variants and revisions | Accepted |
 | [0035](0035-photo-export.md) | Export of edited photos | Accepted |
+| [0036](0036-edited-thumbnails.md) | Edited photos in the grid and the viewer | Accepted |
 
 Template:
 
