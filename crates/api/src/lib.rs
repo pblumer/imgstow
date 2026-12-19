@@ -95,6 +95,10 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::change_album_items).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
         .route(
+            "/albums/{album_id}/order",
+            post(routes::reorder_album).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
+        )
+        .route(
             "/libraries/{library_id}/smart-albums",
             get(routes::list_smart_albums).post(routes::create_smart_album),
         )

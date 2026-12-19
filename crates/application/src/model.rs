@@ -274,14 +274,18 @@ pub struct FolderNode {
     pub total_count: u64,
 }
 
-/// Order of a timeline. Both sort by the local (wall-clock) capture time, so
-/// that every capture day forms one contiguous group (ADR 0011).
+/// Order of a timeline. `newest` and `oldest` sort by the local (wall-clock)
+/// capture time, so that every capture day forms one contiguous group
+/// (ADR 0011); `manual` follows an album's own order (ADR 0023).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineOrder {
     #[default]
     Newest,
     Oldest,
+    /// The manual order of an album (only with `album`). The timeline then has
+    /// a single group with the day `""`; random access uses its offset.
+    Manual,
 }
 
 /// Restricts a timeline to a kind of media.
@@ -414,6 +418,11 @@ pub struct Album {
     pub revision: u64,
     /// Media in an album (0 for folders).
     pub count: u64,
+    /// The cover: the chosen medium while it is in the album and not in the
+    /// trash, otherwise the first medium in album order; none when empty.
+    pub cover_id: Option<AssetId>,
+    /// True when `cover_id` was chosen (rather than the first medium).
+    pub cover_chosen: bool,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
@@ -429,6 +438,21 @@ pub struct AlbumUpdate {
     pub name: Option<AlbumName>,
     /// `Some(None)` moves to the top level.
     pub parent: Option<Option<AlbumId>>,
+    /// `Some(Some(id))` chooses a medium of the album as cover, `Some(None)`
+    /// returns to the first medium.
+    pub cover: Option<Option<AssetId>>,
+}
+
+/// Moves media of an album to a new place in its manual order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumReorder {
+    /// The album revision the move is based on.
+    pub revision: u64,
+    /// Media to move, in the order they should take.
+    pub items: Vec<AssetId>,
+    /// Put them before this medium (which must stay where it is); at the end
+    /// when absent.
+    pub before: Option<AssetId>,
 }
 
 /// Outcome of adding media to or removing them from an album.

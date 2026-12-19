@@ -234,10 +234,20 @@ pub trait CatalogRepository: Send + Sync {
         kind: AlbumKind,
         name: &AlbumName,
     ) -> AppResult<AlbumId>;
-    /// Renames and/or moves; `Conflict` if the revision is not current.
+    /// Renames, moves and/or sets the cover; `Conflict` if the revision is not current.
     async fn update_album(&self, id: AlbumId, update: &AlbumUpdate) -> AppResult<()>;
     /// Deletes an album (only its assignments, never media) or an empty folder.
     async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()>;
+    /// The media of every album of `library` in manual order (trashed media
+    /// only with `include_trashed`).
+    async fn album_orders(
+        &self,
+        library: LibraryId,
+        include_trashed: bool,
+    ) -> AppResult<std::collections::HashMap<AlbumId, Vec<AssetId>>>;
+    /// Moves media of an album in its manual order; `Conflict` on a stale
+    /// revision. Returns the media moved (others were not in the album).
+    async fn reorder_album_items(&self, id: AlbumId, change: &AlbumReorder) -> AppResult<u64>;
     async fn change_album_items(
         &self,
         library: LibraryId,

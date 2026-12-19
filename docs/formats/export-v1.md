@@ -83,10 +83,14 @@ exact values.
 
 ## albums.json
 
-An array of `{ id, parent_id, kind, name, path }`:
+An array of `{ id, parent_id, kind, name, path, order, cover_id }`:
 
 - `kind` is `album` (holds media) or `folder` (holds albums and folders);
-- `path` joins the names from the top level down with `/`.
+- `path` joins the names from the top level down with `/`;
+- `order` (albums, optional) lists the ids of the exported media in the album's manual
+  order (ADR 0023); absent for folders, empty albums and exports before 2026-12-19;
+- `cover_id` (albums, optional) is the medium chosen as cover, when one was chosen and
+  is in the export.
 
 Membership is recorded with the media (`assets.jsonl`, field `albums`).
 

@@ -22,7 +22,7 @@
   let failed = $state(new Set<string>());
 
   const count = $derived(app.total);
-  const groupBy = $derived(app.settings.groupBy);
+  const groupBy = $derived(app.groupBy);
   const parts = $derived(sections(app.timeline?.days ?? [], groupBy));
   const grid = $derived(layout(width - PADDING * 2, app.settings.thumbSize, parts, GAP, groupBy === 'none' ? 0 : HEADER));
   const win = $derived(visible(grid, scrollTop, height, 3));
@@ -102,6 +102,52 @@
     return parts.join(', ');
   }
 
+  // Drag and drop in an album's own order: the dragged media (the selection
+  // when the tile is selected) go before the tile they are dropped on, or to
+  // the end below the last row.
+  const reorderable = $derived(app.view.kind === 'album' && app.order === 'manual');
+  let dropTarget = $state<number | null>(null);
+  let dragging = $state(false);
+
+  function tileIndex(event: DragEvent): number | null {
+    const tile = (event.target as Element | null)?.closest<HTMLElement>('[data-index]');
+    return tile ? Number(tile.dataset.index) : null;
+  }
+
+  function onDragStart(event: DragEvent) {
+    const index = tileIndex(event);
+    const asset = index === null ? undefined : app.assetAt(index);
+    if (!reorderable || index === null || !asset || !event.dataTransfer) {
+      event.preventDefault();
+      return;
+    }
+    if (!app.isSelected(asset.id)) app.selectOnly(index);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-imgstow-album-order', asset.id);
+    dragging = true;
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (!dragging) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    dropTarget = tileIndex(event) ?? count;
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!dragging) return;
+    event.preventDefault();
+    const target = tileIndex(event);
+    dragging = false;
+    dropTarget = null;
+    void app.moveInAlbum(target);
+  }
+
+  function onDragEnd() {
+    dragging = false;
+    dropTarget = null;
+  }
+
   function markFailed(id: string) {
     failed = new Set([...failed, id]);
   }
@@ -165,10 +211,14 @@
     onscroll={() => (scrollTop = Math.max(0, (viewport?.scrollTop ?? 0) - PADDING))}
     onkeydown={onKeydown}
     onclick={onClick}
+    ondragstart={onDragStart}
+    ondragover={onDragOver}
+    ondrop={onDrop}
+    ondragend={onDragEnd}
     role="listbox"
     aria-multiselectable="true"
     tabindex="0"
-    aria-label={app.t('grid.label')}
+    aria-label={app.t(app.order === 'manual' ? 'grid.labelManual' : app.order === 'oldest' ? 'grid.labelOldest' : 'grid.label')}
     aria-activedescendant={app.selected >= 0 ? `asset-${app.selected}` : undefined}
   >
     {#if current}
@@ -196,6 +246,8 @@
           class:focused={index === app.selected}
           class:selected={asset ? app.isSelected(asset.id) : false}
           class:unavailable={asset && !asset.available}
+          class:drop-before={dropTarget === index}
+          draggable={reorderable && !!asset}
           role="option"
           aria-selected={asset ? app.isSelected(asset.id) : false}
           aria-setsize={count}
@@ -214,7 +266,14 @@
                 <span class="small">{asset.available ? app.t('grid.noPreview') : app.t('grid.unavailable')}</span>
               </div>
             {:else}
-              <img src={thumbnailUrl(asset.id)} alt="" loading="lazy" decoding="async" onerror={() => markFailed(asset.id)} />
+              <img
+                src={thumbnailUrl(asset.id)}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                onerror={() => markFailed(asset.id)}
+              />
             {/if}
             {#if asset.kind === 'video'}
               <span class="badge"><Icon name="video" size={13} />{asset.duration_ms != null ? formatDuration(asset.duration_ms) : ''}</span>
@@ -395,5 +454,16 @@
   .empty p {
     margin: 0;
     max-width: 40ch;
+  }
+  .tile.drop-before::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--accent);
+    z-index: 2;
   }
 </style>

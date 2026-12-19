@@ -160,6 +160,13 @@ pub struct ExportAlbumRecord {
     pub name: String,
     /// Names from the top level down, joined with `/`.
     pub path: String,
+    /// Albums: the exported media in the album's manual order (since 2026-12-19;
+    /// absent in older exports and for folders).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<AssetId>,
+    /// Albums: the medium chosen as cover, when one was chosen and exported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_id: Option<AssetId>,
 }
 
 // ----- API -------------------------------------------------------------------------
@@ -483,6 +490,7 @@ impl App {
             self.publish_job(export.job_id).await;
         }
 
+        let mut orders = catalog.album_orders(export.library_id, export.include_trashed).await?;
         let album_records: Vec<ExportAlbumRecord> = albums
             .iter()
             .map(|a| ExportAlbumRecord {
@@ -491,6 +499,8 @@ impl App {
                 kind: a.kind,
                 name: a.name.clone(),
                 path: album_paths.get(&a.id).cloned().unwrap_or_else(|| a.name.clone()),
+                order: orders.remove(&a.id).unwrap_or_default(),
+                cover_id: a.cover_id.filter(|_| a.cover_chosen),
             })
             .collect();
         let smart_records: Vec<_> = smart

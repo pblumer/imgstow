@@ -632,7 +632,8 @@ pub struct TimelineQuery {
     pub recursive: Option<bool>,
     /// Only photos (including raw) or only videos.
     pub kind: Option<KindFilter>,
-    /// By local capture time, `newest` (default) or `oldest` first.
+    /// By local capture time, `newest` (default) or `oldest` first, or
+    /// `manual`: an album's own order (needs `album`; one group, day `""`).
     pub order: Option<TimelineOrder>,
     /// At least this many stars (1 to 5).
     pub min_rating: Option<u8>,
@@ -706,8 +707,9 @@ impl TimelineQuery {
 pub struct PageQuery {
     /// `next_cursor` of the previous page.
     pub cursor: Option<String>,
-    /// Random access: start at capture day `YYYY-MM-DD` (in the timeline order)
-    /// and skip `offset` of its media. Positions come from the timeline summary.
+    /// Random access: start at capture day `YYYY-MM-DD` (in the timeline order;
+    /// empty in the manual order) and skip `offset` of its media. Positions
+    /// come from the timeline summary.
     pub day: Option<String>,
     /// With `day`: media of that day to skip.
     pub offset: Option<u32>,
@@ -868,15 +870,20 @@ pub struct UpdateAlbumRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<AlbumId>, nullable)]
     pub parent_id: Option<Option<AlbumId>>,
+    /// Medium of the album to show as its cover; `null` returns to the first
+    /// medium in album order, absent keeps it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<AssetId>, nullable)]
+    pub cover_id: Option<Option<AssetId>>,
 }
 
-/// Renames and/or moves an album or folder.
+/// Renames and/or moves an album or folder, or chooses an album's cover.
 #[utoipa::path(patch, path = "/api/v1/albums/{album_id}", tag = "albums",
     params(("album_id" = AlbumId, Path)),
     request_body = UpdateAlbumRequest,
     responses(
         (status = 200, body = Album),
-        (status = 400, body = ErrorBody, description = "Invalid name or target, a folder into itself, nested too deep"),
+        (status = 400, body = ErrorBody, description = "Invalid name or target, a folder into itself, nested too deep, cover not in the album"),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "Changed elsewhere (stale revision) or name taken"),
     ),
@@ -889,7 +896,13 @@ pub async fn update_album(
     Ok(Json(
         state
             .app
-            .update_album(album, request.revision, request.name.as_deref(), request.parent_id)
+            .update_album(
+                album,
+                request.revision,
+                request.name.as_deref(),
+                request.parent_id,
+                request.cover_id,
+            )
             .await?,
     ))
 }
@@ -949,6 +962,42 @@ pub async fn change_album_items(
     Ok(Json(
         state.app.change_album_items(album, request.add, request.remove).await?,
     ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AlbumOrderRequest {
+    /// The album revision the move is based on.
+    pub revision: u64,
+    /// Media to move (1 to 5000), in the order they should take. Media not in
+    /// the album are skipped.
+    pub items: Vec<AssetId>,
+    /// Put them before this medium of the album; at the end when absent.
+    pub before: Option<AssetId>,
+}
+
+/// Moves media to a new place in the album's manual order (`order=manual`).
+#[utoipa::path(post, path = "/api/v1/albums/{album_id}/order", tag = "albums",
+    params(("album_id" = AlbumId, Path)),
+    request_body = AlbumOrderRequest,
+    responses(
+        (status = 200, body = Album, description = "The album with its new revision"),
+        (status = 400, body = ErrorBody, description = "Empty or too large, duplicates, an album folder, or a target that is not in the album or is moved itself"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Changed elsewhere (stale revision)"),
+    ),
+    security(("session" = [])))]
+pub async fn reorder_album(
+    State(state): State<ApiState>,
+    ApiPath(album): ApiPath<AlbumId>,
+    ApiJson(request): ApiJson<AlbumOrderRequest>,
+) -> ApiResult<Json<Album>> {
+    let change = imgstow_application::model::AlbumReorder {
+        revision: request.revision,
+        items: request.items,
+        before: request.before,
+    };
+    Ok(Json(state.app.reorder_album(album, change).await?))
 }
 
 // ----- duplicates -----------------------------------------------------------------

@@ -21,6 +21,11 @@ export type Album = {
    * Media in an album (0 for folders).
    */
   count: number;
+  /**
+   * True when `cover_id` was chosen (rather than the first medium).
+   */
+  cover_chosen: boolean;
+  cover_id?: AssetId | null;
   created_at: string;
   id: AlbumId;
   kind: AlbumKind;
@@ -64,6 +69,19 @@ export type AlbumItemsResult = {
  */
 export type AlbumKind = "album" | "folder";
 
+export type AlbumOrderRequest = {
+  before?: AssetId | null;
+  /**
+   * Media to move (1 to 5000), in the order they should take. Media not in
+   * the album are skipped.
+   */
+  items: AssetId[];
+  /**
+   * The album revision the move is based on.
+   */
+  revision: number;
+};
+
 export type ApplyExport = {
   folder: string;
   /**
@@ -78,7 +96,7 @@ export type ApplyExport = {
  */
 export type ApplyExportSummary = {
   /**
-   * Media added to albums.
+   * Media added to albums (new ones follow the export's album order).
    */
   album_items_added: number;
   albums_created: number;
@@ -89,6 +107,10 @@ export type ApplyExportSummary = {
    * same medium; left out.
    */
   ambiguous: number;
+  /**
+   * Album covers chosen from the export.
+   */
+  covers_set: number;
   exported_at: string;
   /**
    * Name of the exported library.
@@ -914,10 +936,11 @@ export type Timeline = {
 };
 
 /**
- * Order of a timeline. Both sort by the local (wall-clock) capture time, so
- * that every capture day forms one contiguous group (ADR 0011).
+ * Order of a timeline. `newest` and `oldest` sort by the local (wall-clock)
+ * capture time, so that every capture day forms one contiguous group
+ * (ADR 0011); `manual` follows an album's own order (ADR 0023).
  */
-export type TimelineOrder = "newest" | "oldest";
+export type TimelineOrder = "newest" | "oldest" | "manual";
 
 /**
  * Availability of an external media tool.
@@ -948,6 +971,7 @@ export type TrashResult = {
 };
 
 export type UpdateAlbumRequest = {
+  cover_id?: AssetId | null;
   name?: string | null;
   parent_id?: AlbumId | null;
   /**

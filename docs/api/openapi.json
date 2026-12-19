@@ -69,7 +69,7 @@
         "tags": [
           "albums"
         ],
-        "summary": "Renames and/or moves an album or folder.",
+        "summary": "Renames and/or moves an album or folder, or chooses an album's cover.",
         "operationId": "update_album",
         "parameters": [
           {
@@ -102,7 +102,7 @@
             }
           },
           "400": {
-            "description": "Invalid name or target, a folder into itself, nested too deep",
+            "description": "Invalid name or target, a folder into itself, nested too deep, cover not in the album",
             "content": {
               "application/json": {
                 "schema": {
@@ -186,6 +186,81 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/albums/{album_id}/order": {
+      "post": {
+        "tags": [
+          "albums"
+        ],
+        "summary": "Moves media to a new place in the album's manual order (`order=manual`).",
+        "operationId": "reorder_album",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The album with its new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty or too large, duplicates, an album folder, or a target that is not in the album or is moved itself",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere (stale revision)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1195,7 +1270,7 @@
           {
             "name": "order",
             "in": "query",
-            "description": "By local capture time, `newest` (default) or `oldest` first.",
+            "description": "By local capture time, `newest` (default) or `oldest` first, or\n`manual`: an album's own order (needs `album`; one group, day `\"\"`).",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TimelineOrder"
@@ -1287,7 +1362,7 @@
           {
             "name": "day",
             "in": "query",
-            "description": "Random access: start at capture day `YYYY-MM-DD` (in the timeline order)\nand skip `offset` of its media. Positions come from the timeline summary.",
+            "description": "Random access: start at capture day `YYYY-MM-DD` (in the timeline order;\nempty in the manual order) and skip `offset` of its media. Positions\ncome from the timeline summary.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2744,7 +2819,7 @@
           {
             "name": "order",
             "in": "query",
-            "description": "By local capture time, `newest` (default) or `oldest` first.",
+            "description": "By local capture time, `newest` (default) or `oldest` first, or\n`manual`: an album's own order (needs `album`; one group, day `\"\"`).",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TimelineOrder"
@@ -3369,6 +3444,7 @@
           "name",
           "revision",
           "count",
+          "cover_chosen",
           "created_at",
           "updated_at"
         ],
@@ -3378,6 +3454,21 @@
             "format": "int64",
             "description": "Media in an album (0 for folders).",
             "minimum": 0
+          },
+          "cover_chosen": {
+            "type": "boolean",
+            "description": "True when `cover_id` was chosen (rather than the first medium)."
+          },
+          "cover_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId",
+                "description": "The cover: the chosen medium while it is in the album and not in the\ntrash, otherwise the first medium in album order; none when empty."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -3478,6 +3569,40 @@
           "folder"
         ]
       },
+      "AlbumOrderRequest": {
+        "type": "object",
+        "required": [
+          "revision",
+          "items"
+        ],
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId",
+                "description": "Put them before this medium of the album; at the end when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "Media to move (1 to 5000), in the order they should take. Media not in\nthe album are skipped."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The album revision the move is based on.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "ApplyExport": {
         "type": "object",
         "required": [
@@ -3517,6 +3642,7 @@
           "albums_existing",
           "albums_skipped",
           "album_items_added",
+          "covers_set",
           "smart_albums_created",
           "smart_albums_existing",
           "smart_albums_skipped",
@@ -3526,7 +3652,7 @@
           "album_items_added": {
             "type": "integer",
             "format": "int64",
-            "description": "Media added to albums.",
+            "description": "Media added to albums (new ones follow the export's album order).",
             "minimum": 0
           },
           "albums_created": {
@@ -3548,6 +3674,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Media that match several media of this library, or several records the\nsame medium; left out.",
+            "minimum": 0
+          },
+          "covers_set": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Album covers chosen from the export.",
             "minimum": 0
           },
           "exported_at": {
@@ -5545,10 +5677,11 @@
       },
       "TimelineOrder": {
         "type": "string",
-        "description": "Order of a timeline. Both sort by the local (wall-clock) capture time, so\nthat every capture day forms one contiguous group (ADR 0011).",
+        "description": "Order of a timeline. `newest` and `oldest` sort by the local (wall-clock)\ncapture time, so that every capture day forms one contiguous group\n(ADR 0011); `manual` follows an album's own order (ADR 0023).",
         "enum": [
           "newest",
-          "oldest"
+          "oldest",
+          "manual"
         ]
       },
       "ToolStatus": {
@@ -5616,6 +5749,17 @@
           "revision"
         ],
         "properties": {
+          "cover_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetId",
+                "description": "Medium of the album to show as its cover; `null` returns to the first\nmedium in album order, absent keeps it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": [
               "string",

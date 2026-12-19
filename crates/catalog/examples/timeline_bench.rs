@@ -241,6 +241,42 @@ async fn main() {
             .unwrap();
     })
     .await;
+    // The album in its manual order (ADR 0023): first page, a page deep
+    // inside, and moving 100 media to the front.
+    let manual = TimelineFilter {
+        album: Some(album),
+        order: TimelineOrder::Manual,
+        ..TimelineFilter::default()
+    };
+    measure("album (5000) manual: days", || async {
+        cat.timeline_days(lib, &manual).await.unwrap();
+    })
+    .await;
+    measure("album (5000) manual: first page + total", || async {
+        cat.list_assets(lib, &manual, &PageStart::Beginning, 200).await.unwrap();
+    })
+    .await;
+    measure("album (5000) manual: page at offset 4500", || async {
+        let at = PageStart::Day {
+            day: String::new(),
+            offset: 4500,
+        };
+        cat.list_assets(lib, &manual, &at, 200).await.unwrap();
+    })
+    .await;
+    let started = Instant::now();
+    let revision = cat.get_album(album).await.unwrap().unwrap().revision;
+    let change = imgstow_application::model::AlbumReorder {
+        revision,
+        items: ids[4000..4100].to_vec(),
+        before: Some(ids[0]),
+    };
+    cat.reorder_album_items(album, &change).await.unwrap();
+    println!(
+        "{:<48} {:>8.1} ms",
+        "move 100 of 5000 media to the front",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
     measure("albums list", || async {
         cat.list_albums(lib).await.unwrap();
     })

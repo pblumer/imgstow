@@ -255,6 +255,7 @@ fn order_sql(order: TimelineOrder) -> &'static str {
     match order {
         TimelineOrder::Newest => " ORDER BY a.capture_local DESC, a.id DESC",
         TimelineOrder::Oldest => " ORDER BY a.capture_local ASC, a.id ASC",
+        TimelineOrder::Manual => " ORDER BY i.position, i.asset_id",
     }
 }
 
@@ -355,13 +356,15 @@ fn parse_derivative_status(value: &str) -> Option<DerivativeStatus> {
     }
 }
 
-/// Opaque keyset cursor: `<order>|<capture_local>|<asset id>` (`n` newest, `o` oldest).
-fn encode_cursor(order: TimelineOrder, local: &str, id: &str) -> String {
+/// Opaque keyset cursor: `<order>|<key>|<asset id>` (`n` newest, `o` oldest:
+/// the key is the local capture time; `m` manual: the album position).
+fn encode_cursor(order: TimelineOrder, key: &str, id: &str) -> String {
     let order = match order {
         TimelineOrder::Newest => 'n',
         TimelineOrder::Oldest => 'o',
+        TimelineOrder::Manual => 'm',
     };
-    format!("{order}|{local}|{id}")
+    format!("{order}|{key}|{id}")
 }
 
 fn decode_cursor(cursor: &str, expected: TimelineOrder) -> AppResult<(String, String)> {
@@ -370,6 +373,7 @@ fn decode_cursor(cursor: &str, expected: TimelineOrder) -> AppResult<(String, St
     let order = match order {
         "n" => TimelineOrder::Newest,
         "o" => TimelineOrder::Oldest,
+        "m" => TimelineOrder::Manual,
         _ => return Err(invalid()),
     };
     if order != expected {
@@ -377,10 +381,14 @@ fn decode_cursor(cursor: &str, expected: TimelineOrder) -> AppResult<(String, St
             "the page cursor belongs to another sort order".into(),
         ));
     }
-    let (local, id) = rest.split_once('|').ok_or_else(invalid)?;
-    CaptureTime::parse_local(local).ok_or_else(invalid)?;
+    let (key, id) = rest.split_once('|').ok_or_else(invalid)?;
+    if order == TimelineOrder::Manual {
+        key.parse::<i64>().map_err(|_| invalid())?;
+    } else {
+        CaptureTime::parse_local(key).ok_or_else(invalid)?;
+    }
     let id: AssetId = id.parse().map_err(|_| invalid())?;
-    Ok((local.to_owned(), id.to_string()))
+    Ok((key.to_owned(), id.to_string()))
 }
 
 fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
@@ -677,12 +685,43 @@ impl CatalogRepository for SqliteCatalog {
     ) -> AppResult<AssetPage> {
         let limit = limit.clamp(1, 1000);
         let newest = filter.order == TimelineOrder::Newest;
-        let mut query = QueryBuilder::<Sqlite>::new(concat!(asset_select!(), "WHERE a.library_id = "));
+        let manual = match (filter.order, filter.album) {
+            (TimelineOrder::Manual, Some(album)) => Some(album),
+            (TimelineOrder::Manual, None) => {
+                return Err(AppError::InvalidInput("the manual order needs an album".into()));
+            }
+            _ => None,
+        };
+        let mut query = match manual {
+            // The album's items lead, so pages follow its position index.
+            Some(album) => {
+                let mut q = QueryBuilder::<Sqlite>::new(asset_select!().replace(
+                    "FROM assets a ",
+                    ", i.position AS album_position FROM album_items i JOIN assets a ON a.id = i.asset_id ",
+                ));
+                q.push("WHERE i.album_id = ");
+                q.push_bind(album.to_string());
+                q.push(" AND a.library_id = ");
+                q
+            }
+            None => QueryBuilder::<Sqlite>::new(concat!(asset_select!(), "WHERE a.library_id = ")),
+        };
         query.push_bind(library.to_string());
         push_filter(&mut query, filter);
         let mut offset = 0;
         match start {
             PageStart::Beginning => {}
+            PageStart::Cursor(cursor) if manual.is_some() => {
+                let (position, id) = decode_cursor(cursor, filter.order)?;
+                query.push(" AND (i.position, i.asset_id) > (");
+                query.push_bind(position.parse::<i64>().unwrap_or(i64::MAX));
+                query.push(", ");
+                query.push_bind(id);
+                query.push(")");
+            }
+            PageStart::Day { offset: skip, .. } if manual.is_some() => {
+                offset = i64::from(*skip);
+            }
             PageStart::Cursor(cursor) => {
                 let (local, id) = decode_cursor(cursor, filter.order)?;
                 // A row value comparison lets SQLite seek in the timeline index.
@@ -720,7 +759,11 @@ impl CatalogRepository for SqliteCatalog {
         let next_cursor = match (has_more, page.last()) {
             (true, Some(last)) => Some(encode_cursor(
                 filter.order,
-                &get::<String>(last, "capture_local")?,
+                &if manual.is_some() {
+                    get::<i64>(last, "album_position")?.to_string()
+                } else {
+                    get::<String>(last, "capture_local")?
+                },
                 &get::<String>(last, "id")?,
             )),
             _ => None,
@@ -1102,6 +1145,18 @@ impl CatalogRepository for SqliteCatalog {
         crate::smart::facets(&self.pool, library, limit).await
     }
 
+    async fn album_orders(
+        &self,
+        library: LibraryId,
+        include_trashed: bool,
+    ) -> AppResult<std::collections::HashMap<AlbumId, Vec<AssetId>>> {
+        crate::albums::orders(&self.pool, library, include_trashed).await
+    }
+
+    async fn reorder_album_items(&self, id: AlbumId, change: &AlbumReorder) -> AppResult<u64> {
+        crate::albums::reorder(&self.pool, id, change).await
+    }
+
     async fn change_album_items(
         &self,
         library: LibraryId,
@@ -1116,6 +1171,22 @@ impl CatalogRepository for SqliteCatalog {
         if filter.is_plain() {
             return self.library_days(library, filter).await;
         }
+        if filter.order == TimelineOrder::Manual {
+            // One group without a date: the album in its own order.
+            let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
+            count.push_bind(library.to_string());
+            push_filter(&mut count, filter);
+            let n: i64 = count.build_query_scalar().fetch_one(&self.pool).await.map_err(db_err)?;
+            let count = ucount("count", n)?;
+            return Ok(if count == 0 {
+                Vec::new()
+            } else {
+                vec![DayCount {
+                    day: String::new(),
+                    count,
+                }]
+            });
+        }
         let mut query = QueryBuilder::<Sqlite>::new(
             "SELECT substr(a.capture_local, 1, 10) AS day, COUNT(*) AS n FROM assets a WHERE a.library_id = ",
         );
@@ -1123,7 +1194,7 @@ impl CatalogRepository for SqliteCatalog {
         push_filter(&mut query, filter);
         query.push(match filter.order {
             TimelineOrder::Newest => " GROUP BY day ORDER BY day DESC",
-            TimelineOrder::Oldest => " GROUP BY day ORDER BY day ASC",
+            TimelineOrder::Oldest | TimelineOrder::Manual => " GROUP BY day ORDER BY day ASC",
         });
         let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
         rows.iter()
@@ -1521,7 +1592,7 @@ impl SqliteCatalog {
         }
         query.push(match filter.order {
             TimelineOrder::Newest => " GROUP BY day HAVING n > 0 ORDER BY day DESC",
-            TimelineOrder::Oldest => " GROUP BY day HAVING n > 0 ORDER BY day ASC",
+            TimelineOrder::Oldest | TimelineOrder::Manual => " GROUP BY day HAVING n > 0 ORDER BY day ASC",
         });
         let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
         rows.iter()

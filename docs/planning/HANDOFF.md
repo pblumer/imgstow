@@ -216,7 +216,9 @@ Then (decision 2026-12-18: complete M1 before M2): descriptive metadata from XMP
 IPTC-IIM and sidecars (ADR 0021, PR #14); applying an export to a library, matched by
 content checksum, with preview, modes and only-add semantics (ADR 0022, branch
 PR #15); full export with originals, verified by checksum (ADR 0018 update, branch
-`claude/m1-full-export`). Next: items 13–18 of "Completing M1" in the development
+`claude/m1-full-export`, PR #16); manual album order and covers with drag and drop,
+export and roundtrip (ADR 0023, branch `claude/m1-albums-list`). Next: the rest of
+item 13 (smart album criterion "import source", list view), items 14–18 of "Completing M1" in the development
 program, then M2. Item 18 (desktop E2E): tauri-driver is installed locally; Arch has
 no WebKitWebDriver package, so run it in CI on Ubuntu (`webkit2gtk-driver`).
 

@@ -161,14 +161,22 @@
     </label>
     <label>
       <span class="visually-hidden">{app.t('view.order')}</span>
-      <select value={app.settings.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
+      <select value={app.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
+        {#if album}
+          <option value="manual">{app.t('view.orderManual')}</option>
+        {/if}
         <option value="newest">{app.t('view.orderNewest')}</option>
         <option value="oldest">{app.t('view.orderOldest')}</option>
       </select>
     </label>
     <label>
       <span class="visually-hidden">{app.t('view.groupBy')}</span>
-      <select value={app.settings.groupBy} onchange={(e) => app.setGroupBy(e.currentTarget.value as GroupBy)}>
+      <select
+        value={app.groupBy}
+        disabled={app.order === 'manual'}
+        title={app.order === 'manual' ? app.t('view.groupManual') : undefined}
+        onchange={(e) => app.setGroupBy(e.currentTarget.value as GroupBy)}
+      >
         {#each GROUP_BY as g (g)}
           <option value={g}>{app.t(`view.group.${g}`)}</option>
         {/each}

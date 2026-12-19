@@ -761,9 +761,59 @@ async fn media_slice_over_http() {
     )
     .await;
     assert_eq!(stale.status, StatusCode::CONFLICT);
+    // Manual order (ADR 0023): one group without a date, moves with the
+    // revision, and a cover that must be in the album.
+    let (first, second) = (newest[0]["id"].clone(), newest[1]["id"].clone());
+    let manual = get(format!("/api/v1/libraries/{library_id}/timeline?album={album_id}&order=manual"))
+        .await
+        .json();
+    assert_eq!(manual["days"], json!([{ "day": "", "count": 2 }]));
+    let page = get(format!(
+        "/api/v1/libraries/{library_id}/assets?album={album_id}&order=manual&day=&offset=1"
+    ))
+    .await
+    .json();
+    assert_eq!(page["items"][0]["id"], second);
+    let no_album = get(format!("/api/v1/libraries/{library_id}/assets?order=manual")).await;
+    assert_eq!(no_album.status, StatusCode::BAD_REQUEST);
+    let moved = call(
+        Method::POST,
+        format!("/api/v1/albums/{album_id}/order"),
+        Some(json!({ "revision": 2, "items": [second], "before": first })),
+    )
+    .await;
+    assert_eq!(moved.status, StatusCode::OK);
+    assert_eq!(moved.json()["revision"], 3);
+    let page = get(format!("/api/v1/libraries/{library_id}/assets?album={album_id}&order=manual"))
+        .await
+        .json();
+    assert_eq!(page["items"][0]["id"], second);
+    let stale_move = call(
+        Method::POST,
+        format!("/api/v1/albums/{album_id}/order"),
+        Some(json!({ "revision": 2, "items": [first] })),
+    )
+    .await;
+    assert_eq!(stale_move.status, StatusCode::CONFLICT);
+    let not_member = call(
+        Method::PATCH,
+        format!("/api/v1/albums/{album_id}"),
+        Some(json!({ "revision": 3, "cover_id": "00000000-0000-7000-8000-000000000000" })),
+    )
+    .await;
+    assert_eq!(not_member.status, StatusCode::BAD_REQUEST);
+    let cover = call(
+        Method::PATCH,
+        format!("/api/v1/albums/{album_id}"),
+        Some(json!({ "revision": 3, "cover_id": first })),
+    )
+    .await;
+    assert_eq!(cover.status, StatusCode::OK);
+    let cover = cover.json();
+    assert_eq!((&cover["cover_id"], &cover["cover_chosen"]), (&first, &json!(true)));
     let stale = call(Method::DELETE, format!("/api/v1/albums/{album_id}?revision=1"), None).await;
     assert_eq!(stale.status, StatusCode::CONFLICT);
-    let deleted = call(Method::DELETE, format!("/api/v1/albums/{album_id}?revision=2"), None).await;
+    let deleted = call(Method::DELETE, format!("/api/v1/albums/{album_id}?revision=4"), None).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     let gone = get(format!("/api/v1/libraries/{library_id}/timeline?album={album_id}")).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);

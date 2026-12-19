@@ -186,12 +186,30 @@ export class Api {
       ...(parentId ? { parent_id: parentId } : {}),
     });
   }
-  /** `parentId`: undefined keeps the place, null moves to the top level. */
-  updateAlbum(id: string, revision: number, name?: string, parentId?: string | null): Promise<Album> {
+  /**
+   * `parentId`: undefined keeps the place, null moves to the top level.
+   * `coverId`: undefined keeps the cover, null returns to the first medium.
+   */
+  updateAlbum(
+    id: string,
+    revision: number,
+    name?: string,
+    parentId?: string | null,
+    coverId?: string | null,
+  ): Promise<Album> {
     return this.request('PATCH', `/albums/${encodeURIComponent(id)}`, {
       revision,
       ...(name !== undefined ? { name } : {}),
       ...(parentId !== undefined ? { parent_id: parentId } : {}),
+      ...(coverId !== undefined ? { cover_id: coverId } : {}),
+    });
+  }
+  /** Moves media before `before` in the album's manual order (at the end when null). */
+  reorderAlbum(id: string, revision: number, items: string[], before: string | null): Promise<Album> {
+    return this.request('POST', `/albums/${encodeURIComponent(id)}/order`, {
+      revision,
+      items,
+      ...(before ? { before } : {}),
     });
   }
   deleteAlbum(id: string, revision: number): Promise<void> {

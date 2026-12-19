@@ -17,8 +17,14 @@ export interface Settings {
   includeSubfolders: boolean;
   /** Timeline sections. */
   groupBy: GroupBy;
-  order: TimelineOrder;
+  /** Order outside albums (by capture time). */
+  order: CaptureOrder;
+  /** Order in albums: the album's own (manual) order or by capture time. */
+  albumOrder: AlbumOrder;
 }
+
+export type CaptureOrder = Exclude<TimelineOrder, 'manual'>;
+export type AlbumOrder = 'manual' | 'capture';
 
 export const THUMB_MIN = 96;
 export const THUMB_MAX = 320;
@@ -32,6 +38,7 @@ export const DEFAULTS: Settings = {
   includeSubfolders: false,
   groupBy: 'month',
   order: 'newest',
+  albumOrder: 'manual',
 };
 
 export function parseSettings(raw: string | null): Settings {
@@ -53,5 +60,6 @@ export function parseSettings(raw: string | null): Settings {
     typeof v.includeSubfolders === 'boolean' ? v.includeSubfolders : DEFAULTS.includeSubfolders;
   const groupBy = GROUP_BY.includes(v.groupBy as GroupBy) ? (v.groupBy as GroupBy) : DEFAULTS.groupBy;
   const order = v.order === 'newest' || v.order === 'oldest' ? v.order : DEFAULTS.order;
-  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders, groupBy, order };
+  const albumOrder = v.albumOrder === 'manual' || v.albumOrder === 'capture' ? v.albumOrder : DEFAULTS.albumOrder;
+  return { theme, locale, thumbSize: thumb, detailsOpen, includeSubfolders, groupBy, order, albumOrder };
 }

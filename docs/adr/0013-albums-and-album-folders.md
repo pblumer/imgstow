@@ -33,7 +33,8 @@ same album, and nothing may be overwritten silently (CAT-06).
   subtree disappears by accident. A folder cannot be moved into itself or below
   itself; moves that would exceed the depth limit are refused.
 - **Album view** = the timeline with `album=<id>` (same sections, sorting and filters
-  as everywhere). A manual order inside an album and cover images come later.
+  as everywhere). A manual order inside an album and cover images come later
+  (since 2026-12-19: ADR 0023).
 - **Events**: a new `albums` server-sent event makes other windows reload the album
   list, the album view and the details panel (which lists a medium's albums).
   Creations, changes, deletions and membership changes are audited without names.

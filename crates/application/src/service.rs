@@ -333,10 +333,16 @@ impl App {
         limit: u32,
     ) -> AppResult<AssetPage> {
         let filter = self.check_timeline_filter(library, filter).await?;
-        if let PageStart::Day { day, .. } = &start
-            && !is_capture_day(day)
-        {
-            return Err(AppError::InvalidInput("day must be YYYY-MM-DD".into()));
+        if let PageStart::Day { day, .. } = &start {
+            if filter.order == TimelineOrder::Manual {
+                if !day.is_empty() {
+                    return Err(AppError::InvalidInput(
+                        "the manual order has one group, day \"\"".into(),
+                    ));
+                }
+            } else if !is_capture_day(day) {
+                return Err(AppError::InvalidInput("day must be YYYY-MM-DD".into()));
+            }
         }
         self.inner
             .catalog
@@ -464,15 +470,17 @@ impl App {
         revision: u64,
         name: Option<&str>,
         parent: Option<Option<AlbumId>>,
+        cover: Option<Option<AssetId>>,
     ) -> AppResult<Album> {
         let album = self.require_album(id).await?;
-        if name.is_none() && parent.is_none() {
+        if name.is_none() && parent.is_none() && cover.is_none() {
             return Err(AppError::InvalidInput("nothing to change".into()));
         }
         let update = AlbumUpdate {
             revision,
             name: name.map(Self::album_name).transpose()?,
             parent,
+            cover,
         };
         self.inner.catalog.update_album(id, &update).await?;
         self.inner
@@ -480,7 +488,11 @@ impl App {
             .append_audit(
                 "albums.update",
                 &id.to_string(),
-                json!({ "renamed": update.name.is_some(), "moved": update.parent.is_some() }),
+                json!({
+                    "renamed": update.name.is_some(),
+                    "moved": update.parent.is_some(),
+                    "cover": update.cover.is_some(),
+                }),
             )
             .await?;
         self.publish_albums(album.library_id);
@@ -501,6 +513,31 @@ impl App {
             .await?;
         self.publish_albums(album.library_id);
         Ok(())
+    }
+
+    /// Moves media of an album to a new place in its manual order, based on
+    /// the album revision the client saw. Returns the album with its new revision.
+    pub async fn reorder_album(&self, id: AlbumId, change: AlbumReorder) -> AppResult<Album> {
+        let album = self.require_album(id).await?;
+        if album.kind != AlbumKind::Album {
+            return Err(AppError::InvalidInput("album folders have no order of media".into()));
+        }
+        if change.items.is_empty() || change.items.len() > MAX_BATCH_ITEMS {
+            return Err(AppError::InvalidInput(format!(
+                "a move applies to 1 to {MAX_BATCH_ITEMS} media at a time"
+            )));
+        }
+        let mut seen = std::collections::HashSet::with_capacity(change.items.len());
+        if !change.items.iter().all(|i| seen.insert(*i)) {
+            return Err(AppError::InvalidInput("each medium may appear only once".into()));
+        }
+        let moved = self.inner.catalog.reorder_album_items(id, &change).await?;
+        self.inner
+            .catalog
+            .append_audit("albums.reorder", &id.to_string(), json!({ "moved": moved }))
+            .await?;
+        self.publish_albums(album.library_id);
+        self.require_album(id).await
     }
 
     /// Adds media to an album and removes others, in one transaction.
@@ -551,6 +588,9 @@ impl App {
             .is_some_and(|r| r == 0 || r > imgstow_domain::MAX_RATING)
         {
             return Err(AppError::InvalidInput("min_rating must be 1 to 5".into()));
+        }
+        if filter.order == TimelineOrder::Manual && filter.album.is_none() {
+            return Err(AppError::InvalidInput("the manual order needs an album".into()));
         }
         if let Some(album) = filter.album {
             let album = self.require_album(album).await?;

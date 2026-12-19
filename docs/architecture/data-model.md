@@ -187,6 +187,7 @@ erDiagram
 | `asset_locations` | `asset_locations_folder (storage_root_id, parent_path)` | folder tree and folder filter |
 | `asset_locations` | `asset_locations_sha256 (content_sha256)` | thumbnails by content, later duplicates |
 | `import_items` | `PRIMARY KEY (import_id, seq)`, `import_items_state (import_id, state, seq)`, `import_items_target (target_key) WHERE action = 'copy'` | journal in plan order; recovery; names reserved by unfinished imports (ADR 0016) |
+| `album_items` | `PRIMARY KEY (album_id, asset_id)`, `album_items_position (album_id, position, asset_id)` | membership; pages in the album's manual order (ADR 0023) |
 | `exports` | `exports_library (library_id, created_at DESC)`, `exports_status (status)` | recent exports; recovery removes unfinished export folders (ADR 0018) |
 | `duplicate_ignores` | `PRIMARY KEY (library_id, sha256)` | groups marked as intended; groups themselves are computed from `asset_locations_sha256` (ADR 0017) |
 | `search_docs` | `UNIQUE (asset_id)`; FTS5 `search_index` (trigram, diacritics removed) over `text` | text search; triggers on assets, locations, tags, albums keep it current (ADR 0020) |

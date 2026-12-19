@@ -74,6 +74,52 @@ test('an album is created and filled', async () => {
   await expect(page.getByRole('option', { name: /^photo\.avif/ })).toBeVisible();
 });
 
+test('an album keeps its own order and a cover', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'New album', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New album' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Picks');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(count(page)).toHaveText('0 items');
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  for (const name of [/^photo\.avif/, /^no-exif\.png/]) {
+    await page.getByRole('option', { name }).click();
+    await details().getByRole('combobox', { name: 'Add to album' }).selectOption({ label: 'Picks' });
+    await details().getByRole('button', { name: 'Add to album' }).click();
+  }
+  await nav.getByRole('button', { name: /^Picks/ }).click();
+  await expect(count(page)).toHaveText('2 items');
+  // Albums show their own order (as added) without sections.
+  await expect(page.getByRole('combobox', { name: 'Sort' })).toHaveValue('manual');
+  await expect(page.getByRole('combobox', { name: 'Group by' })).toBeDisabled();
+  const options = page.getByRole('listbox', { name: /^Media/ }).getByRole('option');
+  await expect(options.first()).toHaveAccessibleName(/^photo\.avif/);
+
+  // Move with a button, then back by drag and drop.
+  await page.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await details().getByRole('button', { name: 'Move to the beginning' }).click();
+  await expect(options.first()).toHaveAccessibleName(/^no-exif\.png/);
+  // Stored: still so after leaving the album and coming back.
+  await nav.getByRole('button', { name: /^All media/ }).click();
+  await nav.getByRole('button', { name: /^Picks/ }).click();
+  await expect(count(page)).toHaveText('2 items');
+  await expect(options.first()).toHaveAccessibleName(/^no-exif\.png/);
+  await page.getByRole('option', { name: /^photo\.avif/ }).dragTo(page.getByRole('option', { name: /^no-exif\.png/ }));
+  await expect(options.first()).toHaveAccessibleName(/^photo\.avif/);
+
+  // The cover: first medium by default, or the one chosen.
+  await page.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await details().getByRole('button', { name: 'Use as album cover' }).click();
+  await expect(details().getByText('Album cover', { exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: /^Picks/ }).locator('img.cover')).toHaveCount(1);
+
+  // Sorting by date is still possible, and remembered for albums.
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('newest');
+  await expect(page.getByRole('combobox', { name: 'Group by' })).toBeEnabled();
+  await expect(details().getByRole('button', { name: 'Move to the beginning' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('manual');
+});
+
 test('a smart album follows its rule', async () => {
   const nav = page.getByRole('navigation', { name: 'Library navigation' });
   await nav.getByRole('button', { name: 'New smart album' }).click();
