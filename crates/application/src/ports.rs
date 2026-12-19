@@ -614,6 +614,20 @@ pub trait ThumbnailRenderer: Send + Sync {
     /// Renders a JPEG thumbnail whose longer edge is at most `max_edge` pixels,
     /// with EXIF orientation applied exactly once, to `output`.
     async fn render(&self, file: &Path, format: MediaFormat, max_edge: u32, output: &Path) -> AppResult<()>;
+    /// Renders a photo with an edit recipe applied (EDIT-01) as a JPEG to
+    /// `output`: at most `max_edge` pixels on the longer side before the
+    /// geometry is applied, or the full resolution when `None`. The recipe is
+    /// valid. The original is only read.
+    async fn render_edit(
+        &self,
+        _file: &Path,
+        _format: MediaFormat,
+        _recipe: &imgstow_domain::EditRecipe,
+        _max_edge: Option<u32>,
+        _output: &Path,
+    ) -> AppResult<()> {
+        Err(crate::AppError::Unavailable("this renderer cannot apply edits".into()))
+    }
     /// Availability of the external tools this renderer relies on.
     async fn tools(&self) -> Vec<ToolStatus>;
 }

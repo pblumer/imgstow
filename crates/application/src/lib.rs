@@ -6,6 +6,7 @@
 
 pub mod apply_export;
 pub mod duplicates;
+pub mod edit;
 pub mod error;
 pub mod events;
 pub mod export;

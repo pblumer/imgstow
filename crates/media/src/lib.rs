@@ -14,6 +14,9 @@
 //! * Video: one representative frame chosen by FFmpeg's `thumbnail` filter
 //!   from the first frames, with the display rotation applied.
 
+pub mod edit;
+pub mod ppm;
+
 use async_trait::async_trait;
 use imgstow_application::model::ToolStatus;
 use imgstow_application::ports::ThumbnailRenderer;
@@ -26,6 +29,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// Largest picture the editor renders at full resolution: the pipeline holds
+/// two 32-bit float RGB copies (about 1.5 GB at this size).
+pub const EDIT_MAX_PIXELS: u64 = 64_000_000;
+/// JPEG quality of edit previews.
+const EDIT_PREVIEW_QUALITY: u8 = 88;
+
 /// Smallest and largest accepted thumbnail edge in pixels.
 pub const EDGE_RANGE: std::ops::RangeInclusive<u32> = 16..=4096;
 
@@ -34,6 +43,8 @@ pub struct RenderTools {
     pub vipsthumbnail: PathBuf,
     /// Reads image headers when the size is not known in-process.
     pub vipsheader: PathBuf,
+    /// Encodes edited pixels (`vips copy`).
+    pub vips: PathBuf,
     pub ffmpeg: PathBuf,
     pub timeout: Duration,
     /// Decode limits (SEC-01.3); see [`imgstow_metadata::limits`].
@@ -47,6 +58,7 @@ impl RenderTools {
         Self {
             vipsthumbnail: process::find_tool("vipsthumbnail", bundled_dir),
             vipsheader: process::find_tool("vipsheader", bundled_dir),
+            vips: process::find_tool("vips", bundled_dir),
             ffmpeg: process::find_tool("ffmpeg", bundled_dir),
             timeout: Duration::from_secs(60),
             max_image_pixels: limits::MAX_IMAGE_PIXELS,
@@ -125,6 +137,83 @@ impl MediaRenderer {
         Ok(())
     }
 
+    /// Decodes a photo with libvips (orientation applied once, converted to
+    /// sRGB, alpha dropped) into a PPM, applies the recipe in-process and
+    /// encodes the result as JPEG with libvips.
+    async fn render_edited(
+        &self,
+        file: &Path,
+        format: MediaFormat,
+        recipe: &imgstow_domain::EditRecipe,
+        max_edge: Option<u32>,
+        output: &Path,
+    ) -> AppResult<()> {
+        if format.kind() == MediaKind::Video {
+            return Err(AppError::Unsupported("videos are edited in a later version".into()));
+        }
+        if let Some(edge) = max_edge
+            && !EDGE_RANGE.contains(&edge)
+        {
+            return Err(AppError::InvalidInput(format!("preview size {edge} is out of range")));
+        }
+        let input = VipsPath::new(file)?;
+        self.check_image_limits(file, format, &input).await?;
+        let parent = output
+            .parent()
+            .ok_or_else(|| AppError::internal("invalid output path"))?;
+        let decoded = TempFile(parent.join(format!(".{}.in.ppm", imgstow_domain::JobId::new())));
+        let edited = TempFile(parent.join(format!(".{}.out.ppm", imgstow_domain::JobId::new())));
+
+        let edge = max_edge.unwrap_or(100_000);
+        let mut target = decoded.0.as_os_str().to_owned();
+        target.push("[strip]");
+        let args: Vec<OsString> = vec![
+            input.path().as_os_str().to_owned(),
+            "--size".into(),
+            format!("{edge}x{edge}>").into(),
+            "--output-profile=srgb".into(),
+            "-o".into(),
+            target,
+        ];
+        process::run_with_env(
+            &self.tools.vipsthumbnail,
+            &args,
+            limits::vips_env(format),
+            self.tools.timeout,
+        )
+        .await?;
+
+        let recipe = recipe.clone();
+        let source = decoded.0.clone();
+        let target = edited.0.clone();
+        let max_pixels = if max_edge.is_some() {
+            u64::from(edge) * u64::from(edge)
+        } else {
+            EDIT_MAX_PIXELS
+        };
+        tokio::task::spawn_blocking(move || -> AppResult<()> {
+            let bytes = std::fs::read(&source).map_err(AppError::internal)?;
+            let image = ppm::Image::from_ppm(&bytes, max_pixels)
+                .map_err(|reason| AppError::Unsupported(format!("the picture cannot be edited: {reason}")))?;
+            drop(bytes);
+            let result = edit::apply(image, &recipe);
+            std::fs::write(&target, result.to_ppm8()).map_err(AppError::internal)
+        })
+        .await
+        .map_err(AppError::internal)??;
+
+        let mut jpeg = output.as_os_str().to_owned();
+        jpeg.push(format!("[Q={EDIT_PREVIEW_QUALITY},strip]"));
+        let args: Vec<OsString> = vec!["copy".into(), edited.0.as_os_str().to_owned(), jpeg];
+        process::run(&self.tools.vips, &args, self.tools.timeout).await?;
+        match tokio::fs::metadata(output).await {
+            Ok(meta) if meta.len() > 0 => Ok(()),
+            _ => Err(AppError::Unsupported(
+                "no edited image could be produced from this file".into(),
+            )),
+        }
+    }
+
     async fn render_video(&self, file: &Path, max_edge: u32, output: &Path) -> AppResult<()> {
         let mut input = OsString::from("file:");
         input.push(file.as_os_str());
@@ -201,6 +290,17 @@ impl ThumbnailRenderer for MediaRenderer {
         }
     }
 
+    async fn render_edit(
+        &self,
+        file: &Path,
+        format: MediaFormat,
+        recipe: &imgstow_domain::EditRecipe,
+        max_edge: Option<u32>,
+        output: &Path,
+    ) -> AppResult<()> {
+        self.render_edited(file, format, recipe, max_edge, output).await
+    }
+
     async fn tools(&self) -> Vec<ToolStatus> {
         let mut out = Vec::new();
         for (name, path, args) in [
@@ -223,5 +323,14 @@ impl ThumbnailRenderer for MediaRenderer {
             });
         }
         out
+    }
+}
+
+/// Removes a temporary file when dropped (also on errors and cancellation).
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }

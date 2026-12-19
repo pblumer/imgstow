@@ -350,6 +350,23 @@ export type CameraCount = {
 
 export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged";
 
+export type Color = {
+  black_and_white?: boolean | null;
+  saturation?: number | null;
+  /**
+   * Warmer (+) or cooler (−).
+   */
+  temperature?: number | null;
+  /**
+   * Magenta (+) or green (−).
+   */
+  tint?: number | null;
+  /**
+   * Saturation that spares already saturated colours.
+   */
+  vibrance?: number | null;
+};
+
 export type CreateAlbumRequest = {
   kind: AlbumKind;
   name: string;
@@ -401,6 +418,32 @@ export type CreateUpload = {
 };
 
 /**
+ * A rectangle in normalised coordinates (0 … 1) of the straightened frame.
+ */
+export type CropRect = {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+};
+
+export type CurvePoint = {
+  x: number;
+  y: number;
+};
+
+/**
+ * Tone curves; an empty list is the identity. The end points (0,0) and (1,1)
+ * apply unless points at x = 0 or x = 1 replace them.
+ */
+export type Curves = {
+  blue?: CurvePoint[] | null;
+  green?: CurvePoint[] | null;
+  master?: CurvePoint[] | null;
+  red?: CurvePoint[] | null;
+};
+
+/**
  * Media per local capture day, in the timeline order.
  */
 export type DayCount = {
@@ -409,6 +452,21 @@ export type DayCount = {
    * `YYYY-MM-DD` (local wall-clock date of the capture).
    */
   day: string;
+};
+
+export type Detail = {
+  /**
+   * 0 … 100.
+   */
+  noise_reduction?: number | null;
+  /**
+   * 0 … 100.
+   */
+  sharpen?: number | null;
+  /**
+   * −100 (dark corners) … +100 (light corners).
+   */
+  vignette?: number | null;
 };
 
 /**
@@ -480,6 +538,30 @@ export type DuplicateSummary = {
    * Groups marked as intended.
    */
   ignored: number;
+};
+
+/**
+ * A recipe to preview on one photo.
+ */
+export type EditPreviewRequest = {
+  /**
+   * Longer edge of the decoded picture before cropping, 64 … 2048
+   * (default 1280).
+   */
+  max_edge?: number | null;
+  recipe: EditRecipe;
+};
+
+export type EditRecipe = {
+  color?: Color | null;
+  curves?: Curves | null;
+  detail?: Detail | null;
+  geometry?: Geometry | null;
+  light?: Light | null;
+  /**
+   * Format version; see [`RECIPE_VERSION`].
+   */
+  version: number;
 };
 
 /**
@@ -620,6 +702,21 @@ export type FolderPolicyKind = "any_local_folder" | "allow_list";
 export type FormatCount = {
   count: number;
   format: MediaFormat;
+};
+
+export type Geometry = {
+  crop?: CropRect | null;
+  flip_horizontal?: boolean | null;
+  flip_vertical?: boolean | null;
+  /**
+   * Clockwise quarter turns, 0 … 3.
+   */
+  quarter_turns?: number | null;
+  /**
+   * Degrees, −45 … +45; the result is cropped to the largest upright
+   * rectangle of the original aspect ratio, so no empty corners appear.
+   */
+  straighten?: number | null;
 };
 
 export type Health = {
@@ -850,6 +947,15 @@ export type Library = {
  * Identifier of a library.
  */
 export type LibraryId = string;
+
+export type Light = {
+  blacks?: number | null;
+  contrast?: number | null;
+  exposure?: number | null;
+  highlights?: number | null;
+  shadows?: number | null;
+  whites?: number | null;
+};
 
 /**
  * Configured limits, as reported with the metrics.
