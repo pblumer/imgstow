@@ -302,8 +302,13 @@ later. Order:
    time or place only there; the photo and video of a Live Photo stay in one
    folder under one name so that they pair; `.AAE` edits left out. PhotoKit
    deferred (native app and permission), the limitation stated.
-7. Own export manifests and further sources (IMP-04, IMP-01): import of
-   imgstow's own export, MTP/PTP decision.
+7. DONE — Own export manifests and further sources (IMP-04, IMP-01; ADR
+   0053): a full imgstow export is an import source; its manifest is checked,
+   only originals it lists with the same checksum are copied, media from its
+   trash are left out, and its organisation is applied afterwards by content.
+   MTP/PTP: no native access in M4; devices are imported from the folder the
+   operating system offers (GVfs/KIO, Explorer, Image Capture), as the
+   specification's honest fallback; the import dialog says how.
 8. Robustness and M4 exit report.
 
 ## Requirements
@@ -391,10 +396,10 @@ later. Order:
 
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
-| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | In Progress (local folders incl. mounted cards, browser upload and drag and drop done, ADR 0030; MTP/PTP moved to M4) |
+| IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | Done (local folders incl. mounted cards and OS-mounted devices, browser upload and drag and drop, ADR 0030; native MTP/PTP decided against for now, ADR 0053) |
 | IMP-02 | Apple Photos via PhotoKit (macOS) and exported folders | M4 | In Progress (exported folders with XMP sidecars and Live Photos done, ADR 0052; PhotoKit open) |
 | IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | In Progress (Takeout archives and extracted exports done, ADR 0051; Picker API open) |
-| IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | Planned |
+| IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | In Progress (own full exports done, ADR 0053; Immich connector after beta) |
 
 ### Identity, security, operations (§10)
 

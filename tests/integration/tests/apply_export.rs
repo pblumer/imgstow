@@ -334,3 +334,122 @@ async fn an_export_is_applied_to_another_library_by_content() {
         .await;
     assert!(matches!(not_export, Err(AppError::InvalidInput(_))), "{not_export:?}");
 }
+
+/// A full export imported into another library (IMP-04, ADR 0053): the
+/// originals are copied after the manifest check, trashed media stay out, a
+/// file the manifest does not list is refused, and the organisation follows.
+#[tokio::test]
+async fn a_full_export_is_imported_with_its_organisation() {
+    let data = tempfile::tempdir().unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let (old, out, managed) = (
+        dirs.path().join("Alt"),
+        dirs.path().join("Exports"),
+        dirs.path().join("Library"),
+    );
+    write(&old, "a.jpg", b"photo a");
+    write(&old, "b.jpg", b"photo b");
+    write(&old, "gone.jpg", b"photo in the trash");
+    fs::create_dir_all(&out).unwrap();
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let app = app_on(catalog, data.path());
+
+    let from = library_with(&app, "Alt", &old).await;
+    let items = assets(&app, from).await;
+    let by_name = |items: &[AssetSummary], name: &str| items.iter().find(|a| a.file_name == name).unwrap().clone();
+    mark(
+        &app,
+        from,
+        &by_name(&items, "a.jpg"),
+        AssetChanges {
+            rating: Some(4),
+            favorite: Some(true),
+            add_tags: vec![TagPath::new("Trips/Rome").unwrap()],
+            ..AssetChanges::default()
+        },
+    )
+    .await;
+    let album = app.create_album(from, None, AlbumKind::Album, "Rome").await.unwrap();
+    app.change_album_items(album.id, vec![by_name(&items, "b.jpg").id], vec![])
+        .await
+        .unwrap();
+    app.trash_assets(from, vec![by_name(&items, "gone.jpg").id])
+        .await
+        .unwrap();
+    let export = app.start_export(from, out.to_str().unwrap(), true, true).await.unwrap();
+    assert_eq!(wait(&app, export.job_id).await.status, JobStatus::Succeeded);
+    let export = app.get_export(export.id).await.unwrap();
+    let folder = out.join(&export.folder);
+    // A file that is not part of the export.
+    let originals = folder.join("originals");
+    let first = fs::read_dir(&originals).unwrap().flatten().next().unwrap().path();
+    fs::write(first.join("planted.jpg"), b"not exported").unwrap();
+
+    let to = app.create_library("Neu").await.unwrap().id;
+    let target = app.add_managed_folder(to, managed.to_str().unwrap()).await.unwrap().id;
+    let import = app
+        .create_import(
+            to,
+            folder.to_str().unwrap(),
+            target,
+            imgstow_application::model::ImportLayout::Flat,
+        )
+        .await
+        .unwrap();
+    assert_eq!(import.export.as_ref().unwrap().library_name, "Alt");
+    assert_eq!(
+        wait(&app, import.plan_job_id.unwrap()).await.status,
+        JobStatus::CompletedWithErrors
+    );
+    let planned = app.get_import(import.id).await.unwrap();
+    assert_eq!((planned.summary.to_copy, planned.summary.unreadable), (2, 1));
+    assert_eq!(planned.export.as_ref().unwrap().trashed, 1);
+    let started = app.start_import(import.id).await.unwrap();
+    assert_eq!(
+        wait(&app, started.copy_job_id.unwrap()).await.status,
+        JobStatus::Succeeded
+    );
+
+    // The organisation follows in its own job.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let applied = loop {
+        let jobs = app.list_jobs(to, 20).await.unwrap();
+        if let Some(job) = jobs
+            .iter()
+            .find(|j| j.kind == imgstow_application::model::JobKind::ApplyExport && j.status.is_terminal())
+        {
+            break job.clone();
+        }
+        assert!(Instant::now() < deadline, "the export was not applied");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    // The trashed medium was left out, so the export finds it missing.
+    assert_eq!(applied.status, JobStatus::CompletedWithErrors, "{applied:?}");
+    assert_eq!((applied.added, applied.missing), (1, 1), "{applied:?}");
+    let items = assets(&app, to).await;
+    let mut names: Vec<_> = items.iter().map(|a| a.file_name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["a.jpg", "b.jpg"]);
+    let a = by_name(&items, "a.jpg");
+    assert_eq!((a.rating, a.favorite), (4, true));
+    let albums = app.list_albums(to).await.unwrap();
+    let rome = albums.iter().find(|a| a.name == "Rome").unwrap();
+    assert_eq!(rome.count, 1);
+
+    // A metadata export holds no media: refused with a hint.
+    let meta = app
+        .start_export(from, out.to_str().unwrap(), false, false)
+        .await
+        .unwrap();
+    wait(&app, meta.job_id).await;
+    let meta = app.get_export(meta.id).await.unwrap();
+    let refused = app
+        .create_import(
+            to,
+            out.join(&meta.folder).to_str().unwrap(),
+            target,
+            imgstow_application::model::ImportLayout::Flat,
+        )
+        .await;
+    assert!(matches!(refused, Err(AppError::InvalidInput(_))), "{refused:?}");
+}

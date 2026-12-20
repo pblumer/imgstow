@@ -598,7 +598,7 @@ fn group_changes(changes: Vec<(AssetVersion, AssetChanges)>) -> Vec<(AssetChange
 
 impl App {
     /// Reads an export folder and checks it against its manifest.
-    async fn load_export(&self, folder: &str) -> AppResult<LoadedExport> {
+    pub(crate) async fn load_export(&self, folder: &str) -> AppResult<LoadedExport> {
         let dir = self.inner.storage.resolve_folder(folder).await?;
         self.check_folder_policy(&dir)?;
         let storage = &self.inner.storage;

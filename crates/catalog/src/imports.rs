@@ -17,7 +17,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 macro_rules! import_columns {
     () => {
         "id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id, message, created_at,
-         source_kind, media_root, extract_dir, archives, takeout_trashed"
+         source_kind, media_root, extract_dir, archives, takeout_trashed, export_manifest, export_library"
     };
 }
 
@@ -41,6 +41,15 @@ fn import_from_row(row: &SqliteRow) -> AppResult<Import> {
         takeout,
         media_root: get(row, "media_root")?,
         extract_dir: get(row, "extract_dir")?,
+        export: get::<Option<String>>(row, "export_library")?
+            .map(|library_name| -> AppResult<_> {
+                Ok(imgstow_application::export_import::ImportedExport {
+                    library_name,
+                    trashed: ucount("takeout_trashed", get(row, "takeout_trashed")?)?,
+                })
+            })
+            .transpose()?,
+        export_manifest: get(row, "export_manifest")?,
         layout: get_enum(row, "layout", ImportLayout::parse)?,
         status: get_enum(row, "status", ImportStatus::parse)?,
         plan_job_id: get_opt_id(row, "plan_job_id")?,
@@ -55,8 +64,9 @@ pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
     let now = now();
     sqlx::query(
         "INSERT INTO imports (id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id,
-                              message, created_at, updated_at, source_kind, media_root, extract_dir, archives)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                              message, created_at, updated_at, source_kind, media_root, extract_dir, archives,
+                              export_manifest, export_library)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
     )
     .bind(import.id.to_string())
     .bind(import.library_id.to_string())
@@ -73,6 +83,8 @@ pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
     .bind(&import.media_root)
     .bind(&import.extract_dir)
     .bind(count(import.takeout.as_ref().map_or(0, |t| t.archives)))
+    .bind(&import.export_manifest)
+    .bind(import.export.as_ref().map(|e| e.library_name.as_str()))
     .execute(pool)
     .await
     .map_err(db_err)?;
