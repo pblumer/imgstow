@@ -15,7 +15,11 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn have(tool: &str) -> bool {
-    let arg = if tool.starts_with("ff") { "-version" } else { "--version" };
+    let arg = if tool.starts_with("ff") {
+        "-version"
+    } else {
+        "--version"
+    };
     let present = Command::new(tool).arg(arg).output().is_ok_and(|o| o.status.success());
     if !present {
         assert!(
