@@ -6,10 +6,11 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: milestone M1 (library) complete on Linux, not ready for everyday use.**
+> **Status: milestone M2 (photo) complete on Linux, not ready for everyday use.**
 > imgstow can reference and import folders, organize, search and export a library of
-> 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)). Editing,
-> video work, S3, multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
+> 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)), and edit
+> photos non-destructively and export them (see the [M2 exit report](docs/planning/m2-exit-report.md)).
+> Video work, S3, multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today
@@ -38,6 +39,17 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Thumbnails via libvips (photos, HEIC/AVIF) and FFmpeg (video posters), cached on disk.
 - Timeline and real folder tree, a virtualized grid with keyboard navigation, and a
   details panel.
+- A viewer with full screen, zoom, filmstrip, slideshow, two media side by side and
+  video playback.
+- A non-destructive photo editor: crop, straighten, light, colour, curves, details and
+  vignette, with a live histogram, before/after, undo and redo across restarts, and
+  several variants per photo. Presets can be shared as files and applied to many photos.
+- Export of edited photos as JPEG, PNG, TIFF or WebP (size, quality, 16 bit, sRGB, GPS
+  removable); originals are never written.
+- Ratings, flags and tags are kept in XMP sidecars of managed folders, merged with what
+  other programs wrote.
+- Similar photos (bursts, small edits) by perceptual hash, and a map of the photos with a
+  position: offline by default, OpenStreetMap or swisstopo only after you choose one.
 - English and German (Switzerland). Light, dark and system themes.
 - Local API on loopback only, with a session cookie, Host/Origin checks and OpenAPI 3.1.
 
