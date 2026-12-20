@@ -21,6 +21,9 @@ pub enum CaptureTimeSource {
     /// `photoTakenTime` of a Google Takeout JSON sidecar, when the original
     /// had no time of its own (ADR 0051).
     Takeout,
+    /// `exif:DateTimeOriginal` or `photoshop:DateCreated` of an XMP sidecar,
+    /// for example a time changed in Apple Photos (ADR 0052).
+    XmpSidecar,
 }
 
 impl CaptureTimeSource {
@@ -32,6 +35,7 @@ impl CaptureTimeSource {
             Self::FileModified => "file_modified",
             Self::Cataloged => "cataloged",
             Self::Takeout => "takeout",
+            Self::XmpSidecar => "xmp_sidecar",
         }
     }
 
@@ -43,6 +47,7 @@ impl CaptureTimeSource {
             "file_modified" => Self::FileModified,
             "cataloged" => Self::Cataloged,
             "takeout" => Self::Takeout,
+            "xmp_sidecar" => Self::XmpSidecar,
             _ => return None,
         })
     }
@@ -73,6 +78,34 @@ impl CaptureTime {
             return None;
         }
         let offset = offset.and_then(|o| UtcOffset::parse(o.trim().trim_end_matches('\0'), OFFSET_FMT).ok());
+        Some(Self { local, offset, source })
+    }
+
+    /// Parses an XMP date (ISO 8601): `YYYY-MM-DDThh:mm`, optional seconds and
+    /// fraction, optional `Z` or `±hh:mm`. Dates without a time are too vague
+    /// for a capture time and give `None`.
+    pub fn from_xmp(value: &str, source: CaptureTimeSource) -> Option<Self> {
+        let value = value.trim();
+        let (date, rest) = value.split_once('T')?;
+        let (clock, offset) = match rest.find(['Z', '+', '-']) {
+            Some(at) => (&rest[..at], Some(&rest[at..])),
+            None => (rest, None),
+        };
+        let clock = clock.split('.').next()?;
+        let clock = match clock.len() {
+            5 => format!("{clock}:00"),
+            8 => clock.to_owned(),
+            _ => return None,
+        };
+        let local = PrimitiveDateTime::parse(&format!("{date}T{clock}"), LOCAL_FMT).ok()?;
+        if local.year() < 1826 {
+            return None;
+        }
+        let offset = match offset {
+            None => None,
+            Some("Z") => Some(UtcOffset::UTC),
+            Some(o) => Some(UtcOffset::parse(o, OFFSET_FMT).ok()?),
+        };
         Some(Self { local, offset, source })
     }
 
@@ -123,6 +156,31 @@ impl CaptureTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_xmp_dates() {
+        let s = CaptureTimeSource::XmpSidecar;
+        let t = CaptureTime::from_xmp("2019-06-03T18:15:00+02:00", s).unwrap();
+        assert_eq!(
+            (t.local_string(), t.offset_string()),
+            ("2019-06-03T18:15:00".into(), Some("+02:00".into()))
+        );
+        let t = CaptureTime::from_xmp("2019-06-03T18:15", s).unwrap();
+        assert_eq!((t.local_string(), t.offset), ("2019-06-03T18:15:00".into(), None));
+        let t = CaptureTime::from_xmp("2019-06-03T18:15:00.25Z", s).unwrap();
+        assert_eq!(t.offset, Some(UtcOffset::UTC));
+        let t = CaptureTime::from_xmp("2019-06-03T18:15:00-05:00", s).unwrap();
+        assert_eq!(t.offset_string().as_deref(), Some("-05:00"));
+        for bad in [
+            "2019-06-03",
+            "1800-01-01T00:00:00",
+            "2019-13-03T18:15:00",
+            "x",
+            "2019-06-03T18:15:00+2",
+        ] {
+            assert!(CaptureTime::from_xmp(bad, s).is_none(), "{bad}");
+        }
+    }
 
     #[test]
     fn parses_exif_with_and_without_offset() {

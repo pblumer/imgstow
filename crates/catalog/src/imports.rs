@@ -178,8 +178,8 @@ pub async fn insert_items(pool: &SqlitePool, id: ImportId, items: &[NewImportIte
         sqlx::query(
             "INSERT INTO import_items
                (import_id, seq, id, source_path, format, size_bytes, modified_at_ns, sha256, capture_local, action,
-                duplicate_of, target_path, target_key, renamed, state, message)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                duplicate_of, target_path, target_key, renamed, state, message, sidecar_path)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         )
         .bind(&id)
         .bind(count(item.seq))
@@ -197,6 +197,7 @@ pub async fn insert_items(pool: &SqlitePool, id: ImportId, items: &[NewImportIte
         .bind(item.renamed)
         .bind(state.as_str())
         .bind(&item.message)
+        .bind(item.sidecar.as_ref().map(RelativeMediaPath::as_str))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -257,7 +258,7 @@ pub async fn pending_items(
     limit: u32,
 ) -> AppResult<Vec<JournalItem>> {
     let rows = sqlx::query(
-        "SELECT seq, id, source_path, format, size_bytes, sha256, target_path, state
+        "SELECT seq, id, source_path, format, size_bytes, sha256, target_path, state, sidecar_path
            FROM import_items
           WHERE import_id = ?1 AND action = 'copy' AND state IN ('planned', 'staged', 'published') AND seq > ?2
           ORDER BY seq LIMIT ?3",
@@ -280,6 +281,9 @@ pub async fn pending_items(
                 sha256: get(row, "sha256")?,
                 target_path: parse_path("target_path", get(row, "target_path")?)?,
                 state: get_enum(row, "state", ImportItemState::parse)?,
+                sidecar: get::<Option<String>>(row, "sidecar_path")?
+                    .map(|p| parse_path("sidecar_path", p))
+                    .transpose()?,
             })
         })
         .collect()
@@ -415,6 +419,14 @@ pub async fn summary(pool: &SqlitePool, id: ImportId) -> AppResult<ImportSummary
             .then_with(|| a.format.as_str().cmp(b.format.as_str()))
     });
     s.formats = formats;
+    let sidecars: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM import_items WHERE import_id = ?1 AND action = 'copy' AND sidecar_path IS NOT NULL",
+    )
+    .bind(&id)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    s.sidecars = ucount("sidecars", sidecars)?;
     Ok(s)
 }
 

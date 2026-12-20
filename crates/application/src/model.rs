@@ -103,7 +103,7 @@ pub struct ExtractedMetadata {
 /// or into an XMP sidecar next to it (LIB-04.1, ADR 0021). Kept apart from the
 /// catalog's own organisation: it is read again when the file or the sidecar
 /// changes and never overwrites ratings or tags made in imgstow.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DescriptiveMetadata {
     pub title: Option<String>,
     pub description: Option<String>,
@@ -114,6 +114,11 @@ pub struct DescriptiveMetadata {
     pub keywords: Vec<String>,
     /// Rating as written by other programs: -1 (rejected) to 5, 0 for none.
     pub rating: Option<i8>,
+    /// Capture time and position of an XMP sidecar (ADR 0052). Used only from
+    /// sidecars, where they replace the file's (Apple Photos writes a changed
+    /// time or place only there); embedded values are ignored.
+    pub taken: Option<imgstow_domain::CaptureTime>,
+    pub position: Option<(f64, f64)>,
 }
 
 impl DescriptiveMetadata {
@@ -131,6 +136,8 @@ impl DescriptiveMetadata {
                 other.keywords
             },
             rating: other.rating.or(self.rating),
+            taken: other.taken.or(self.taken),
+            position: other.position.or(self.position),
         }
     }
 }
@@ -1265,6 +1272,8 @@ pub struct ImportSummary {
     pub unreadable: u64,
     pub committed: u64,
     pub failed: u64,
+    /// Files to copy with an XMP sidecar that comes along (ADR 0052).
+    pub sidecars: u64,
     /// File formats with their counts, most frequent first.
     pub formats: Vec<FormatCount>,
 }
@@ -1356,6 +1365,8 @@ pub struct NewImportItem {
     pub target_path: Option<RelativeMediaPath>,
     pub renamed: bool,
     pub message: Option<String>,
+    /// XMP sidecar next to the source file, taken along (ADR 0052).
+    pub sidecar: Option<RelativeMediaPath>,
 }
 
 /// An item the copy job works on, with what the journal needs.
@@ -1369,6 +1380,7 @@ pub struct JournalItem {
     pub sha256: String,
     pub target_path: RelativeMediaPath,
     pub state: ImportItemState,
+    pub sidecar: Option<RelativeMediaPath>,
 }
 
 /// A tag with the number of assets carrying it directly.

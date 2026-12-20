@@ -244,7 +244,7 @@ enum Moved {
 
 /// The sidecar name for a medium at `target`, named like the source's:
 /// `<name>.xmp` stays `<name>.xmp`, `<stem>.xmp` stays `<stem>.xmp`.
-fn target_sidecar(
+pub(crate) fn target_sidecar(
     source: &RelativeMediaPath,
     sidecar: &RelativeMediaPath,
     target: &RelativeMediaPath,

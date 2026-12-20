@@ -385,7 +385,7 @@ export type CameraCount = {
   model: string;
 };
 
-export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged" | "takeout";
+export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged" | "takeout" | "xmp_sidecar";
 
 export type Color = {
   black_and_white?: boolean | null;
@@ -998,6 +998,10 @@ export type ImportSummary = {
    * Files to copy under a changed name because the name was taken.
    */
   renamed: number;
+  /**
+   * Files to copy with an XMP sidecar that comes along (ADR 0052).
+   */
+  sidecars: number;
   /**
    * Files to copy and their size.
    */
