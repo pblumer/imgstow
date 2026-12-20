@@ -1,0 +1,106 @@
+// Videos (M3, ADR 0042): container and codecs decide how a video plays. A MOV
+// with H.264 plays from the original, an MKV with HEVC is converted on the
+// server into a WebM preview that the browser really plays, and a broken
+// file says why it cannot be played. Files in the folder stay untouched.
+import { cpSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Page } from '@playwright/test';
+import { count, setUpLibrary, snapshot, startServer, type Server } from '../support/server';
+
+test.describe.configure({ mode: 'serial' });
+
+let server: Server;
+let page: Page;
+let before: Record<string, string>;
+
+test.beforeAll(async ({ browser }) => {
+  server = await startServer();
+  page = await browser.newPage();
+  await setUpLibrary(page, server);
+  const fixtures = fileURLToPath(new URL('../../fixtures/media/', import.meta.url));
+  mkdirSync(join(server.media, 'Clips'));
+  for (const name of ['video-h264.mov', 'video-hevc.mkv', 'video-truncated.mov']) {
+    cpSync(join(fixtures, name), join(server.media, 'Clips', name));
+  }
+  before = snapshot(server.media);
+  await page.getByRole('navigation', { name: 'Library navigation' }).getByRole('button', { name: 'Scan media again' }).click();
+  await expect(count(page)).toHaveText('11 items', { timeout: 30_000 });
+});
+
+test.afterAll(async () => {
+  await page.close();
+  await server.stop();
+});
+
+const viewer = () => page.getByRole('dialog', { name: 'Viewer' });
+const grid = () => page.locator('[role="listbox"][aria-multiselectable="true"]');
+const details = () => page.getByRole('complementary', { name: 'Details' });
+
+async function open(name: RegExp) {
+  await grid().getByRole('option', { name }).dblclick();
+  await expect(viewer()).toBeVisible();
+}
+
+async function close() {
+  await page.keyboard.press('Escape');
+  await expect(viewer()).toBeHidden();
+}
+
+/** Plays a moment of the video in the browser and returns its duration. */
+async function played(video: ReturnType<Page['locator']>): Promise<number> {
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 15_000 }).toBeGreaterThan(1);
+  return video.evaluate(async (v: HTMLVideoElement) => {
+    v.muted = true;
+    await v.play();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    v.pause();
+    return v.duration;
+  });
+}
+
+test('the details show how a video is played', async () => {
+  await grid().getByRole('option', { name: /^video-hevc\.mkv/ }).click();
+  await expect(details()).toContainText('hevc / aac');
+  await expect(details()).toContainText('converted preview');
+  await grid().getByRole('option', { name: /^video-h264\.mov/ }).click();
+  await expect(details()).toContainText('original file');
+});
+
+test('a MOV with H.264 plays from the original', async () => {
+  await open(/^video-h264\.mov/);
+  const video = viewer().locator('video');
+  await expect(video).toHaveAttribute('data-playback', 'original');
+  await expect(video).toHaveAttribute('src', /\/video$/);
+  expect(await played(video)).toBeCloseTo(1, 0);
+  await close();
+});
+
+test('an MKV with HEVC is converted on the server and plays', async () => {
+  await open(/^video-hevc\.mkv/);
+  const video = viewer().locator('video');
+  // The conversion of a one-second clip is quick; its progress may flash by.
+  await expect(video).toHaveAttribute('data-playback', 'converted', { timeout: 30_000 });
+  await expect(video).toHaveAttribute('src', /\/video-preview\/file$/);
+  const src = new URL((await video.getAttribute('src'))!, page.url()).href;
+  const response = await page.request.get(src, { headers: { Range: 'bytes=0-3' } });
+  expect(response.status()).toBe(206);
+  expect(response.headers()['content-type']).toBe('video/webm');
+  expect(await played(video)).toBeCloseTo(1, 0);
+  await close();
+  // Opened again, the cached preview plays at once.
+  await open(/^video-hevc\.mkv/);
+  await expect(viewer().locator('video')).toHaveAttribute('data-playback', 'converted');
+  await close();
+});
+
+test('a broken video says why it cannot be played', async () => {
+  await open(/^video-truncated\.mov/);
+  await expect(viewer().getByRole('status')).toContainText('This file cannot be read as a video.');
+  await expect(viewer().locator('video')).toHaveCount(0);
+  await close();
+});
+
+test('originals are untouched', () => {
+  expect(snapshot(server.media)).toEqual(before);
+});

@@ -24,6 +24,7 @@ use imgstow_application::model::{
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_application::model::{GeoArea, MapSettings, MapTiles, MapView, SimilarLevel, SimilarPage, SimilarSummary};
 use imgstow_application::photo_export::PhotoExportRequest;
+use imgstow_application::video_preview::VideoPreviewState;
 use imgstow_domain::{
     AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
     TagPath,
@@ -1972,8 +1973,15 @@ pub async fn video(
     ApiPath(asset): ApiPath<AssetId>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
+    stream_video(state.app.playable_video(asset).await?, &headers).await
+}
+
+/// Streams a video file with byte ranges so the player can seek.
+async fn stream_video(
+    video: imgstow_application::thumbnails::PlayableVideo,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
-    let video = state.app.playable_video(asset).await?;
     let size = video.size;
     let range = headers
         .get(header::RANGE)
@@ -2064,4 +2072,84 @@ mod range_tests {
         }
         assert_eq!(byte_range("bytes=0-", 0), None);
     }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct VideoPreviewQuery {
+    /// Start again after a failed conversion (default false).
+    #[serde(default)]
+    pub retry: bool,
+}
+
+/// State of the converted preview of a video (VID-01.1, ADR 0042).
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/video-preview", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, body = VideoPreviewState),
+        (status = 400, body = ErrorBody, description = "Not a video"),
+        (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody, description = "No reachable copy"),
+    ),
+    security(("session" = [])))]
+pub async fn video_preview(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+) -> ApiResult<Json<VideoPreviewState>> {
+    Ok(Json(state.app.video_preview(asset).await?))
+}
+
+/// Starts converting a video into a playable preview (WebM with VP9 and
+/// Opus) in the background, unless it is ready, running or failed. One
+/// conversion runs at a time; the others wait.
+#[utoipa::path(post, path = "/api/v1/assets/{asset_id}/video-preview", tag = "assets",
+    params(("asset_id" = AssetId, Path), VideoPreviewQuery),
+    responses(
+        (status = 200, body = VideoPreviewState),
+        (status = 400, body = ErrorBody, description = "Not a video"),
+        (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody, description = "No reachable copy"),
+    ),
+    security(("session" = [])))]
+pub async fn start_video_preview(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    ApiQuery(query): ApiQuery<VideoPreviewQuery>,
+) -> ApiResult<Json<VideoPreviewState>> {
+    Ok(Json(state.app.start_video_preview(asset, query.retry).await?))
+}
+
+/// Stops a queued or running conversion; nothing is kept.
+#[utoipa::path(delete, path = "/api/v1/assets/{asset_id}/video-preview", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, body = VideoPreviewState),
+        (status = 400, body = ErrorBody, description = "Not a video"),
+        (status = 404, body = ErrorBody),
+    ),
+    security(("session" = [])))]
+pub async fn cancel_video_preview(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+) -> ApiResult<Json<VideoPreviewState>> {
+    Ok(Json(state.app.cancel_video_preview(asset).await?))
+}
+
+/// The converted preview (WebM) with byte ranges, once it is ready.
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/video-preview/file", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, content_type = "video/webm", body = ImageBytes),
+        (status = 206, description = "The requested byte range"),
+        (status = 404, body = ErrorBody, description = "Not converted yet"),
+        (status = 416, description = "The range is outside the file"),
+    ),
+    security(("session" = [])))]
+pub async fn video_preview_file(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    stream_video(state.app.video_preview_file(asset).await?, &headers).await
 }

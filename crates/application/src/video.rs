@@ -96,6 +96,46 @@ pub fn original_content_type(format: MediaFormat) -> Option<&'static str> {
     }
 }
 
+/// Longer edge of converted previews in pixels (720p for 16:9); videos are
+/// never enlarged.
+pub const VIDEO_PREVIEW_EDGE: u32 = 1280;
+
+/// What a converted preview is made from (ADR 0042).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoPreviewRequest {
+    /// Longer edge of the preview; smaller videos keep their size.
+    pub max_edge: u32,
+    /// Duration of the original from the probe, for progress and the time
+    /// limit.
+    pub duration_ms: Option<u64>,
+    /// Keep the first audio stream (false when it has no decoder).
+    pub audio: bool,
+}
+
+/// Time limit of a conversion: generous for short clips, proportional for
+/// long ones, never unbounded.
+pub fn conversion_time_limit(duration_ms: Option<u64>) -> std::time::Duration {
+    const MIN: u64 = 120;
+    const MAX: u64 = 12 * 3600;
+    let secs = duration_ms.map_or(MAX / 4, |ms| (ms / 1000).saturating_mul(8));
+    std::time::Duration::from_secs(secs.clamp(MIN, MAX))
+}
+
+/// Progress of a conversion from FFmpeg's `-progress` output: the share of
+/// `duration_ms` reached by `out_time_us`, `Some(1.0)` at `progress=end`.
+pub fn progress_from_line(line: &str, duration_ms: Option<u64>) -> Option<f32> {
+    let (key, value) = line.trim().split_once('=')?;
+    match key {
+        "progress" if value == "end" => Some(1.0),
+        "out_time_us" | "out_time_ms" => {
+            let reached: u64 = value.parse().ok()?;
+            let total = duration_ms.filter(|d| *d > 0)? * 1000;
+            Some((reached as f64 / total as f64).clamp(0.0, 0.99) as f32)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +181,19 @@ mod tests {
         let info = video_info(MediaFormat::Mkv, Some("hevc"), None, None);
         assert_eq!(info.playback, VideoPlayback::Converted);
         assert!(info.missing_decoders.is_empty());
+    }
+
+    #[test]
+    fn progress_and_time_limits_follow_the_duration() {
+        assert_eq!(progress_from_line("out_time_us=5000000", Some(10_000)), Some(0.5));
+        assert_eq!(progress_from_line("out_time_us=99000000", Some(10_000)), Some(0.99));
+        assert_eq!(progress_from_line("out_time_us=N/A", Some(10_000)), None);
+        assert_eq!(progress_from_line("out_time_us=5", None), None);
+        assert_eq!(progress_from_line("progress=end", None), Some(1.0));
+        assert_eq!(progress_from_line("progress=continue", None), None);
+        assert_eq!(conversion_time_limit(Some(1_000)).as_secs(), 120);
+        assert_eq!(conversion_time_limit(Some(3_600_000)).as_secs(), 8 * 3600);
+        assert_eq!(conversion_time_limit(Some(u64::MAX)).as_secs(), 12 * 3600);
+        assert_eq!(conversion_time_limit(None).as_secs(), 3 * 3600);
     }
 }

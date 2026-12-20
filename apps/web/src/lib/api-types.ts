@@ -1776,3 +1776,20 @@ export type VideoInfo = {
  * How the viewer plays a video.
  */
 export type VideoPlayback = "original" | "converted" | "unavailable";
+
+/**
+ * State of a video's converted preview.
+ */
+export type VideoPreviewState = {
+  error?: string | null;
+  /**
+   * 0 to 1 while converting, when the duration is known.
+   */
+  progress?: number | null;
+  status: VideoPreviewStatus;
+};
+
+/**
+ * Where a converted preview stands.
+ */
+export type VideoPreviewStatus = "missing" | "queued" | "converting" | "ready" | "failed";

@@ -76,6 +76,11 @@ pub(crate) struct Inner {
     pub(crate) similar_generation: std::sync::atomic::AtomicU64,
     /// Groups per library and level, with the generation they were made at.
     pub(crate) similar_cache: Mutex<HashMap<(LibraryId, crate::model::SimilarLevel), crate::similar::CachedClusters>>,
+    /// Converted video previews queued, running or failed for a passing
+    /// reason, by library and content (ADR 0042).
+    pub(crate) video_previews: Mutex<HashMap<String, crate::video_preview::Conversion>>,
+    /// One video conversion at a time.
+    pub(crate) video_slots: Arc<Semaphore>,
 }
 
 /// Cloneable handle to the application.
@@ -117,6 +122,8 @@ impl App {
                 tile_origin: std::sync::RwLock::new(None),
                 similar_generation: std::sync::atomic::AtomicU64::new(0),
                 similar_cache: Mutex::new(HashMap::new()),
+                video_previews: Mutex::new(HashMap::new()),
+                video_slots: Arc::new(Semaphore::new(1)),
             }),
         }
     }

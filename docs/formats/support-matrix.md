@@ -39,11 +39,11 @@ which the installed FFmpeg has no decoder.
 
 | Container | Codecs in the fixture | Duration, codecs, capture time | Poster frame | Playback | Status |
 | --- | --- | --- | --- | --- | --- |
-| MP4 (mp4, m4v) | H.264 / AAC, also with rotation, GPS and 10-bit H.264 | yes | yes, rotation applied | original | Verified |
+| MP4 (mp4, m4v) | H.264 / AAC, also with rotation, GPS and 10-bit H.264 | yes | yes, rotation applied | original; converted preview when the browser fails (10 bits) | Verified |
 | QuickTime (mov) | H.264 / AAC with Apple creation date and offset | yes | yes | original (served as MP4) | Verified |
 | WebM (webm) | VP9 / Opus | yes | yes | original | Verified |
-| Matroska (mkv) | HEVC / AAC | yes | yes | converted preview | Verified (conversion: M3 step 2) |
-| AVI (avi) | MJPEG / PCM | yes | yes | converted preview | Verified (conversion: M3 step 2) |
+| Matroska (mkv) | HEVC / AAC | yes | yes | converted preview (WebM, VP9/Opus) | Verified, played in Chromium |
+| AVI (avi) | MJPEG / PCM | yes | yes | converted preview (WebM, VP9/Opus) | Verified |
 
 Other codecs in these containers are read when the installed FFmpeg decodes
 them; they are not covered by a fixture. A truncated or unreadable video stays
@@ -54,4 +54,6 @@ cataloged with a placeholder and cannot be played.
 - `crates/metadata/tests/fixtures.rs`: `format_matrix_reads_size_orientation_and_capture_time`, plus the JPEG, PNG and AVIF tests.
 - `crates/media/tests/render.rs`: `format_matrix_renders_thumbnails_and_edits`, `heif_family_png_and_bracket_names`, `jpeg_orientation_is_applied_exactly_once`, `video_poster_frame_respects_rotation`, `video_format_matrix_renders_poster_frames`.
 - `crates/metadata/tests/fixtures.rs`: `video_format_matrix_reads_container_and_codecs`.
-- `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`.
+- `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`, `converted_previews_play_what_browsers_cannot`, `conversions_queue_cancel_fail_and_retry`.
+- `crates/media/tests/render.rs`: `converted_previews_are_vp9_webm_and_can_be_cancelled`.
+- E2E `tests/e2e/specs/14-video.spec.ts`: MOV from the original, MKV converted and played in Chromium.

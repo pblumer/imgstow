@@ -208,7 +208,7 @@ cancel/retry/resource tests. Order:
    container; decoders of the installed FFmpeg detected and missing ones named in the
    details; each video is played from its original, from a converted preview or not
    at all; MOV originals are served as MP4.
-2. Converted previews (VID-01.1, VID-01.3): WebM with VP9 and Opus for every video the
+2. DONE — Converted previews (VID-01.1, VID-01.3, ADR 0042): WebM with VP9 and Opus for every video the
    browser cannot play, made in the background with progress, cancel, time limit,
    thread and size limits and a checked result, cached with the thumbnails; the
    viewer falls back to it when the browser fails on an original.
@@ -294,9 +294,9 @@ cancel/retry/resource tests. Order:
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); pairs open (M3 step 5) |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
-| VID-01.1 | Video playback with compatible previews | M3 | | In Progress: originals played when browsers support container and codecs (ADR 0042); converted previews open (M3 step 2) |
+| VID-01.1 | Video playback with compatible previews | M3 | | Verified: originals played when browsers support container and codecs, converted WebM/VP9 previews otherwise or when the browser fails (ADR 0042) |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
-| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |
+| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts; preview conversion with progress, cancel, proportional time limit, thread/pixel/size limits, one at a time, ffprobe check, retry (ADR 0042); export conversion open (M3 step 4) |
 
 ### Storage (§8)
 

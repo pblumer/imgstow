@@ -28,7 +28,7 @@ whose codec cannot be decoded must be reported as such, not fail silently.
     original is streamed with byte ranges. MOV is served as `video/mp4`,
     which it is compatible with.
   - `converted`: every other decodable video. It gets a converted preview
-    (step 2 of M3).
+    (see below).
   - `unavailable`: the video codec has no decoder, or the file could not be
     read as a video (no codec known). The poster or a placeholder is shown.
 - **Decoders are detected, not assumed.** At start the renderer reads
@@ -45,6 +45,32 @@ whose codec cannot be decoded must be reported as such, not fail silently.
   an LGPL-only FFmpeg build. H.264 would need x264 (GPL), which the
   distribution build must not contain. Every target browser and web view
   plays VP9 in WebM.
+
+### Converted previews (M3 step 2)
+
+- **On demand, in the background.** The viewer asks for a preview
+  (`POST /assets/{id}/video-preview`) when the original is not playable or
+  the browser fails on it, polls its state (`queued`, `converting` with
+  progress, `ready`, `failed`) and plays `…/video-preview/file` with byte
+  ranges. The viewer offers «Cancel» and, after a failure, «Try again».
+- **One conversion at a time.** Others wait in a queue and can be cancelled
+  there before FFmpeg starts.
+- **Limits.** VP9 at realtime speed (`-cpu-used 8`, constant quality 36),
+  Opus 96 kbit/s stereo; longer edge at most 1280 pixels, never enlarged; two
+  threads; `-max_pixels` on decode; at most 4 GiB of output; a time limit of
+  eight times the duration (at least 2 minutes, at most 12 hours). Progress
+  comes from `-progress pipe:1`; a cancel kills FFmpeg at once.
+- **Checked result.** ffprobe must find a VP9 stream no larger than asked for
+  and the duration of the original within half a second or 2 %. Only then is
+  the hidden temporary file renamed into the cache.
+- **Failures.** A content failure (FFmpeg or the check refuses) is remembered
+  per generator like a failed thumbnail and shown until «Try again». A time
+  limit or a missing tool is shown until the next attempt but never
+  remembered; a cancel leaves nothing behind. A missing audio decoder gives
+  a silent preview.
+- **Cache.** Previews live with the thumbnails
+  (`<cache>/<library>/thumbnails/<shard>/<sha256>-video-1280.webm`), count
+  towards the cache budget and are evicted least recently used first.
 
 ## Alternatives considered
 
@@ -63,3 +89,5 @@ whose codec cannot be decoded must be reported as such, not fail silently.
   `video/quicktime`, which some browsers refuse).
 - The decoder list depends on the installed FFmpeg; tests check it against
   the fixtures of the format matrix.
+- A long video takes a while to convert the first time; it plays at once
+  afterwards. Conversions are not jobs in the history: they are a cache.

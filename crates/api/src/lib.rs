@@ -183,6 +183,13 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/assets/{asset_id}/thumbnail", get(routes::thumbnail))
         .route("/assets/{asset_id}/preview", get(routes::preview))
         .route("/assets/{asset_id}/video", get(routes::video))
+        .route(
+            "/assets/{asset_id}/video-preview",
+            get(routes::video_preview)
+                .post(routes::start_video_preview)
+                .delete(routes::cancel_video_preview),
+        )
+        .route("/assets/{asset_id}/video-preview/file", get(routes::video_preview_file))
         .route("/assets/{asset_id}/edit-preview", post(routes::edit_preview))
         .route(
             "/assets/{asset_id}/edits",

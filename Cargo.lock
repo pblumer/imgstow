@@ -1864,6 +1864,7 @@ dependencies = [
  "imgstow-metadata",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -1883,6 +1884,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 

@@ -121,6 +121,10 @@ use utoipa::{Modify, OpenApi};
         routes::thumbnail,
         routes::preview,
         routes::video,
+        routes::video_preview,
+        routes::start_video_preview,
+        routes::cancel_video_preview,
+        routes::video_preview_file,
         routes::edit_preview,
     ),
     components(schemas(

@@ -21,6 +21,7 @@ use async_trait::async_trait;
 use imgstow_application::model::ToolStatus;
 use imgstow_application::photo_export::{PhotoEncoding, PhotoFormat};
 use imgstow_application::ports::ThumbnailRenderer;
+use imgstow_application::video::{VideoPreviewRequest, conversion_time_limit, progress_from_line};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{MediaFormat, MediaKind};
 use imgstow_metadata::limits;
@@ -29,6 +30,7 @@ use imgstow_metadata::process::{self, VipsPath};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// Largest picture the editor renders at full resolution: the pipeline holds
 /// two 32-bit float RGB copies (about 1.5 GB at this size).
@@ -47,6 +49,8 @@ pub struct RenderTools {
     /// Encodes edited pixels (`vips copy`).
     pub vips: PathBuf,
     pub ffmpeg: PathBuf,
+    /// Checks converted videos (VID-01.3).
+    pub ffprobe: PathBuf,
     pub timeout: Duration,
     /// Decode limits (SEC-01.3); see [`imgstow_metadata::limits`].
     pub max_image_pixels: u64,
@@ -61,6 +65,7 @@ impl RenderTools {
             vipsheader: process::find_tool("vipsheader", bundled_dir),
             vips: process::find_tool("vips", bundled_dir),
             ffmpeg: process::find_tool("ffmpeg", bundled_dir),
+            ffprobe: process::find_tool("ffprobe", bundled_dir),
             timeout: Duration::from_secs(60),
             max_image_pixels: limits::MAX_IMAGE_PIXELS,
             max_image_bytes: limits::MAX_IMAGE_BYTES,
@@ -289,6 +294,103 @@ impl MediaRenderer {
     }
 }
 
+/// Largest converted preview file; FFmpeg stops writing beyond it.
+const VIDEO_PREVIEW_MAX_BYTES: u64 = 4 << 30;
+/// Encoder threads of one conversion.
+const VIDEO_THREADS: &str = "2";
+
+impl MediaRenderer {
+    /// FFmpeg arguments of a converted preview: the first video stream scaled
+    /// to at most `max_edge` (even sizes, rotation applied by FFmpeg), the
+    /// first audio stream when wanted, VP9 (realtime speed, constant quality)
+    /// and Opus in WebM. Progress goes to stdout.
+    fn preview_args(file: &Path, request: &VideoPreviewRequest, output: &Path) -> Vec<OsString> {
+        let mut input = OsString::from("file:");
+        input.push(file.as_os_str());
+        let edge = request.max_edge;
+        let filter = format!(
+            "scale=w=min({edge}\\,iw):h=min({edge}\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
+        );
+        let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
+        let max_bytes = VIDEO_PREVIEW_MAX_BYTES.to_string();
+        let mut args: Vec<OsString> = [
+            "-nostdin",
+            "-v",
+            "error",
+            "-nostats",
+            "-progress",
+            "pipe:1",
+            "-threads",
+            VIDEO_THREADS,
+            "-max_pixels",
+            &max_pixels,
+            "-i",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+        args.push(input);
+        let mut rest: Vec<&str> = vec!["-map", "0:v:0", "-sn", "-dn", "-map_metadata", "-1", "-vf", &filter];
+        rest.extend([
+            "-c:v",
+            "libvpx-vp9",
+            "-deadline",
+            "realtime",
+            "-cpu-used",
+            "8",
+            "-row-mt",
+            "1",
+            "-crf",
+            "36",
+            "-b:v",
+            "0",
+            "-threads",
+            VIDEO_THREADS,
+        ]);
+        if request.audio {
+            rest.extend(["-map", "0:a:0?", "-c:a", "libopus", "-b:a", "96k", "-ac", "2"]);
+        } else {
+            rest.push("-an");
+        }
+        rest.extend(["-fs", &max_bytes, "-f", "webm", "-y"]);
+        args.extend(rest.into_iter().map(OsString::from));
+        args.push(output.as_os_str().to_owned());
+        args
+    }
+
+    /// Checks a converted preview with ffprobe: a VP9 stream with a size, and
+    /// the duration of the original within half a second or 2 %.
+    async fn check_preview(&self, output: &Path, request: &VideoPreviewRequest) -> AppResult<()> {
+        let args: Vec<OsString> = vec![
+            "-v".into(),
+            "error".into(),
+            "-print_format".into(),
+            "json".into(),
+            "-show_format".into(),
+            "-show_streams".into(),
+            output.as_os_str().to_owned(),
+        ];
+        let out = process::run(&self.tools.ffprobe, &args, self.tools.timeout).await?;
+        let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout))
+            .map_err(|e| AppError::Unsupported(format!("the converted video is not valid: {e}")))?;
+        let bad = |what: &str| AppError::Unsupported(format!("the converted video is not valid: {what}"));
+        if probe.video_codec.as_deref() != Some("vp9") {
+            return Err(bad("no VP9 stream"));
+        }
+        let edge = probe.width.zip(probe.height).map(|(w, h)| w.max(h));
+        if !edge.is_some_and(|e| e <= request.max_edge) {
+            return Err(bad("unexpected size"));
+        }
+        if let (Some(expected), Some(actual)) = (request.duration_ms, probe.duration_ms) {
+            let tolerance = 500.max(expected / 50);
+            if expected.abs_diff(actual) > tolerance {
+                return Err(bad(&format!("{actual} ms instead of {expected} ms")));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl ThumbnailRenderer for MediaRenderer {
     fn generator(&self) -> String {
@@ -389,6 +491,25 @@ impl ThumbnailRenderer for MediaRenderer {
         let image = ppm::Image::from_ppm(&bytes, 72)
             .map_err(|reason| AppError::Unsupported(format!("the picture cannot be compared: {reason}")))?;
         dhash(&image).ok_or_else(|| AppError::Unsupported("the picture cannot be compared".into()))
+    }
+
+    async fn convert_video_preview(
+        &self,
+        file: &Path,
+        request: &VideoPreviewRequest,
+        output: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
+        let args = Self::preview_args(file, request, output);
+        let limit = conversion_time_limit(request.duration_ms);
+        process::run_cancellable(&self.tools.ffmpeg, &args, limit, cancel, |line| {
+            if let Some(p) = progress_from_line(line, request.duration_ms) {
+                progress(p);
+            }
+        })
+        .await?;
+        self.check_preview(output, request).await
     }
 
     fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {
