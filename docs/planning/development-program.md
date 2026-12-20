@@ -34,7 +34,7 @@ Last update: 2026-12-18 (M1 exit).
 | --- | --- | --- |
 | M0 Foundation | media slice and real decode/preview demo on the target platforms as far as runners exist; deviations documented; license inventory; PoC results; tracking | **Gate met on Linux** (2026-12-17): slice verified on Arch Linux locally and in CI; macOS/Windows build and test in CI without media tools; installers and native tool bundles open (see [poc-results.md](poc-results.md)) |
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
-| M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | Planned |
+| M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | Planned |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
@@ -194,6 +194,9 @@ preview/render golden tests, format matrix, real export file. Order:
     areas and tile URLs; found and fixed a sidecar merge that never settled for tags
     with `|`.
 
+M2 exit report: [m2-exit-report.md](m2-exit-report.md) (two gate tests added while
+closing: restart of the server between edits, preview equals export).
+
 ## Requirements
 
 ### Operating models (§3)
@@ -240,7 +243,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
 | LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | Implemented: virtualized grouped grid and list view, size, keyboard, sort and filters, range and multi-select |
-| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | | In Progress (viewer with 2048 px preview, full screen, zoom/pan, next/previous, filmstrip, slideshow, compare two, video playback of MP4/MOV/WebM with byte ranges; before/after comes with the editor, Live/Motion pairs with M3) |
+| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | Done for M2 (viewer, compare, slideshow, filmstrip, before/after, video playback); Live/Motion pairs moved to M3 (MED-01.3) |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | map tests | Done (offline outline, OpenStreetMap/swisstopo/custom after consent, ADR 0040) |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |
@@ -261,7 +264,7 @@ preview/render golden tests, format matrix, real export file. Order:
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | Done: JPEG, PNG, WebP, TIFF (8/16 bit), HEIC, AVIF, GIF (first frame) verified with fixtures (`docs/formats/support-matrix.md`); unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
-| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | In Progress (render engine, recipe v1 with golden tests, variants with persistent undo/redo, editor UI with geometry, light, colour, curves, detail, histogram, before/after and auto tone; ADR 0033, 0034; export as JPEG/PNG/TIFF/WebP with size, quality, sRGB, XMP sidecars with optional GPS, ADR 0035; edited pictures in grid and viewer, ADR 0036; presets with JSON import/export and batch apply, ADR 0037) |
+| EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Planned |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
 | VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |

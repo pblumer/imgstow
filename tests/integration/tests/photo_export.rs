@@ -533,3 +533,101 @@ async fn presets_are_saved_shared_and_applied_to_many_photos() {
 
     assert_eq!(snapshot(s.media.path()), before, "originals are never touched");
 }
+
+/// Mean and largest difference per sample of two pictures of the same size,
+/// on 8-bit sRGB pixels.
+fn difference(a: &Path, b: &Path) -> (f64, f64) {
+    let dir = tempfile::tempdir().unwrap();
+    let vips = |args: &[&std::ffi::OsStr]| {
+        let out = Command::new("vips")
+            .args(args)
+            .env("VIPS_WARNING", "0")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let flat = |p: &Path, name: &str| {
+        let out = dir.path().join(name);
+        vips(&["colourspace".as_ref(), p.as_os_str(), out.as_os_str(), "srgb".as_ref()]);
+        let cast = dir.path().join(format!("c{name}"));
+        vips(&["cast".as_ref(), out.as_os_str(), cast.as_os_str(), "short".as_ref()]);
+        cast
+    };
+    let (a, b) = (flat(a, "a.v"), flat(b, "b.v"));
+    let diff = dir.path().join("d.v");
+    vips(&["subtract".as_ref(), a.as_os_str(), b.as_os_str(), diff.as_os_str()]);
+    let abs = dir.path().join("abs.v");
+    vips(&["abs".as_ref(), diff.as_os_str(), abs.as_os_str()]);
+    let mean: f64 = vips(&["avg".as_ref(), abs.as_os_str()]).parse().unwrap();
+    let max: f64 = vips(&["max".as_ref(), abs.as_os_str()]).parse().unwrap();
+    (mean, max)
+}
+
+/// M2 gate "preview/render" (ADR 0033): the viewer's preview and the export
+/// come from the same pipeline, so an edited photo looks the same in both.
+#[tokio::test]
+async fn the_preview_shows_what_the_export_writes() {
+    if !tools_present() {
+        return;
+    }
+    let s = setup().await;
+    let app = &s.app;
+    let variant = app.create_edit_variant(s.photo, "Edit", None).await.unwrap();
+    let mut recipe = EditRecipe::default();
+    recipe.geometry.quarter_turns = 1;
+    recipe.geometry.crop = Some(imgstow_domain::edit::CropRect {
+        x: 0.1,
+        y: 0.0,
+        width: 0.8,
+        height: 0.9,
+    });
+    recipe.light.exposure = 0.4;
+    recipe.light.contrast = 30.0;
+    recipe.color.saturation = 40.0;
+    recipe.color.temperature = 15.0;
+    recipe.detail.vignette = -30.0;
+    app.save_edit(variant.id, variant.revision, &recipe).await.unwrap();
+
+    let preview = app.preview(s.photo, false).await.unwrap();
+    let encoding = PhotoEncoding {
+        format: PhotoFormat::Png,
+        quality: 90,
+        max_edge: None,
+        sixteen_bit: false,
+    };
+    let export = app
+        .start_photo_export(s.library, request(s.out.path(), &[s.photo], encoding, false, false))
+        .await
+        .unwrap();
+    assert_eq!(wait(app, export.job_id).await.status, JobStatus::Succeeded);
+    let folder = s.out.path().join(app.get_export(export.id).await.unwrap().folder);
+    let file = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+
+    let size = |p: &Path| (header(p, "width"), header(p, "height"));
+    assert_eq!(
+        size(&preview),
+        size(&file),
+        "the photo is smaller than a preview: both are full size"
+    );
+    // The preview is a JPEG of the render, the export a lossless PNG. Encoded
+    // the way the preview is, the export must give the preview's pixels.
+    let jpeg = s.out.path().join("export-as-preview.jpg");
+    let status = Command::new("vips")
+        .arg("copy")
+        .arg(&file)
+        // Quality of shown derivatives (`DERIVATIVE_QUALITY` in imgstow-media).
+        .arg(format!("{}[Q=85,strip]", jpeg.display()))
+        .env("VIPS_WARNING", "0")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let (mean, max) = difference(&preview, &jpeg);
+    assert!(
+        mean < 0.05 && max <= 2.0,
+        "preview and export differ: mean {mean}, max {max}"
+    );
+    // And the export itself is close to the preview (JPEG noise only).
+    let (mean, _) = difference(&preview, &file);
+    assert!(mean < 2.0, "mean {mean}");
+}
