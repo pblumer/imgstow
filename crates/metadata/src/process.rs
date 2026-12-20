@@ -16,6 +16,7 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 
 /// Upper bound of captured stdout/stderr per call.
 pub const MAX_OUTPUT_BYTES: usize = 4 << 20;
@@ -74,6 +75,85 @@ pub async fn run_with_env(
         return Err(AppError::Unsupported(format!("{name} failed: {}", summarize(&stderr))));
     }
     Ok(ToolOutput { stdout, stderr })
+}
+
+/// Longest stdout line passed to the line callback of [`run_cancellable`];
+/// the rest of a longer line is dropped.
+pub const MAX_LINE_BYTES: usize = 4096;
+
+/// [`run`] for long tool runs (video conversion, VID-01.3): every stdout line
+/// goes to `on_line` as it arrives (for progress), and `cancel` kills the
+/// child. A cancelled run is `Unavailable` (not a content failure), like a
+/// timeout. Stdout is not kept; stderr is bounded as in [`run`].
+pub async fn run_cancellable(
+    program: &Path,
+    args: &[OsString],
+    timeout: Duration,
+    cancel: &CancellationToken,
+    mut on_line: impl FnMut(&str) + Send,
+) -> AppResult<ToolOutput> {
+    let name = program
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => AppError::Unavailable(format!("{name} is not installed")),
+            _ => AppError::Internal(format!("{name} could not be started: {e}")),
+        })?;
+    let mut stdout = child.stdout.take().expect("stdout is piped");
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let lines = async {
+        let mut chunk = [0u8; 8192];
+        let mut line: Vec<u8> = Vec::new();
+        loop {
+            let n = stdout.read(&mut chunk).await?;
+            if n == 0 {
+                if !line.is_empty() {
+                    on_line(&String::from_utf8_lossy(&line));
+                }
+                return Ok::<_, std::io::Error>(());
+            }
+            for &byte in &chunk[..n] {
+                if byte == b'\n' {
+                    on_line(&String::from_utf8_lossy(&line));
+                    line.clear();
+                } else if line.len() < MAX_LINE_BYTES {
+                    line.push(byte);
+                }
+            }
+        }
+    };
+    let work = async {
+        let (lines, err, status) = tokio::join!(lines, read_bounded(&mut stderr), child.wait());
+        let err = lines
+            .and(err)
+            .map_err(|e| AppError::Internal(format!("{name}: reading output failed: {e}")))?;
+        let status = status.map_err(|e| AppError::Internal(format!("{name}: {e}")))?;
+        Ok::<_, AppError>((status, err))
+    };
+    let (status, stderr) = tokio::select! {
+        result = tokio::time::timeout(timeout, work) => result.map_err(|_| {
+            AppError::Unavailable(format!("{name} did not finish within {} s", timeout.as_secs()))
+        })??,
+        () = cancel.cancelled() => {
+            return Err(AppError::Unavailable(format!("{name} was cancelled")));
+        }
+    };
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
+    if !status.success() {
+        return Err(AppError::Unsupported(format!("{name} failed: {}", summarize(&stderr))));
+    }
+    Ok(ToolOutput {
+        stdout: Vec::new(),
+        stderr,
+    })
 }
 
 /// Reads up to [`MAX_OUTPUT_BYTES`] and discards the rest, so that a chatty
@@ -262,5 +342,66 @@ mod tests {
         assert_eq!(std::fs::read(safe.path()).unwrap(), b"data");
         let plain = dir.path().join("y.jpg");
         assert_eq!(VipsPath::new(&plain).unwrap().path(), plain);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn long_runs_report_lines_and_stop_when_cancelled() {
+        let mut lines = Vec::new();
+        let args = [
+            "-c".into(),
+            "echo progress=1; printf 'out_time_us=5\\nprogress=end'".into(),
+        ];
+        let cancel = CancellationToken::new();
+        run_cancellable(Path::new("sh"), &args, Duration::from_secs(5), &cancel, |l| {
+            lines.push(l.to_owned())
+        })
+        .await
+        .unwrap();
+        assert_eq!(lines, ["progress=1", "out_time_us=5", "progress=end"]);
+
+        let started = std::time::Instant::now();
+        let stop = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            stop.cancel();
+        });
+        let err = run_cancellable(
+            Path::new("sleep"),
+            &["5".into()],
+            Duration::from_secs(10),
+            &cancel,
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, AppError::Unavailable(ref m) if m.contains("cancelled")),
+            "{err}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(2), "the child is killed");
+
+        let fresh = CancellationToken::new();
+        let err = run_cancellable(
+            Path::new("sleep"),
+            &["5".into()],
+            Duration::from_millis(200),
+            &fresh,
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("did not finish"), "{err}");
+        let long = [
+            "-c".into(),
+            "head -c 10000 /dev/zero | tr '\\0' x; echo; echo ok".into(),
+        ];
+        let mut lens = Vec::new();
+        run_cancellable(Path::new("sh"), &long, Duration::from_secs(5), &fresh, |l| {
+            lens.push(l.len())
+        })
+        .await
+        .unwrap();
+        assert_eq!(lens, [MAX_LINE_BYTES, 2], "long lines are cut");
     }
 }

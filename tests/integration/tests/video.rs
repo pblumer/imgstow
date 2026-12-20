@@ -4,10 +4,12 @@
 //! missing, unless IMGSTOW_REQUIRE_MEDIA_TOOLS=1.
 
 use imgstow_application::model::{AssetSummary, PageStart, TimelineFilter};
-use imgstow_application::video::VideoPlayback;
-use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
+use imgstow_application::ports::ThumbnailRenderer;
+use imgstow_application::video::{VideoPlayback, VideoPreviewRequest};
+use imgstow_application::video_preview::{VideoPreviewState, VideoPreviewStatus};
+use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
-use imgstow_domain::JobStatus;
+use imgstow_domain::{JobStatus, MediaFormat};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
@@ -15,6 +17,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 fn tools_present() -> bool {
     let ok = ["vipsthumbnail", "vipsheader"].iter().all(|t| {
@@ -46,7 +49,7 @@ fn content(path: &Path) -> Vec<u8> {
 struct Library {
     app: App,
     media: tempfile::TempDir,
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
     assets: BTreeMap<String, AssetSummary>,
     originals: BTreeMap<String, Vec<u8>>,
 }
@@ -60,6 +63,11 @@ impl Library {
 }
 
 async fn scanned(names: &[&str]) -> Library {
+    let renderer = Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await);
+    scanned_with(names, renderer).await
+}
+
+async fn scanned_with(names: &[&str], renderer: Arc<dyn ThumbnailRenderer>) -> Library {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/media");
     let media = tempfile::tempdir().unwrap();
     let mut originals = BTreeMap::new();
@@ -73,7 +81,7 @@ async fn scanned(names: &[&str]) -> Library {
         Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
-        Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
+        renderer,
         AppConfig {
             folder_policy: FolderPolicy::AnyLocalFolder,
             cache_dir: data.path().join("cache"),
@@ -107,7 +115,7 @@ async fn scanned(names: &[&str]) -> Library {
     Library {
         app,
         media,
-        _data: data,
+        data,
         assets,
         originals,
     }
@@ -162,4 +170,251 @@ async fn the_format_matrix_is_played_from_originals_or_marked_for_conversion() {
     assert_eq!(info.playback, VideoPlayback::Unavailable);
     assert!(lib.app.playable_video(broken).await.is_err());
     lib.originals_unchanged();
+}
+
+async fn wait_for(app: &App, asset: imgstow_domain::AssetId, status: VideoPreviewStatus) -> VideoPreviewState {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let state = app.video_preview(asset).await.unwrap();
+        if state.status == status {
+            return state;
+        }
+        assert!(Instant::now() < deadline, "still {state:?}, waiting for {status:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// VID-01.1: videos browsers cannot play get a WebM preview in the cache; a
+/// file that is no video gets a reason instead of a conversion.
+#[tokio::test]
+async fn converted_previews_play_what_browsers_cannot() {
+    if !tools_present() {
+        return;
+    }
+    let lib = scanned(&[
+        "video-hevc.mkv",
+        "video-mjpeg.avi",
+        "video-h264-10bit.mp4",
+        "video-truncated.mov",
+    ])
+    .await;
+    for name in ["video-hevc.mkv", "video-mjpeg.avi", "video-h264-10bit.mp4"] {
+        let id = lib.assets[name].id;
+        assert_eq!(
+            lib.app.video_preview(id).await.unwrap().status,
+            VideoPreviewStatus::Missing,
+            "{name}"
+        );
+        assert!(
+            lib.app.video_preview_file(id).await.is_err(),
+            "{name}: nothing to stream yet"
+        );
+        let started = lib.app.start_video_preview(id, false).await.unwrap();
+        assert!(
+            matches!(
+                started.status,
+                VideoPreviewStatus::Queued | VideoPreviewStatus::Converting | VideoPreviewStatus::Ready
+            ),
+            "{name}: {started:?}"
+        );
+        wait_for(&lib.app, id, VideoPreviewStatus::Ready).await;
+        let file = lib.app.video_preview_file(id).await.unwrap();
+        assert_eq!(file.content_type, "video/webm");
+        assert!(file.path.starts_with(lib.data.path().join("cache")), "{name}");
+        let head = std::fs::read(&file.path).unwrap();
+        assert_eq!(&head[..4], b"\x1a\x45\xdf\xa3", "{name}: a Matroska/WebM file");
+        // Asking again changes nothing.
+        let again = lib.app.start_video_preview(id, false).await.unwrap();
+        assert_eq!(again.status, VideoPreviewStatus::Ready, "{name}");
+    }
+    let broken = lib.assets["video-truncated.mov"].id;
+    let state = lib.app.start_video_preview(broken, true).await.unwrap();
+    assert_eq!(state.status, VideoPreviewStatus::Failed);
+    assert!(state.error.unwrap().contains("could not be read"));
+    lib.originals_unchanged();
+}
+
+/// The real renderer, except that conversions wait for the test: they report
+/// progress, run one at a time, end when cancelled, and fail on request.
+struct GatedRenderer {
+    real: MediaRenderer,
+    release: tokio::sync::Semaphore,
+    running: std::sync::atomic::AtomicUsize,
+    most_at_once: std::sync::atomic::AtomicUsize,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl ThumbnailRenderer for GatedRenderer {
+    fn generator(&self) -> String {
+        self.real.generator()
+    }
+    async fn render(&self, file: &Path, format: MediaFormat, edge: u32, output: &Path) -> AppResult<()> {
+        self.real.render(file, format, edge, output).await
+    }
+    fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        self.real.video_decoders()
+    }
+    async fn convert_video_preview(
+        &self,
+        file: &Path,
+        _request: &VideoPreviewRequest,
+        output: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        self.calls.lock().unwrap().push(name.clone());
+        let now = self.running.fetch_add(1, SeqCst) + 1;
+        self.most_at_once.fetch_max(now, SeqCst);
+        progress(0.25);
+        let outcome = tokio::select! {
+            permit = self.release.acquire() => {
+                permit.unwrap().forget();
+                if name.ends_with(".avi") {
+                    Err(AppError::Unsupported("ffmpeg failed: broken stream".into()))
+                } else if name.ends_with(".mkv") && self.calls.lock().unwrap().iter().filter(|c| **c == name).count() == 1 {
+                    Err(AppError::Unavailable("ffmpeg did not finish within 120 s".into()))
+                } else {
+                    tokio::fs::write(output, b"\x1a\x45\xdf\xa3webm").await.map_err(AppError::internal)
+                }
+            }
+            () = cancel.cancelled() => Err(AppError::Unavailable("ffmpeg was cancelled".into())),
+        };
+        self.running.fetch_sub(1, SeqCst);
+        outcome
+    }
+    async fn tools(&self) -> Vec<imgstow_application::model::ToolStatus> {
+        self.real.tools().await
+    }
+}
+
+/// VID-01.3: conversions wait their turn, report progress, can be cancelled
+/// while queued or running, time limits are shown but not remembered, content
+/// failures are remembered until a retry. Nothing touches the originals.
+#[tokio::test]
+async fn conversions_queue_cancel_fail_and_retry() {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !tools_present() {
+        return;
+    }
+    let gated = Arc::new(GatedRenderer {
+        real: MediaRenderer::detect(RenderTools::discover(None)).await,
+        release: tokio::sync::Semaphore::new(0),
+        running: Default::default(),
+        most_at_once: Default::default(),
+        calls: Default::default(),
+    });
+    let lib = scanned_with(
+        &["video-hevc.mkv", "video-mjpeg.avi", "video-h264-10bit.mp4"],
+        gated.clone(),
+    )
+    .await;
+    let app = lib.app.clone();
+    let (mkv, avi, mp4) = (
+        lib.assets["video-hevc.mkv"].id,
+        lib.assets["video-mjpeg.avi"].id,
+        lib.assets["video-h264-10bit.mp4"].id,
+    );
+
+    // The first conversion runs, the others wait.
+    app.start_video_preview(mkv, false).await.unwrap();
+    let running = wait_for(&app, mkv, VideoPreviewStatus::Converting).await;
+    assert_eq!(running.progress, Some(0.25));
+    assert_eq!(
+        app.start_video_preview(avi, false).await.unwrap().status,
+        VideoPreviewStatus::Queued
+    );
+    assert_eq!(
+        app.start_video_preview(mp4, false).await.unwrap().status,
+        VideoPreviewStatus::Queued
+    );
+    // Starting again while it runs starts nothing new.
+    assert_eq!(
+        app.start_video_preview(mkv, false).await.unwrap().status,
+        VideoPreviewStatus::Converting
+    );
+
+    // Cancelling a queued conversion: it never reaches FFmpeg.
+    app.cancel_video_preview(mp4).await.unwrap();
+    wait_for(&app, mp4, VideoPreviewStatus::Missing).await;
+
+    // The time limit of the first attempt is shown, not remembered.
+    gated.release.add_permits(1);
+    let failed = wait_for(&app, mkv, VideoPreviewStatus::Failed).await;
+    assert!(failed.error.unwrap().contains("did not finish"));
+    // The AVI is next; its content failure is remembered.
+    wait_for(&app, avi, VideoPreviewStatus::Converting).await;
+    gated.release.add_permits(1);
+    let failed = wait_for(&app, avi, VideoPreviewStatus::Failed).await;
+    assert!(failed.error.unwrap().contains("broken stream"));
+    assert_eq!(
+        app.start_video_preview(avi, false).await.unwrap().status,
+        VideoPreviewStatus::Failed
+    );
+    // The time limit is shown until the next attempt; it is not in the catalog.
+    assert_eq!(
+        app.start_video_preview(mkv, false).await.unwrap().status,
+        VideoPreviewStatus::Failed
+    );
+    app.cancel_video_preview(mkv).await.unwrap();
+    assert_eq!(
+        app.video_preview(mkv).await.unwrap().status,
+        VideoPreviewStatus::Missing
+    );
+    // The AVI's content failure is: clearing the passing state changes nothing.
+    app.cancel_video_preview(avi).await.unwrap();
+    assert_eq!(app.video_preview(avi).await.unwrap().status, VideoPreviewStatus::Failed);
+
+    // A retry runs again; the second MKV attempt succeeds.
+    app.start_video_preview(mkv, true).await.unwrap();
+    wait_for(&app, mkv, VideoPreviewStatus::Converting).await;
+    gated.release.add_permits(1);
+    wait_for(&app, mkv, VideoPreviewStatus::Ready).await;
+    assert_eq!(app.video_preview_file(mkv).await.unwrap().content_type, "video/webm");
+
+    // Cancelling a running conversion stops it and keeps nothing.
+    app.start_video_preview(mp4, false).await.unwrap();
+    wait_for(&app, mp4, VideoPreviewStatus::Converting).await;
+    app.cancel_video_preview(mp4).await.unwrap();
+    wait_for(&app, mp4, VideoPreviewStatus::Missing).await;
+    assert!(app.video_preview_file(mp4).await.is_err());
+
+    // A remembered failure runs again on a retry.
+    app.start_video_preview(avi, true).await.unwrap();
+    wait_for(&app, avi, VideoPreviewStatus::Converting).await;
+    gated.release.add_permits(1);
+    wait_for(&app, avi, VideoPreviewStatus::Failed).await;
+
+    assert_eq!(gated.most_at_once.load(SeqCst), 1, "one conversion at a time");
+    assert_eq!(
+        *gated.calls.lock().unwrap(),
+        [
+            "video-hevc.mkv",
+            "video-mjpeg.avi",
+            "video-hevc.mkv",
+            "video-h264-10bit.mp4",
+            "video-mjpeg.avi"
+        ]
+    );
+    let leftovers: Vec<_> = walk(&lib.data.path().join("cache"))
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(".tmp."))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    lib.originals_unchanged();
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
 }

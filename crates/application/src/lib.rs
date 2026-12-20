@@ -29,6 +29,7 @@ pub mod thumbnails;
 pub mod trash;
 pub mod upload;
 pub mod video;
+pub mod video_preview;
 pub mod watch;
 
 pub use error::{AppError, AppResult};

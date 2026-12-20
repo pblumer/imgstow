@@ -15,7 +15,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn have(tool: &str) -> bool {
-    let arg = if tool == "ffmpeg" { "-version" } else { "--version" };
+    let arg = if tool.starts_with("ff") { "-version" } else { "--version" };
     let present = Command::new(tool).arg(arg).output().is_ok_and(|o| o.status.success());
     if !present {
         assert!(
@@ -177,6 +177,89 @@ async fn video_format_matrix_renders_poster_frames() {
     }
 }
 
+/// Converted previews (VID-01.1, ADR 0042): VP9 and Opus in WebM, rotation
+/// applied, never enlarged, progress up to 1, checked by ffprobe; a cancel
+/// stops FFmpeg and leaves no claim of success.
+#[tokio::test]
+async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
+    use imgstow_application::video::VideoPreviewRequest;
+    use std::sync::Mutex;
+    if !have("ffmpeg") || !have("ffprobe") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = renderer().await;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    // (file, longest edge asked for, expected size, audio codec of the result)
+    for (name, edge, size, audio) in [
+        ("video-hevc.mkv", 1280, (64, 48), Some("opus")),
+        ("video-mjpeg.avi", 32, (32, 24), Some("opus")),
+        ("video-rot90.mp4", 1280, (48, 64), None),
+    ] {
+        let source = fixture(name);
+        let before = digest(&source);
+        let out = dir.path().join(format!("{name}.webm"));
+        let seen = Mutex::new(Vec::new());
+        let request = VideoPreviewRequest {
+            max_edge: edge,
+            duration_ms: Some(1000),
+            audio: audio.is_some(),
+        };
+        r.convert_video_preview(&source, &request, &out, &|p| seen.lock().unwrap().push(p), &cancel)
+            .await
+            .unwrap();
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen.last(), Some(&1.0), "{name}: {seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{name}: {seen:?}");
+        let probe = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_name,width,height",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&probe.stdout).into_owned();
+        let mut expected = format!("vp9,{},{}\n", size.0, size.1);
+        if let Some(a) = audio {
+            expected.push_str(&format!("{a}\n"));
+        }
+        assert_eq!(text, expected, "{name}");
+        assert_eq!(digest(&source), before, "{name}");
+    }
+    // Cancelled before it starts: FFmpeg is stopped and an error returned.
+    cancel.cancel();
+    let out = dir.path().join("cancelled.webm");
+    let request = VideoPreviewRequest {
+        max_edge: 1280,
+        duration_ms: Some(1000),
+        audio: true,
+    };
+    let err = r
+        .convert_video_preview(&fixture("video-hevc.mkv"), &request, &out, &|_| {}, &cancel)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
+    // A wrong expected duration fails the check of the result.
+    let fresh = tokio_util::sync::CancellationToken::new();
+    let wrong = VideoPreviewRequest {
+        duration_ms: Some(9000),
+        ..request
+    };
+    let err = r
+        .convert_video_preview(&fixture("video-hevc.mkv"), &wrong, &out, &|_| {}, &fresh)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AppError::Unsupported(ref m) if m.contains("not valid")),
+        "{err:?}"
+    );
+}
+
 #[tokio::test]
 async fn broken_content_is_unsupported() {
     if !have("vipsthumbnail") || !have("ffmpeg") {
@@ -205,6 +288,7 @@ async fn missing_tools_are_unavailable_not_content_failures() {
         vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
         vipsheader: "imgstow-missing-vipsheader".into(),
         vips: "imgstow-missing-vips".into(),
+        ffprobe: "imgstow-missing-ffprobe".into(),
         ffmpeg: "imgstow-missing-ffmpeg".into(),
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
@@ -266,6 +350,7 @@ async fn decompression_bombs_and_huge_files_are_refused_before_decoding() {
         vipsthumbnail: "imgstow-missing-vipsthumbnail".into(),
         vipsheader: "imgstow-missing-vipsheader".into(),
         vips: "imgstow-missing-vips".into(),
+        ffprobe: "imgstow-missing-ffprobe".into(),
         ffmpeg: "imgstow-missing-ffmpeg".into(),
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,

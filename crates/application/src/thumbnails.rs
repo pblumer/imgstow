@@ -29,7 +29,7 @@ impl App {
         self.cache_file(library, sha256, &format!("{sha256}-{edge}.jpg"))
     }
 
-    fn cache_file(&self, library: LibraryId, sha256: &str, name: &str) -> PathBuf {
+    pub(crate) fn cache_file(&self, library: LibraryId, sha256: &str, name: &str) -> PathBuf {
         let shard = &sha256[..2.min(sha256.len())];
         self.inner
             .config
@@ -289,6 +289,11 @@ impl App {
     }
 }
 
+/// [`touch`] in the background.
+pub(crate) fn touch_later(path: PathBuf) {
+    tokio::task::spawn_blocking(move || touch(&path));
+}
+
 /// Marks a cached thumbnail as recently used (its modification time), unless
 /// that happened within [`TOUCH_AFTER`].
 fn touch(path: &Path) {
@@ -315,8 +320,8 @@ pub(crate) struct Eviction {
 /// Measures the thumbnails below `cache_dir/<library>/thumbnails` and, when
 /// they exceed `budget` (0: no limit), removes the least recently used ones
 /// until they take at most [`EVICT_TO_PERCENT`] of it. Only finished
-/// thumbnails (`*.jpg`, not hidden temporary files) are considered; nothing
-/// outside the cache is touched.
+/// thumbnails and converted video previews (`*.jpg`, `*.webm`, not hidden
+/// temporary files) are considered; nothing outside the cache is touched.
 pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     let Ok(libraries) = std::fs::read_dir(cache_dir) else {
@@ -333,7 +338,7 @@ pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                if name.starts_with('.') || !name.ends_with(".jpg") {
+                if name.starts_with('.') || !(name.ends_with(".jpg") || name.ends_with(".webm")) {
                     continue;
                 }
                 let Ok(meta) = entry.metadata() else { continue };
@@ -429,6 +434,7 @@ mod tests {
         let old = put(&dir, "lib/thumbnails/bb/bb1-320.jpg", 400, 3000);
         let recent = put(&dir, "lib/thumbnails/cc/cc1-320.jpg", 400, 10);
         let temp = put(&dir, "lib/thumbnails/aa/.aa2.x.tmp.jpg", 5000, 9000);
+        let converting = put(&dir, "lib/thumbnails/aa/.aa3.x.tmp.webm", 5000, 9000);
         let other = put(&dir, "lib/previews/aa/aa1-2048.jpg", 5000, 9000);
 
         // Within the budget (or without one) nothing is removed.
@@ -451,9 +457,13 @@ mod tests {
         assert_eq!(enforce_budget(&dir, 500).evicted_files, 1);
         assert!(!old.exists() && recent.exists());
         assert!(
-            temp.exists() && other.exists(),
+            temp.exists() && converting.exists() && other.exists(),
             "temporary and other files are not touched"
         );
+        // Converted video previews count and go by age like thumbnails.
+        let video = put(&dir, "lib/thumbnails/ee/ee1-video-1280.webm", 600, 50_000);
+        assert_eq!(enforce_budget(&dir, 900).evicted_files, 1);
+        assert!(!video.exists() && recent.exists());
 
         // Touching marks a thumbnail as used now.
         let again = put(&dir, "lib/thumbnails/dd/dd1-320.jpg", 10, 99_999);

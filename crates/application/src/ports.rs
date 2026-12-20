@@ -810,6 +810,22 @@ pub trait ThumbnailRenderer: Send + Sync {
             "this renderer cannot compare pictures".into(),
         ))
     }
+    /// Converts a video into a WebM preview with VP9 and Opus (VID-01.1, ADR
+    /// 0042) at `output`, reporting progress from 0 to 1 and stopping when
+    /// `cancel` fires. The result is checked before this returns; the
+    /// original is only read.
+    async fn convert_video_preview(
+        &self,
+        _file: &Path,
+        _request: &crate::video::VideoPreviewRequest,
+        _output: &Path,
+        _progress: &(dyn Fn(f32) + Send + Sync),
+        _cancel: &tokio_util::sync::CancellationToken,
+    ) -> AppResult<()> {
+        Err(crate::AppError::Unavailable(
+            "this renderer cannot convert videos".into(),
+        ))
+    }
     /// Codec names the installed FFmpeg decodes in software (MED-01.3), `None`
     /// when unknown.
     fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {

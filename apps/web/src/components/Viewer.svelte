@@ -3,13 +3,14 @@
   // by side. Zoom and pan, previous/next in the order of the grid, a filmstrip,
   // a slideshow and full screen. Images show the 2048 px preview (the
   // thumbnail first, so there is never an empty frame); videos play the
-  // original when the browser can.
-  import { previewUrl, thumbnailUrl, videoUrl } from '../lib/api';
+  // original or a converted preview (VideoPane).
+  import { previewUrl, thumbnailUrl } from '../lib/api';
   import type { AssetSummary } from '../lib/api-types';
   import { formatCapture } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import { clampZoom, zoomAt, type Zoom } from '../lib/viewer';
   import Icon from './Icon.svelte';
+  import VideoPane from './VideoPane.svelte';
 
   const SLIDE_MS = 4000;
   const STRIP = 7;
@@ -19,7 +20,6 @@
   let zoom = $state<Zoom>({ scale: 1, x: 0, y: 0 });
   let slideshow = $state(false);
   let loaded = $state<Record<string, boolean>>({});
-  let failedVideo = $state<Record<string, boolean>>({});
   let drag: { x: number; y: number; zx: number; zy: number } | null = null;
   let returnFocus: HTMLElement | null = null;
 
@@ -204,17 +204,13 @@
     >
       {#each panes as asset (asset.id)}
         <figure class="pane">
-          {#if asset.kind === 'video' && !failedVideo[asset.id]}
-            <!-- svelte-ignore a11y_media_has_caption -->
-            <video
-              src={videoUrl(asset.id)}
-              poster={previewUrl(asset.id)}
-              controls
+          {#if asset.kind === 'video'}
+            <VideoPane
+              {asset}
+              label={label(asset)}
               autoplay={slideshow}
-              aria-label={label(asset)}
               onended={() => slideshow && advance()}
-              onerror={() => (failedVideo = { ...failedVideo, [asset.id]: true })}
-            ></video>
+            />
           {:else}
             <div class="frame" style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})">
               <img class="low" src={thumbnailUrl(asset.id, asset.edit)} alt="" draggable="false" />
@@ -227,9 +223,6 @@
                 onload={() => (loaded = { ...loaded, [previewUrl(asset.id, asset.edit)]: true })}
               />
             </div>
-            {#if asset.kind === 'video'}
-              <figcaption class="note">{app.t('viewer.notPlayable')}</figcaption>
-            {/if}
           {/if}
           {#if panes.length === 2}<figcaption class="caption">{asset.file_name}</figcaption>{/if}
         </figure>
@@ -366,11 +359,6 @@
   .high.ready {
     opacity: 1;
   }
-  video {
-    max-width: 100%;
-    max-height: 100%;
-  }
-  .note,
   .caption {
     position: absolute;
     bottom: var(--space-3);

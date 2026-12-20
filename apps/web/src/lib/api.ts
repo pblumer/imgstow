@@ -58,6 +58,7 @@ import type {
   EditPreset,
   PresetFile,
   PresetUpdate,
+  VideoPreviewState,
 } from './api-types';
 
 export const API_BASE = '/api/v1';
@@ -553,6 +554,17 @@ export class Api {
   asset(id: string): Promise<AssetDetail> {
     return this.request('GET', `/assets/${encodeURIComponent(id)}`);
   }
+  /** State of a video's converted preview (ADR 0042). */
+  videoPreview(id: string): Promise<VideoPreviewState> {
+    return this.request('GET', `/assets/${encodeURIComponent(id)}/video-preview`);
+  }
+  /** Starts converting a video's preview; `retry` after a failure. */
+  startVideoPreview(id: string, retry = false): Promise<VideoPreviewState> {
+    return this.request('POST', `/assets/${encodeURIComponent(id)}/video-preview${retry ? '?retry=true' : ''}`);
+  }
+  cancelVideoPreview(id: string): Promise<VideoPreviewState> {
+    return this.request('DELETE', `/assets/${encodeURIComponent(id)}/video-preview`);
+  }
 }
 
 /** Server-sent events of a library (`job`, `resync`); see the OpenAPI document. */
@@ -599,6 +611,10 @@ function derivativeQuery(edit: string | null | undefined): string {
 }
 export function videoUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/video`;
+}
+/** The converted preview of a video, once it is ready. */
+export function videoPreviewUrl(asset: string): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/video-preview/file`;
 }
 /** Grid thumbnail; `edit` as for {@link previewUrl}. */
 export function thumbnailUrl(asset: string, edit?: string | null): string {

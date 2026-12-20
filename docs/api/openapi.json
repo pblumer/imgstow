@@ -764,6 +764,244 @@
         ]
       }
     },
+    "/api/v1/assets/{asset_id}/video-preview": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "State of the converted preview of a video (VID-01.1, ADR 0042).",
+        "operationId": "video_preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPreviewState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Starts converting a video into a playable preview (WebM with VP9 and\nOpus) in the background, unless it is ready, running or failed. One\nconversion runs at a time; the others wait.",
+        "operationId": "start_video_preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          {
+            "name": "retry",
+            "in": "query",
+            "description": "Start again after a failed conversion (default false).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPreviewState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No reachable copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "Stops a queued or running conversion; nothing is kept.",
+        "operationId": "cancel_video_preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPreviewState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{asset_id}/video-preview/file": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "The converted preview (WebM) with byte ranges, once it is ready.",
+        "operationId": "video_preview_file",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/webm": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range"
+          },
+          "404": {
+            "description": "Not converted yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/edit-presets": {
       "get": {
         "tags": [
@@ -10068,6 +10306,43 @@
           "original",
           "converted",
           "unavailable"
+        ]
+      },
+      "VideoPreviewState": {
+        "type": "object",
+        "description": "State of a video's converted preview.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "0 to 1 while converting, when the duration is known."
+          },
+          "status": {
+            "$ref": "#/components/schemas/VideoPreviewStatus"
+          }
+        }
+      },
+      "VideoPreviewStatus": {
+        "type": "string",
+        "description": "Where a converted preview stands.",
+        "enum": [
+          "missing",
+          "queued",
+          "converting",
+          "ready",
+          "failed"
         ]
       }
     },
