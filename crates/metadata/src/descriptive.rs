@@ -36,6 +36,8 @@ const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 const NS_XMP: &str = "http://ns.adobe.com/xap/1.0/";
 const NS_LR: &str = "http://ns.adobe.com/lightroom/1.0/";
 const NS_XML: &str = "http://www.w3.org/XML/1998/namespace";
+const NS_EXIF: &str = "http://ns.adobe.com/exif/1.0/";
+const NS_PHOTOSHOP: &str = "http://ns.adobe.com/photoshop/1.0/";
 
 /// Raw metadata blocks embedded in a file.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -64,7 +66,11 @@ pub fn read_embedded(path: &Path, format: MediaFormat) -> (DescriptiveMetadata, 
         }
         None => DescriptiveMetadata::default(),
     };
-    (iptc.overlay(xmp), warnings)
+    let mut descriptive = iptc.overlay(xmp);
+    // Time and place come from EXIF in files; XMP is used for them only in sidecars.
+    descriptive.taken = None;
+    descriptive.position = None;
+    (descriptive, warnings)
 }
 
 /// Finds the XMP packet and IPTC-IIM block of a JPEG, PNG or WebP file.
@@ -267,6 +273,9 @@ enum Property {
     Subject,
     Hierarchical,
     Rating,
+    Taken,
+    Latitude,
+    Longitude,
 }
 
 fn property(ns: &str, local: &str) -> Option<Property> {
@@ -278,6 +287,9 @@ fn property(ns: &str, local: &str) -> Option<Property> {
         (NS_DC, "subject") => Some(Property::Subject),
         (NS_LR, "hierarchicalSubject") => Some(Property::Hierarchical),
         (NS_XMP, "Rating") => Some(Property::Rating),
+        (NS_EXIF, "DateTimeOriginal") | (NS_PHOTOSHOP, "DateCreated") => Some(Property::Taken),
+        (NS_EXIF, "GPSLatitude") => Some(Property::Latitude),
+        (NS_EXIF, "GPSLongitude") => Some(Property::Longitude),
         _ => None,
     }
 }
@@ -330,7 +342,52 @@ fn apply(out: &mut DescriptiveMetadata, open: Open) {
             }
         }
         Property::Rating => out.rating = parse_rating(&text),
+        Property::Taken => {
+            if out.taken.is_none() {
+                out.taken = imgstow_domain::CaptureTime::from_xmp(&text, imgstow_domain::CaptureTimeSource::XmpSidecar);
+            }
+        }
+        Property::Latitude | Property::Longitude => {
+            let latitude = matches!(property, Property::Latitude);
+            let Some(value) = parse_gps(&text, latitude) else {
+                return;
+            };
+            // Kept in halves until both are there.
+            let (lat, lon) = out.position.unwrap_or((f64::NAN, f64::NAN));
+            out.position = Some(if latitude { (value, lon) } else { (lat, value) });
+        }
     }
+}
+
+/// An XMP GPS coordinate: `DDD,MM.mmk` or `DDD,MM,SSk` with `k` one of
+/// `N S E W`, or a plain decimal number.
+fn parse_gps(text: &str, latitude: bool) -> Option<f64> {
+    let text = text.trim();
+    if text.len() > 40 {
+        return None;
+    }
+    let value = if let Some(reference) = text.chars().last().filter(char::is_ascii_alphabetic) {
+        let negative = match (reference.to_ascii_uppercase(), latitude) {
+            ('N', true) | ('E', false) => false,
+            ('S', true) | ('W', false) => true,
+            _ => return None,
+        };
+        let parts: Vec<f64> = text[..text.len() - 1]
+            .split(',')
+            .map(|p| p.trim().parse::<f64>())
+            .collect::<Result<_, _>>()
+            .ok()?;
+        let degrees = match parts.as_slice() {
+            [d, m] => d + m / 60.0,
+            [d, m, s] => d + m / 60.0 + s / 3600.0,
+            _ => return None,
+        };
+        if negative { -degrees } else { degrees }
+    } else {
+        text.parse::<f64>().ok()?
+    };
+    let limit = if latitude { 90.0 } else { 180.0 };
+    (value.is_finite() && value.abs() <= limit).then_some(value)
 }
 
 fn namespace<'a>(result: &'a ResolveResult<'a>) -> &'a str {
@@ -464,6 +521,8 @@ pub fn parse_xmp(bytes: &[u8]) -> Result<DescriptiveMetadata, String> {
             _ => {}
         }
     }
+    // A position needs both halves.
+    out.position = out.position.filter(|(lat, lon)| !lat.is_nan() && !lon.is_nan());
     Ok(out)
 }
 
@@ -571,6 +630,37 @@ mod tests {
         assert_eq!(d.creator.as_deref(), Some("Doe, Jane; Roe"));
         assert_eq!(d.keywords, ["a", "b", "Places/Zürich"]);
         assert_eq!(d.rating, Some(3));
+    }
+
+    #[test]
+    fn apple_photos_time_and_place() {
+        // As Apple Photos writes it with "Export IPTC as XMP".
+        let xmp = packet(&format!(
+            "<rdf:Description rdf:about='' xmlns:exif='{NS_EXIF}' xmlns:photoshop='{NS_PHOTOSHOP}'>
+               <exif:GPSLatitude>47,22.2N</exif:GPSLatitude>
+               <exif:GPSLongitude>8,32.4W</exif:GPSLongitude>
+               <photoshop:DateCreated>2019-06-03T18:15:00+02:00</photoshop:DateCreated>
+             </rdf:Description>"
+        ));
+        let d = parse_xmp(xmp.as_bytes()).unwrap();
+        let (lat, lon) = d.position.unwrap();
+        assert!((lat - 47.37).abs() < 1e-9 && (lon + 8.54).abs() < 1e-9, "{lat} {lon}");
+        let taken = d.taken.unwrap();
+        assert_eq!(taken.local_string(), "2019-06-03T18:15:00");
+        assert_eq!(taken.source, imgstow_domain::CaptureTimeSource::XmpSidecar);
+        // Seconds, decimals, and a half position that is dropped.
+        assert_eq!(
+            parse_gps("47,22,12S", true),
+            Some(-(47.0 + 22.0 / 60.0 + 12.0 / 3600.0))
+        );
+        assert_eq!(parse_gps("8.54", false), Some(8.54));
+        for bad in ["91,0N", "47,22.2E", "x", "47,22.2,1,1N", "NaN"] {
+            assert_eq!(parse_gps(bad, true), None, "{bad}");
+        }
+        let half = packet(&format!(
+            "<rdf:Description rdf:about='' xmlns:exif='{NS_EXIF}' exif:GPSLatitude='47,22.2N'/>"
+        ));
+        assert_eq!(parse_xmp(half.as_bytes()).unwrap().position, None);
     }
 
     #[test]

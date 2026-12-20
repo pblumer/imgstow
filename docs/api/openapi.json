@@ -7924,7 +7924,8 @@
           "container_creation",
           "file_modified",
           "cataloged",
-          "takeout"
+          "takeout",
+          "xmp_sidecar"
         ]
       },
       "Color": {
@@ -9259,6 +9260,7 @@
           "unreadable",
           "committed",
           "failed",
+          "sidecars",
           "formats"
         ],
         "properties": {
@@ -9313,6 +9315,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Files to copy under a changed name because the name was taken.",
+            "minimum": 0
+          },
+          "sidecars": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Files to copy with an XMP sidecar that comes along (ADR 0052).",
             "minimum": 0
           },
           "to_copy": {

@@ -52,6 +52,7 @@ struct Probe {
     format: imgstow_domain::MediaFormat,
     size_bytes: u64,
     modified_at: Option<OffsetDateTime>,
+    sidecar: Option<RelativeMediaPath>,
     result: Result<(String, String), String>,
 }
 
@@ -604,11 +605,20 @@ impl App {
         let mut reserved: HashSet<String> = HashSet::new();
         let mut batch = Vec::with_capacity(PLAN_BATCH);
         let (mut to_copy, mut duplicates) = (0u64, 0u64);
-        for (seq, probe) in probes.into_iter().enumerate() {
+        // Photos first, so that the video of a Live Photo can follow its
+        // photo into the same folder under the same name (ADR 0052).
+        let mut order: Vec<usize> = (0..probes.len()).collect();
+        order.sort_by_key(|&i| {
+            probes[i]
+                .as_ref()
+                .is_some_and(|p| p.format.kind() == imgstow_domain::MediaKind::Video)
+        });
+        let mut photo_targets: HashMap<String, RelativeMediaPath> = HashMap::new();
+        for seq in order {
             if cancel.is_cancelled() {
                 return Ok(());
             }
-            let Some(probe) = probe else { continue };
+            let Some(probe) = probes[seq].take() else { continue };
             let seq = seq as u64;
             if let Some(file) = takeout.as_ref().and_then(|t| t.files.get(probe.path.as_str())) {
                 sidecars.push(crate::takeout::TakeoutItem {
@@ -635,6 +645,7 @@ impl App {
                 target_path: None,
                 renamed: false,
                 message: None,
+                sidecar: probe.sidecar.clone(),
             };
             match probe.result {
                 Err(message) => {
@@ -659,9 +670,18 @@ impl App {
                         duplicates += 1;
                     } else {
                         seen.insert(sha, seq);
-                        let wanted = target_path(import.layout, &capture_local, probe.path.file_name())?;
+                        let pair = live_pair_key(&probe.path);
+                        let wanted = match photo_targets.get(&pair) {
+                            Some(photo) if probe.format.kind() == imgstow_domain::MediaKind::Video => {
+                                beside(photo, probe.path.file_name())?
+                            }
+                            _ => target_path(import.layout, &capture_local, probe.path.file_name())?,
+                        };
                         let (path, renamed) = self.free_target(target, &wanted, &reserved, Some(import.id)).await?;
                         reserved.insert(path.collision_key());
+                        if probe.format.kind() != imgstow_domain::MediaKind::Video {
+                            photo_targets.entry(pair).or_insert_with(|| path.clone());
+                        }
                         item.action = ImportAction::Copy;
                         item.target_path = Some(path);
                         item.renamed = renamed;
@@ -692,7 +712,17 @@ impl App {
         let result = async {
             let sha = self.inner.storage.sha256(source, &file.path).await?;
             let local = self.inner.storage.local_file(source, &file.path).await?;
-            let metadata = self.inner.metadata.read(&local, file.format).await.unwrap_or_default();
+            let mut metadata = self.inner.metadata.read(&local, file.format).await.unwrap_or_default();
+            if let Some(sidecar) = &file.sidecar
+                && let Ok(bytes) = self
+                    .inner
+                    .storage
+                    .read_sidecar(source, &sidecar.path, crate::ports::MAX_SIDECAR_BYTES)
+                    .await
+                && let Ok(values) = self.inner.metadata.parse_sidecar(&bytes)
+            {
+                crate::scan::apply_sidecar(&mut metadata, values);
+            }
             let capture =
                 takeout_capture(&metadata, taken_at).unwrap_or_else(|| capture_time(&metadata, file.modified_at));
             Ok::<_, AppError>((sha, capture.local_string()))
@@ -704,6 +734,7 @@ impl App {
             format: file.format,
             size_bytes: file.size_bytes,
             modified_at: file.modified_at,
+            sidecar: file.sidecar.map(|s| s.path),
             result,
         }
     }
@@ -979,7 +1010,7 @@ impl App {
             .await
             .ok()
             .and_then(|(_, modified)| modified);
-        self.commit_published(id, target, job, &item, source_modified)
+        self.commit_published(id, source, target, job, &item, source_modified)
             .await
             .map(Copied::Committed)
     }
@@ -987,6 +1018,7 @@ impl App {
     async fn commit_published(
         &self,
         id: ImportId,
+        source: &StorageRoot,
         target: &StorageRoot,
         job: JobId,
         item: &JournalItem,
@@ -1022,6 +1054,27 @@ impl App {
                 .add_job_issue(job, IssueSeverity::Warning, item.source_path.as_str(), &warning)
                 .await;
         }
+        // The XMP sidecar comes along and is read like in a scan (ADR 0052).
+        let mut sidecar_file = None;
+        if let Some(sidecar) = &item.sidecar {
+            match self.take_sidecar_along(source, sidecar, target, item).await {
+                Ok((values, written)) => {
+                    crate::scan::apply_sidecar(&mut metadata, values);
+                    sidecar_file = Some(written);
+                }
+                Err(err) => {
+                    let _ = inner
+                        .catalog
+                        .add_job_issue(
+                            job,
+                            IssueSeverity::Warning,
+                            item.source_path.as_str(),
+                            &format!("the XMP sidecar was not taken along: {err}"),
+                        )
+                        .await;
+                }
+            }
+        }
         // A Google Takeout sidecar fills what the file does not say (ADR 0051).
         let sidecar = inner.catalog.import_takeout_item(id, item.seq).await?;
         if let Some(sidecar) = &sidecar {
@@ -1053,14 +1106,46 @@ impl App {
             modified_at,
             content_sha256: item.sha256.clone(),
             metadata_version: METADATA_VERSION,
-            // Imports copy the medium only; sidecars on the source are not taken along.
-            sidecar: None,
+            sidecar: sidecar_file,
         };
         inner
             .catalog
             .commit_import_item(id, item.seq, &asset, &location, job)
             .await?;
         Ok(asset.id)
+    }
+
+    /// Copies the XMP sidecar of a source file next to the imported file, as
+    /// `<name>.xmp` (it cannot belong to another file there), and returns
+    /// what it says. Another program's content stays as it is (ADR 0038).
+    async fn take_sidecar_along(
+        &self,
+        source: &StorageRoot,
+        sidecar: &RelativeMediaPath,
+        target: &StorageRoot,
+        item: &JournalItem,
+    ) -> AppResult<(DescriptiveMetadata, SidecarFile)> {
+        let storage = &self.inner.storage;
+        let bytes = storage
+            .read_sidecar(source, sidecar, crate::ports::MAX_SIDECAR_BYTES)
+            .await?;
+        let values = self.inner.metadata.parse_sidecar(&bytes)?;
+        let path = RelativeMediaPath::new(format!("{}.xmp", item.target_path.as_str()))
+            .map_err(|e| AppError::InvalidInput(e.to_string()))?;
+        if storage.exists(target, &path).await? {
+            // Written before a stop, or an older file of that name: kept.
+            let existing = storage
+                .read_sidecar(target, &path, crate::ports::MAX_SIDECAR_BYTES)
+                .await?;
+            if existing != bytes {
+                return Err(AppError::Conflict(format!(
+                    "'{}' exists already and was left as it is",
+                    path.as_str()
+                )));
+            }
+        }
+        let written = storage.write_sidecar(target, &path, bytes).await?;
+        Ok((values, written))
     }
 
     // ----- recovery -----------------------------------------------------------------
@@ -1138,7 +1223,9 @@ impl App {
                         let verified = inner.storage.sha256(&target, &item.target_path).await;
                         match verified {
                             Ok(sha) if sha == item.sha256 => {
-                                self.commit_published(import.id, &target, job, &item, None).await?;
+                                let source = self.source_root(import);
+                                self.commit_published(import.id, &source, &target, job, &item, None)
+                                    .await?;
                             }
                             _ => {
                                 // Not where the journal says, or other content: never
@@ -1197,6 +1284,31 @@ fn numbered(path: &RelativeMediaPath, n: u32) -> AppResult<RelativeMediaPath> {
         format!("{parent}/{renamed}")
     };
     RelativeMediaPath::new(full).map_err(|e| AppError::InvalidInput(e.to_string()))
+}
+
+/// Folder and stem of a file, ignoring letter case: the photo and the video of
+/// a Live Photo share it.
+fn live_pair_key(path: &RelativeMediaPath) -> String {
+    let name = path.file_name();
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    format!("{}/{}", path.parent(), stem).to_lowercase()
+}
+
+/// `name`'s extension on the stem of `photo`, in `photo`'s folder.
+fn beside(photo: &RelativeMediaPath, name: &str) -> AppResult<RelativeMediaPath> {
+    let stem = photo.file_name().rsplit_once('.').map_or(photo.file_name(), |(s, _)| s);
+    let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
+    let file = if ext.is_empty() {
+        stem.to_owned()
+    } else {
+        format!("{stem}.{ext}")
+    };
+    let path = if photo.parent().is_empty() {
+        file
+    } else {
+        format!("{}/{file}", photo.parent())
+    };
+    RelativeMediaPath::new(path).map_err(|e| AppError::InvalidInput(e.to_string()))
 }
 
 /// The capture time of a Takeout sidecar when the file has none of its own:

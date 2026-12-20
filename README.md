@@ -26,6 +26,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Import from a folder or memory card into a managed folder, organized by capture date.
   A preview comes first. Every file is verified by checksum before it appears, and an
   interrupted import can be continued. Sources are only read.
+- Import folders exported from Apple Photos (or any folder with XMP sidecars): the
+  sidecars come along with their time, place, title and keywords, and Live Photos stay
+  paired.
 - Import a Google Takeout export: its archives (in several parts) or an extracted
   folder. Archives are extracted safely; capture time, place and description come from
   the JSON files where the file has none, and albums and favourites come along.

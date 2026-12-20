@@ -140,6 +140,8 @@ export const en = {
   'import.takeoutHint':
     'Google Takeout is recognised: a folder with its archives (takeout-….zip or .tgz) or an extracted export. Its JSON data, albums and favourites come along.',
   'import.takeout': 'Google Takeout export',
+  'import.sidecars_one': '{count} with an XMP sidecar, taken along',
+  'import.sidecars_other': '{count} with an XMP sidecar, taken along',
   'import.takeout.archives_one': '{count} archive extracted',
   'import.takeout.archives_other': '{count} archives extracted',
   'import.takeout.sidecars': 'JSON data for {found} of {total} media',
@@ -451,6 +453,7 @@ export const en = {
   'source.file_modified': 'file modification time',
   'source.cataloged': 'time of cataloging',
   'source.takeout': 'Google Takeout JSON',
+  'source.xmp_sidecar': 'XMP sidecar',
 
   'presence.present': 'present',
   'presence.missing': 'missing',
@@ -1144,6 +1147,8 @@ export const deCH: Messages = {
   'import.takeoutHint':
     'Google Takeout wird erkannt: ein Ordner mit seinen Archiven (takeout-….zip oder .tgz) oder ein entpackter Export. JSON-Daten, Alben und Favoriten kommen mit.',
   'import.takeout': 'Google-Takeout-Export',
+  'import.sidecars_one': '{count} mit XMP-Sidecar, wird mitgenommen',
+  'import.sidecars_other': '{count} mit XMP-Sidecar, werden mitgenommen',
   'import.takeout.archives_one': '{count} Archiv entpackt',
   'import.takeout.archives_other': '{count} Archive entpackt',
   'import.takeout.sidecars': 'JSON-Daten für {found} von {total} Medien',
@@ -1455,6 +1460,7 @@ export const deCH: Messages = {
   'source.file_modified': 'Änderungszeit der Datei',
   'source.cataloged': 'Zeitpunkt der Katalogisierung',
   'source.takeout': 'Google-Takeout-JSON',
+  'source.xmp_sidecar': 'XMP-Sidecar',
 
   'presence.present': 'vorhanden',
   'presence.missing': 'fehlt',

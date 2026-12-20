@@ -383,7 +383,7 @@ async fn process_file(
     };
     if let Some(sidecar) = &file.sidecar {
         match read_sidecar(app, root, sidecar).await {
-            Ok(descriptive) => metadata.descriptive = std::mem::take(&mut metadata.descriptive).overlay(descriptive),
+            Ok(descriptive) => apply_sidecar(&mut metadata, descriptive),
             Err(err) => metadata
                 .warnings
                 .push(format!("sidecar '{}' was not read: {err}", sidecar.path.as_str())),
@@ -466,6 +466,23 @@ async fn process_file(
             Ok(Outcome::Added(asset.id))
         }
     }
+}
+
+/// The values of an XMP sidecar over the file's (ADR 0021, 0052): descriptive
+/// fields, and capture time and position where the sidecar has them (Apple
+/// Photos writes a changed time or place only there).
+pub(crate) fn apply_sidecar(metadata: &mut ExtractedMetadata, sidecar: DescriptiveMetadata) {
+    if let Some(taken) = sidecar.taken {
+        metadata.capture_time = Some(taken);
+    }
+    if sidecar.position.is_some() {
+        metadata.gps = sidecar.position;
+    }
+    let mut descriptive = std::mem::take(&mut metadata.descriptive).overlay(sidecar);
+    // Embedded XMP never sets these; they are applied above.
+    descriptive.taken = None;
+    descriptive.position = None;
+    metadata.descriptive = descriptive;
 }
 
 /// Descriptive metadata of an XMP sidecar, read through the storage port (confined

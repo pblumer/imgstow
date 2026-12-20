@@ -322,6 +322,7 @@
             {#if step !== 'done'}· {bytes(s.copy_bytes)}{/if}
           </dd>
           {#if s.renamed > 0}<dd class="muted">{app.tp('import.renamed', s.renamed)}</dd>{/if}
+          {#if s.sidecars > 0}<dd class="muted">{app.tp('import.sidecars', s.sidecars)}</dd>{/if}
         </div>
         <div>
           <dt>{app.t('import.skipped')}</dt>
