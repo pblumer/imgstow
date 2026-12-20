@@ -52,6 +52,7 @@ corrections are fine.
 | [0043](0043-video-edits-in-the-recipe.md) | Video edits as part of the edit recipe | Accepted |
 | [0044](0044-video-export.md) | Video export and conversion | Accepted |
 | [0045](0045-live-and-motion-photos.md) | Live Photos and Motion Photos | Accepted |
+| [0046](0046-guarded-ffmpeg-input.md) | Guarded FFmpeg input | Accepted |
 
 Template:
 

@@ -155,12 +155,10 @@ impl MediaMetadataReader {
     }
 
     async fn read_video(&self, file: &Path) -> AppResult<ExtractedMetadata> {
-        let mut input = OsString::from("file:");
-        input.push(file.as_os_str());
         let args: Vec<OsString> = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
             .into_iter()
             .map(OsString::from)
-            .chain([input])
+            .chain(limits::ffmpeg_input(file))
             .collect();
         let out = process::run(&self.tools.ffprobe, &args, self.tools.timeout).await?;
         let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout)).map_err(AppError::Unsupported)?;

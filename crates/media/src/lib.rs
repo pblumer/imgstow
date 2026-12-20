@@ -56,6 +56,9 @@ pub struct RenderTools {
     /// Decode limits (SEC-01.3); see [`imgstow_metadata::limits`].
     pub max_image_pixels: u64,
     pub max_image_bytes: u64,
+    /// Shortens the duration-based time limits of video conversions (preview
+    /// and export) to at most this long; `None` keeps them.
+    pub max_conversion_time: Option<Duration>,
 }
 
 impl RenderTools {
@@ -70,6 +73,7 @@ impl RenderTools {
             timeout: Duration::from_secs(60),
             max_image_pixels: limits::MAX_IMAGE_PIXELS,
             max_image_bytes: limits::MAX_IMAGE_BYTES,
+            max_conversion_time: None,
         }
     }
 }
@@ -114,6 +118,11 @@ impl MediaRenderer {
             decoders,
             encoders,
         }
+    }
+
+    /// A conversion's time limit within [`RenderTools::max_conversion_time`].
+    fn capped(&self, limit: Duration) -> Duration {
+        self.tools.max_conversion_time.map_or(limit, |cap| limit.min(cap))
     }
 
     /// Refuses images beyond the decode limits before any pixel is decoded:
@@ -262,63 +271,71 @@ impl MediaRenderer {
         output: &Path,
         recipe: Option<&imgstow_domain::EditRecipe>,
     ) -> AppResult<()> {
-        let mut input = OsString::from("file:");
-        input.push(file.as_os_str());
-        let mut filters = vec!["thumbnail=n=60".to_owned()];
-        if let Some(recipe) = recipe {
-            filters.extend(video_geometry_filters(&recipe.geometry).iter().map(|f| (*f).to_owned()));
-        }
-        filters.push(format!(
-            "scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
-        ));
-        let filter = filters.join(",");
-        let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
-        let start = recipe.map_or(0, |r| r.video.trim_start_ms);
-        let seek = format!("{}.{:03}", start / 1000, start % 1000);
-        let args: Vec<OsString> = [
-            "-nostdin",
-            "-v",
-            "error",
-            "-threads",
-            "2",
-            "-max_pixels",
-            &max_pixels,
-            "-ss",
-            &seek,
-            "-i",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .chain([input])
-        .chain(
-            [
-                "-map",
-                "0:v:0",
-                "-an",
-                "-sn",
-                "-dn",
-                "-vf",
-                &filter,
-                "-frames:v",
-                "1",
-                "-update",
-                "1",
-                "-c:v",
-                "mjpeg",
-                "-q:v",
-                "3",
-                "-f",
-                "image2",
-                "-y",
-            ]
-            .into_iter()
-            .map(OsString::from),
-        )
-        .chain([output.as_os_str().to_owned()])
-        .collect();
+        let args = poster_args(file, max_edge, output, recipe);
         process::run(&self.tools.ffmpeg, &args, self.tools.timeout).await?;
         Ok(())
     }
+}
+
+/// FFmpeg arguments of a poster frame (see [`MediaRenderer::render_video`]).
+fn poster_args(
+    file: &Path,
+    max_edge: u32,
+    output: &Path,
+    recipe: Option<&imgstow_domain::EditRecipe>,
+) -> Vec<OsString> {
+    let mut filters = vec!["thumbnail=n=60".to_owned()];
+    if let Some(recipe) = recipe {
+        filters.extend(video_geometry_filters(&recipe.geometry).iter().map(|f| (*f).to_owned()));
+    }
+    filters.push(format!(
+        "scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
+    ));
+    let filter = filters.join(",");
+    let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
+    let start = recipe.map_or(0, |r| r.video.trim_start_ms);
+    let seek = format!("{}.{:03}", start / 1000, start % 1000);
+    let args: Vec<OsString> = [
+        "-nostdin",
+        "-v",
+        "error",
+        "-threads",
+        "2",
+        "-max_pixels",
+        &max_pixels,
+        "-ss",
+        &seek,
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .chain(limits::ffmpeg_input(file))
+    .chain(
+        [
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-vf",
+            &filter,
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "3",
+            "-f",
+            "image2",
+            "-y",
+        ]
+        .into_iter()
+        .map(OsString::from),
+    )
+    .chain([output.as_os_str().to_owned()])
+    .collect();
+    args
 }
 
 /// FFmpeg filters for a recipe's turns (clockwise) and then flips, the order
@@ -351,8 +368,6 @@ impl MediaRenderer {
     /// first audio stream when wanted, VP9 (realtime speed, constant quality)
     /// and Opus in WebM. Progress goes to stdout.
     fn preview_args(file: &Path, request: &VideoPreviewRequest, output: &Path) -> Vec<OsString> {
-        let mut input = OsString::from("file:");
-        input.push(file.as_os_str());
         let edge = request.max_edge;
         let filter = format!(
             "scale=w=min({edge}\\,iw):h=min({edge}\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
@@ -370,12 +385,11 @@ impl MediaRenderer {
             VIDEO_THREADS,
             "-max_pixels",
             &max_pixels,
-            "-i",
         ]
         .into_iter()
         .map(OsString::from)
         .collect();
-        args.push(input);
+        args.extend(limits::ffmpeg_input(file));
         let mut rest: Vec<&str> = vec!["-map", "0:v:0", "-sn", "-dn", "-map_metadata", "-1", "-vf", &filter];
         rest.extend([
             "-c:v",
@@ -407,19 +421,9 @@ impl MediaRenderer {
     /// Checks a converted preview with ffprobe: a VP9 stream with a size, and
     /// the duration of the original within half a second or 2 %.
     async fn check_preview(&self, output: &Path, request: &VideoPreviewRequest) -> AppResult<()> {
-        let args: Vec<OsString> = vec![
-            "-v".into(),
-            "error".into(),
-            "-print_format".into(),
-            "json".into(),
-            "-show_format".into(),
-            "-show_streams".into(),
-            output.as_os_str().to_owned(),
-        ];
-        let out = process::run(&self.tools.ffprobe, &args, self.tools.timeout).await?;
-        let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout))
-            .map_err(|e| AppError::Unsupported(format!("the converted video is not valid: {e}")))?;
         let bad = |what: &str| AppError::Unsupported(format!("the converted video is not valid: {what}"));
+        let out = self.probe_output(output).await?.map_err(|e| bad(&e))?;
+        let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout)).map_err(|e| bad(&e))?;
         if probe.video_codec.as_deref() != Some("vp9") {
             return Err(bad("no VP9 stream"));
         }
@@ -437,6 +441,24 @@ impl MediaRenderer {
     }
 }
 
+impl MediaRenderer {
+    /// ffprobe's report on a converted video (opened like an original). A
+    /// file ffprobe cannot read is the inner error, so the caller can name it
+    /// as an invalid result; a missing tool or a timeout stays the outer one.
+    async fn probe_output(&self, output: &Path) -> AppResult<Result<process::ToolOutput, String>> {
+        let args: Vec<OsString> = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
+            .into_iter()
+            .map(OsString::from)
+            .chain(limits::ffmpeg_input(output))
+            .collect();
+        match process::run(&self.tools.ffprobe, &args, self.tools.timeout).await {
+            Ok(out) => Ok(Ok(out)),
+            Err(AppError::Unsupported(reason)) => Ok(Err(reason)),
+            Err(other) => Err(other),
+        }
+    }
+}
+
 /// Largest longer edge when an export keeps the size (only rounds to even
 /// sizes, which the encoders need).
 const KEEP_SIZE_EDGE: u32 = 16_384;
@@ -448,8 +470,6 @@ impl MediaRenderer {
     /// the chosen codecs at a constant quality, the first sound track unless
     /// it is left out, no metadata of the original.
     fn export_args(file: &Path, job: &VideoJob, output: &Path, threads: usize) -> Vec<OsString> {
-        let mut input = OsString::from("file:");
-        input.push(file.as_os_str());
         let v = &job.recipe.video;
         let edge = job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE);
         let mut filters: Vec<String> = video_geometry_filters(&job.recipe.geometry)
@@ -480,8 +500,7 @@ impl MediaRenderer {
         if v.trim_start_ms > 0 {
             push(&["-ss", &seconds(v.trim_start_ms)]);
         }
-        push(&["-i"]);
-        args.push(input);
+        args.extend(limits::ffmpeg_input(file));
         let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
         if let Some(end) = v.trim_end_ms {
             push(&["-t", &seconds(end.saturating_sub(v.trim_start_ms))]);
@@ -523,17 +542,8 @@ impl MediaRenderer {
     /// track exactly when wanted, at most the size asked for, and the clip's
     /// length within 0.3 s or 3 %.
     async fn check_export(&self, output: &Path, job: &VideoJob) -> AppResult<()> {
-        let args: Vec<OsString> = vec![
-            "-v".into(),
-            "error".into(),
-            "-print_format".into(),
-            "json".into(),
-            "-show_format".into(),
-            "-show_streams".into(),
-            output.as_os_str().to_owned(),
-        ];
-        let out = process::run(&self.tools.ffprobe, &args, self.tools.timeout).await?;
         let bad = |what: String| AppError::Unsupported(format!("the exported video is not valid: {what}"));
+        let out = self.probe_output(output).await?.map_err(bad)?;
         let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout)).map_err(bad)?;
         let (video, audio) = job.encoding.format.codecs();
         if probe.video_codec.as_deref() != Some(video) {
@@ -680,7 +690,7 @@ impl ThumbnailRenderer for MediaRenderer {
         cancel: &CancellationToken,
     ) -> AppResult<()> {
         let args = Self::preview_args(file, request, output);
-        let limit = conversion_time_limit(request.duration_ms);
+        let limit = self.capped(conversion_time_limit(request.duration_ms));
         process::run_cancellable(&self.tools.ffmpeg, &args, limit, cancel, |line| {
             if let Some(p) = progress_from_line(line, request.duration_ms) {
                 progress(p);
@@ -701,7 +711,8 @@ impl ThumbnailRenderer for MediaRenderer {
         let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 8));
         let args = Self::export_args(file, job, output, threads);
         let clip = job.clip_ms();
-        process::run_cancellable(&self.tools.ffmpeg, &args, export_time_limit(clip), cancel, |line| {
+        let limit = self.capped(export_time_limit(clip));
+        process::run_cancellable(&self.tools.ffmpeg, &args, limit, cancel, |line| {
             if let Some(p) = progress_from_line(line, clip) {
                 progress(p);
             }
@@ -808,6 +819,63 @@ impl Drop for TempFile {
 mod tests {
     use super::*;
     use imgstow_domain::EditRecipe;
+
+    /// VID-01.3: every FFmpeg run over an original reads it as a plain local
+    /// file of an allowed container, decodes frames up to the pixel limit
+    /// with a bounded number of threads, reads nothing from stdin and writes
+    /// only the output named last.
+    #[test]
+    fn every_ffmpeg_run_is_limited() {
+        let file = Path::new("/media/-i odd:name.mp4");
+        let out = Path::new("/cache/out.tmp");
+        let job = VideoJob {
+            encoding: imgstow_application::video_export::VideoEncoding {
+                format: VideoFormat::Mp4H264,
+                quality: VideoQuality::Medium,
+                max_edge: None,
+                keep_audio: true,
+            },
+            recipe: EditRecipe::default(),
+            source_duration_ms: Some(1000),
+            source_has_audio: true,
+        };
+        let preview = VideoPreviewRequest {
+            max_edge: 1280,
+            duration_ms: Some(1000),
+            audio: true,
+        };
+        let runs = [
+            ("poster", poster_args(file, 320, out, None)),
+            ("preview", MediaRenderer::preview_args(file, &preview, out)),
+            ("export", MediaRenderer::export_args(file, &job, out, 64)),
+        ];
+        for (name, args) in runs {
+            let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            let value = |key: &str| {
+                let at = args
+                    .iter()
+                    .position(|a| a == key)
+                    .unwrap_or_else(|| panic!("{name}: no {key}"));
+                args[at + 1].clone()
+            };
+            assert_eq!(args[0], "-nostdin", "{name}");
+            assert_eq!(value("-protocol_whitelist"), "file", "{name}");
+            assert_eq!(value("-format_whitelist"), limits::VIDEO_DEMUXERS, "{name}");
+            assert_eq!(value("-i"), "file:/media/-i odd:name.mp4", "{name}");
+            assert_eq!(value("-max_pixels"), limits::MAX_VIDEO_PIXELS.to_string(), "{name}");
+            assert!(value("-threads").parse::<usize>().is_ok(), "{name}");
+            assert_eq!(args.iter().filter(|a| *a == "-i").count(), 1, "{name}: one input");
+            assert_eq!(args.last().map(String::as_str), Some("/cache/out.tmp"), "{name}");
+            // The input options come before the input they apply to.
+            let input = args.iter().position(|a| a == "-i").unwrap();
+            for key in ["-protocol_whitelist", "-format_whitelist", "-max_pixels"] {
+                assert!(args.iter().position(|a| a == key).unwrap() < input, "{name}: {key}");
+            }
+        }
+        // Previews have a size limit; exports a thread count the caller bounds.
+        let preview = MediaRenderer::preview_args(file, &preview, out);
+        assert!(preview.iter().any(|a| a == "-fs"));
+    }
     use imgstow_domain::edit::CropRect;
 
     #[test]
