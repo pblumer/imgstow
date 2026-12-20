@@ -42,6 +42,18 @@ struct Args {
     /// Size in MiB the thumbnail cache is kept below, least recently used first (0: no limit).
     #[arg(long, env = "IMGSTOW_CACHE_SIZE_MB", default_value_t = imgstow_server::DEFAULT_CACHE_SIZE_MB)]
     cache_size_mb: u64,
+
+    /// Size in MiB the cache of originals downloaded from S3 storage is kept below.
+    #[arg(long, env = "IMGSTOW_ORIGINALS_CACHE_MB", default_value_t = imgstow_server::DEFAULT_ORIGINALS_CACHE_MB)]
+    originals_cache_mb: u64,
+
+    /// Refuse S3 endpoints on this machine and in private networks (for shared installations).
+    #[arg(long, env = "IMGSTOW_S3_PUBLIC_ENDPOINTS_ONLY")]
+    s3_public_endpoints_only: bool,
+
+    /// Allow plain http:// S3 endpoints in the local network (credentials and photos travel unencrypted).
+    #[arg(long, env = "IMGSTOW_S3_ALLOW_HTTP")]
+    s3_allow_http: bool,
 }
 
 #[tokio::main]
@@ -83,6 +95,11 @@ async fn main() -> anyhow::Result<()> {
                 scan_workers: args.scan_workers.map(usize::from),
                 thumbnail_workers: args.thumbnail_workers.map(usize::from),
                 cache_size_mb: args.cache_size_mb,
+                originals_cache_mb: args.originals_cache_mb,
+            },
+            s3_endpoints: imgstow_server::EndpointPolicy {
+                allow_private: !args.s3_public_endpoints_only,
+                allow_http: args.s3_allow_http,
             },
         },
         shutdown_signal(),

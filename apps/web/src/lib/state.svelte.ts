@@ -28,6 +28,7 @@ import type {
   PurgePreview,
   TrashResult,
   ScanFilter,
+  S3RootRequest,
   StorageRoot,
   SystemInfo,
   Timeline,
@@ -483,6 +484,21 @@ export class AppState {
       this.folders = [...this.folders, folder];
       this.expanded.add(`${folder.id}:`);
       await this.scan(folder.id);
+      return null;
+    } catch (err) {
+      return this.describeError(err);
+    }
+  }
+
+  /** Adds S3 storage and starts its first scan. Returns an error text or null. */
+  async addS3Root(request: S3RootRequest): Promise<string | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const root = await this.api.addS3Root(library, request);
+      this.folders = [...this.folders, root];
+      this.expanded.add(`${root.id}:`);
+      await this.scan(root.id);
       return null;
     } catch (err) {
       return this.describeError(err);

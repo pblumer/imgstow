@@ -4651,6 +4651,101 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/s3-roots": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Catalogs a bucket of S3 or an S3-compatible service, or a prefix of it,\nread-only (ADR 0047). The endpoint must be allowed by the installation and\nthe objects listable with the key; the key is kept by the server and never\nreturned.",
+        "operationId": "add_s3_root",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/S3RootRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a valid endpoint, bucket, prefix or key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access refused, or the endpoint is not allowed here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library or bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Overlaps a bucket or prefix of the library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/similar": {
       "get": {
         "tags": [
@@ -9533,7 +9628,8 @@
       "ProviderKind": {
         "type": "string",
         "enum": [
-          "filesystem"
+          "filesystem",
+          "s3"
         ]
       },
       "PurgePreview": {
@@ -9656,6 +9752,93 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "S3Connection": {
+        "type": "object",
+        "description": "Where an S3 root lives. Stored with the root; holds no secret.",
+        "required": [
+          "region",
+          "bucket",
+          "prefix",
+          "path_style",
+          "credential_id"
+        ],
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "credential_id": {
+            "type": "string",
+            "description": "Name of the credentials in the provider's secret store."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Endpoint of an S3-compatible service (`https://host[:port]`); `None`\nfor AWS, where the region selects the endpoint."
+          },
+          "path_style": {
+            "type": "boolean",
+            "description": "Path-style addressing (`endpoint/bucket/key`) instead of\nvirtual-hosted style (`bucket.endpoint/key`)."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Key prefix of the root: empty (the whole bucket) or ending in `/`."
+          },
+          "region": {
+            "type": "string"
+          }
+        }
+      },
+      "S3RootRequest": {
+        "type": "object",
+        "description": "A new S3 root (read-only cataloging of a bucket or a prefix).",
+        "required": [
+          "bucket",
+          "access_key_id",
+          "secret_access_key"
+        ],
+        "properties": {
+          "access_key_id": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown name; defaults to `bucket/prefix`."
+          },
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://host[:port]` of an S3-compatible service; empty for AWS."
+          },
+          "path_style": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Path-style addressing; defaults to on for other services, off for AWS."
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string",
+            "description": "Region; empty: `us-east-1`."
+          },
+          "secret_access_key": {
+            "type": "string",
+            "format": "password"
           }
         }
       },
@@ -10079,6 +10262,17 @@
           },
           "availability": {
             "$ref": "#/components/schemas/Availability"
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/S3Connection",
+                "description": "Where an S3 root lives; `None` for folders. Never holds a secret."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",

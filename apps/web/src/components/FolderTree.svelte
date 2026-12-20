@@ -49,7 +49,14 @@
         title={node.path === '' ? folder.location : `${folder.location}/${node.path}`}
         onclick={() => void app.showFolder(folder.id, node.path)}
       >
-        <Icon name={node.path === '' && folder.availability === 'offline' ? 'offline' : 'folder'} size={16} />
+        <Icon
+          name={node.path === '' && folder.availability === 'offline'
+            ? 'offline'
+            : node.path === '' && folder.provider === 's3'
+              ? 'cloud'
+              : 'folder'}
+          size={16}
+        />
         <span class="label">{name}</span>
         <span class="count">{fmt.format(node.total_count)}</span>
       </button>

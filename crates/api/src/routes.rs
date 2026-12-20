@@ -264,6 +264,31 @@ pub async fn add_managed_folder(
     Ok((StatusCode::CREATED, Json(root)))
 }
 
+/// Catalogs a bucket of S3 or an S3-compatible service, or a prefix of it,
+/// read-only (ADR 0047). The endpoint must be allowed by the installation and
+/// the objects listable with the key; the key is kept by the server and never
+/// returned.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/s3-roots", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    request_body = imgstow_application::s3::S3RootRequest,
+    responses(
+        (status = 201, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Not a valid endpoint, bucket, prefix or key"),
+        (status = 403, body = ErrorBody, description = "Access refused, or the endpoint is not allowed here"),
+        (status = 404, body = ErrorBody, description = "Unknown library or bucket"),
+        (status = 409, body = ErrorBody, description = "Overlaps a bucket or prefix of the library"),
+        (status = 503, body = ErrorBody, description = "The service cannot be reached"),
+    ),
+    security(("session" = [])))]
+pub async fn add_s3_root(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<imgstow_application::s3::S3RootRequest>,
+) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
+    let root = state.app.add_s3_root(library, body).await?;
+    Ok((StatusCode::CREATED, Json(root)))
+}
+
 // ----- imports -----------------------------------------------------------------
 
 #[derive(Debug, Deserialize, ToSchema)]

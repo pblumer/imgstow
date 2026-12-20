@@ -258,6 +258,7 @@ impl App {
             last_scan_at: None,
             scan_filter: imgstow_domain::ScanFilter::default(),
             auto_scan_minutes: None,
+            connection: None,
         };
         self.inner.catalog.insert_storage_root(&root).await?;
         self.inner
@@ -274,7 +275,7 @@ impl App {
     /// A new storage root must not be, contain or lie inside an existing one.
     pub(crate) async fn check_no_overlap(&self, library: LibraryId, canonical: &Path) -> AppResult<()> {
         let existing = self.inner.catalog.list_storage_roots(library).await?;
-        for root in &existing {
+        for root in existing.iter().filter(|r| r.provider == ProviderKind::Filesystem) {
             let other = Path::new(&root.location);
             if other == canonical {
                 return Err(AppError::Conflict("this folder is already part of the library".into()));

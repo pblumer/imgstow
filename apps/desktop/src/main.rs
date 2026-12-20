@@ -71,6 +71,7 @@ fn main() {
                 tools_dir,
                 access_key: AccessKey::generate(),
                 limits: imgstow_server::Limits::default(),
+                s3_endpoints: imgstow_server::EndpointPolicy::default(),
             };
             let host = match tauri::async_runtime::block_on(imgstow_server::start(options, std::future::pending())) {
                 Ok(host) => host,

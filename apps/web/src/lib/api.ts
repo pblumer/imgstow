@@ -36,6 +36,7 @@ import type {
   MetricsReport,
   PurgePreview,
   ScanFilter,
+  S3RootRequest,
   StorageRoot,
   SystemInfo,
   TagCount,
@@ -398,6 +399,10 @@ export class Api {
   }
   addFolder(library: string, path: string): Promise<StorageRoot> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/folders`, { path });
+  }
+  /** Catalogs a bucket or prefix of S3 storage read-only (ADR 0047). */
+  addS3Root(library: string, request: S3RootRequest): Promise<StorageRoot> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/s3-roots`, request);
   }
   addManagedFolder(library: string, path: string): Promise<StorageRoot> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/managed-folders`, { path });

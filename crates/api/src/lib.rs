@@ -146,6 +146,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/managed-folders",
             post(routes::add_managed_folder),
         )
+        .route("/libraries/{library_id}/s3-roots", post(routes::add_s3_root))
         .route(
             "/libraries/{library_id}/imports",
             get(routes::list_imports).post(routes::create_import),

@@ -36,7 +36,7 @@ Last update: 2026-12-20 (M3 plan).
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
-| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
+| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (step 1 of 8 done, see [M4 plan](#m4-plan)) |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
@@ -238,6 +238,43 @@ cancel/retry/resource tests. Order:
    time limit and retried. M3 exit report:
    [m3-exit-report.md](m3-exit-report.md).
 
+### M4 plan
+
+Gate (specification §15): end-to-end S3 contract (+ an authorized real bucket
+optionally), retry/crash/SHA/migration, Takeout fixtures, Apple export fixtures
+and a macOS PhotoKit test, real OAuth integration as far as authorized,
+otherwise the limitation stated clearly. Owner decisions (2026-12-20): S3 tests
+against an S3 server in the test process (`s3s-fs`), no real AWS bucket for
+now; Google Takeout now, Picker API later; Apple export folders now, PhotoKit
+later. Order:
+
+1. DONE — S3 foundation (STO-02, QA-03, ADR 0047): bucket or prefix of S3 and
+   S3-compatible services cataloged read-only through the AWS SDK for Rust
+   (rustls with ring); connection in the catalog, key in a protected file per
+   root and never in API, logs, audit or exports; access checked before
+   anything is kept; endpoint policy against SSRF (https, no link-local or
+   metadata addresses, checked again on every DNS lookup); paged listing with
+   folder rules and sidecars; originals downloaded once into a bounded cache,
+   hashed on the way and reused while size and ETag match; plain error texts;
+   «Add S3 storage» in the sidebar; contract, HTTP, application and browser
+   tests against the in-process S3 server.
+2. S3 as managed storage: imports and uploads into a bucket with multipart
+   uploads and checksums, verified before the catalog commits, idempotent
+   retries, deletions only of what imgstow wrote.
+3. Storage modes, migration and replication (STO-03): plan, copy, verify and
+   commit as resumable jobs, safe after a crash at any step; the original stays
+   until the copy is verified.
+4. Offline cache and pins (STO-03): media kept available without the service,
+   storage filter in the timeline, measured requests and bytes per root.
+5. Google Takeout import (IMP-03): ZIP and TGZ in several parts, safe
+   extraction (no paths outside, size and ratio limits), JSON sidecars for
+   time, place and description, albums, duplicates across parts.
+6. Apple export import (IMP-02): folders exported from Photos with their XMP
+   sidecars and Live Photos; PhotoKit deferred, the limitation stated.
+7. Own export manifests and further sources (IMP-04, IMP-01): import of
+   imgstow's own export, MTP/PTP decision.
+8. Robustness and M4 exit report.
+
 ## Requirements
 
 ### Operating models (§3)
@@ -316,7 +353,7 @@ cancel/retry/resource tests. Order:
 | --- | --- | --- | --- | --- |
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
 | STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
-| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | Planned |
+| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | In Progress (read-only cataloging done, ADR 0047; managed S3 storage next) |
 | STO-03 | Four storage modes, migration, replication, offline cache | M4 | | Planned |
 
 ### Import (§9)
@@ -380,7 +417,7 @@ cancel/retry/resource tests. Order:
 | PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | Implemented (ADR 0025): worker and cache options, LRU budget, metrics; memory peak on Linux only |
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
-| QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress |
+| QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress (S3 read contract against an in-process S3 server, ADR 0047) |
 | QA-04 | Web and desktop E2E with reproducible media | M1 | Implemented: web suite with Playwright (`tests/e2e`, ADR 0019) and desktop smoke test over WebDriver (`tests/desktop`), both in CI |
 | QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
 | QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Implemented: property tests with `proptest` in every `cargo test` run (ADR 0041); coverage-guided fuzzing open |

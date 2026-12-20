@@ -18,6 +18,7 @@ imgstow-application.workspace = true
 imgstow-api.workspace = true
 imgstow-catalog.workspace = true
 imgstow-storage.workspace = true
+imgstow-storage-s3.workspace = true
 imgstow-metadata.workspace = true
 imgstow-media.workspace = true
 anyhow.workspace = true

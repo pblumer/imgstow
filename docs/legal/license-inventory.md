@@ -18,7 +18,7 @@ Rust license allow-list with `cargo-deny` (`deny.toml`).
 | Rust crates in `imgstow-server` | 243 third-party crates | permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense) | OK: notices required (MIT/BSD/Apache NOTICE) |
 | Rust crates in `imgstow-desktop` | 480 third-party crates | as above + MPL-2.0 (5 crates) | OK: notices; MPL files stay available as source |
 | Web UI bundle (runtime) | svelte, clsx, esm-env, @tauri-apps/api | MIT, Apache-2.0 OR MIT | OK: notices |
-| Rust test-only crates (not shipped) | `proptest` and its dependencies `rand_xorshift`, `unarray`, `core_detect` (ADR 0041) | MIT OR Apache-2.0 | not distributed |
+| Rust test-only crates (not shipped) | `proptest` and its dependencies `rand_xorshift`, `unarray`, `core_detect` (ADR 0041); the S3 test server `s3s`, `s3s-fs` and their dependencies (feature `test-server`, ADR 0047) | MIT OR Apache-2.0, Apache-2.0 | not distributed |
 | Web build tool chain (not shipped) | 196 npm packages | MIT, ISC, Apache-2.0, BSD, BlueOak-1.0.0, MPL-2.0 (lightningcss) | not distributed |
 | Native media tools | libvips, LibRaw, libheif, FFmpeg | LGPL / CDDL / **GPL depending on build** | **Open**: needs a dedicated build per platform |
 | System WebView | WebKitGTK (Linux), WebView2 (Windows), WKWebView (macOS) | system components | not shipped by imgstow |
@@ -48,6 +48,7 @@ License expressions of the third-party crates linked into the server binary (cou
 | Apache-2.0 OR BSL-1.0 OR MIT (`whoami`) | 1 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (`rustix`, `linux-raw-sys`) | already linked through `tempfile`; direct dependency of the storage crate since M1 (free space, ADR 0027) |
 | CC0-1.0 (`notify` 9.0.1) with MIT OR Apache-2.0 (`notify-types`), ISC (`inotify`, `inotify-sys`; Linux), MIT (`kqueue`, `kqueue-sys`; BSD), Zlib OR Apache-2.0 OR MIT (`objc2-core-services`; macOS), BSL-1.0 (`xxhash-rust`), MIT OR Apache-2.0 (`windows-sys`, `windows-link`; Windows) | +10; storage crate, folder watcher since M1 (ADR 0031), approved by the owner |
+| Apache-2.0 (`aws-sdk-s3`, `aws-sigv4`, `aws-smithy-*`, `aws-runtime`, `aws-credential-types`; 18 crates), Apache-2.0 AND ISC (`ring`), ISC (`rustls-webpki`, `untrusted`), Apache-2.0 OR ISC OR MIT (`rustls`, `hyper-rustls`, `rustls-native-certs`), MIT (`h2`, `lru`, `base64-simd`, `vsimd`, `outref`, `spin`, …), MIT OR Apache-2.0 (`hmac`, `md-5`, `crc-fast`, `ipnet`, …) | +56 in M4 step 1; S3 storage (ADR 0047). TLS through rustls with ring; the AWS-LC default of the SDK is switched off |
 
 Additional licenses only in the desktop app (Tauri, WebView glue):
 

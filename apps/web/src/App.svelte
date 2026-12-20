@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { app } from './lib/state.svelte';
   import AddFolderDialog from './components/AddFolderDialog.svelte';
+  import AddS3Dialog from './components/AddS3Dialog.svelte';
   import AssetGrid from './components/AssetGrid.svelte';
   import DetailsPanel from './components/DetailsPanel.svelte';
   import Icon from './components/Icon.svelte';
@@ -33,6 +34,7 @@
   import ScanRulesDialog from './components/ScanRulesDialog.svelte';
 
   let addFolder: AddFolderDialog | undefined = $state();
+  let addS3: AddS3Dialog | undefined = $state();
   let importDialog: ImportDialog | undefined = $state();
   let dropping = $state(false);
   let duplicatesDialog: DuplicatesDialog | undefined = $state();
@@ -106,6 +108,7 @@
     <div class="main">
       <Sidebar
         onAddFolder={() => addFolder?.open()}
+        onAddS3={() => addS3?.open()}
         onImport={() => void importDialog?.open()}
         onDuplicates={() => void duplicatesDialog?.open()}
         onSimilar={() => void similarDialog?.open()}
@@ -139,6 +142,7 @@
     <VideoEditor />
   </div>
   <AddFolderDialog bind:this={addFolder} />
+  <AddS3Dialog bind:this={addS3} />
   <AlbumDialog bind:this={albumDialog} />
   <SmartAlbumDialog bind:this={smartDialog} />
   <TrashDialog />

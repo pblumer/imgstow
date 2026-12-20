@@ -9,6 +9,12 @@ all-features = false
 # reported for direct and transitive dependencies alike.
 yanked = "deny"
 unmaintained = "all"
+ignore = [
+  # chrono is unmaintained (no vulnerability). It only comes in through `s3s`, the S3
+  # server of the tests (feature `test-server` of imgstow-storage-s3), which is never
+  # built into the server or the desktop app (ADR 0047). Remove when s3s drops chrono.
+  { id = "RUSTSEC-2026-0543", reason = "test-only through s3s (ADR 0047)" },
+]
 
 [licenses]
 confidence-threshold = 0.93

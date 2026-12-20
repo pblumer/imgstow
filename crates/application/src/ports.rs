@@ -618,6 +618,27 @@ pub trait StorageProvider: Send + Sync {
         ))
     }
 
+    /// Checks an S3 connection (allowed endpoint, objects of the prefix can be
+    /// listed with these credentials) and keeps the credentials in the
+    /// provider's secret store under `connection.credential_id` (STO-02, ADR
+    /// 0047). `Unavailable` where the installation has no S3 provider.
+    async fn connect_s3(
+        &self,
+        connection: &crate::s3::S3Connection,
+        credentials: &crate::s3::S3Credentials,
+    ) -> AppResult<()> {
+        let _ = (connection, credentials);
+        Err(crate::AppError::Unavailable(
+            "S3 storage is not available in this installation".into(),
+        ))
+    }
+
+    /// Removes stored credentials; unknown ids are not an error.
+    async fn forget_credentials(&self, credential_id: &str) -> AppResult<()> {
+        let _ = credential_id;
+        Ok(())
+    }
+
     /// Free bytes for this user on the volume holding `dir`; `None` where the
     /// platform is not supported yet.
     async fn free_space(&self, dir: &Path) -> AppResult<Option<u64>>;
