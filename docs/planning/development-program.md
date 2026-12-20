@@ -217,11 +217,12 @@ cancel/retry/resource tests. Order:
    video editor with trim sliders, «Start here»/«End here» (I/O), «Play clip»;
    grid posters from the clip's start, turned and flipped; viewer and editor
    show the edit live in the browser.
-4. Video export and conversion (VID-01.2, VID-01.3): a job with user-chosen container
-   and codecs among those the installed FFmpeg can encode, resolution and quality,
-   audio kept or removed; progress, cancel, retry of failed items, temporary files,
-   output checked with ffprobe (streams, codecs, size, duration); never over an
-   original.
+4. DONE — Video export and conversion (VID-01.2, VID-01.3, ADR 0044): a job converts the
+   selected videos with their edit into MP4 (H.264/AAC), WebM (VP9/Opus) or WebM
+   (AV1/Opus), offered only when the installed FFmpeg has the encoders; size,
+   quality and sound chosen by the user; progress within each video, cancel
+   (nothing kept), retry of the failed videos; hidden partial folder, every file
+   checked with ffprobe (codecs, sound, size, duration); never over an original.
 5. Live Photos and Motion Photos (MED-01.3, LIB-02.5): photo and video pairs grouped
    as one medium with both originals kept; Motion Photos (video embedded in a JPEG)
    played from an extracted copy in the cache.
@@ -297,8 +298,8 @@ cancel/retry/resource tests. Order:
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); pairs open (M3 step 5) |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Verified: originals played when browsers support container and codecs, converted WebM/VP9 previews otherwise or when the browser fails (ADR 0042) |
-| VID-01.2 | Trim, rotate, convert, export | M3 | | In Progress: trim, turn, flip and mute as versioned recipes with editor and live preview (ADR 0043); export and conversion open (M3 step 4) |
-| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts; preview conversion with progress, cancel, proportional time limit, thread/pixel/size limits, one at a time, ffprobe check, retry (ADR 0042); export conversion open (M3 step 4) |
+| VID-01.2 | Trim, rotate, convert, export | M3 | | Verified: trim, turn, flip and mute as versioned recipes with editor and live preview (ADR 0043); export into MP4/H.264, WebM/VP9 or WebM/AV1 as offered by the installed FFmpeg, with size, quality and sound (ADR 0044) |
+| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts; preview conversion with progress, cancel, proportional time limit, thread/pixel/size limits, one at a time, ffprobe check, retry (ADR 0042); export conversion with progress, cancel (nothing kept), thirty-fold time limit, thread and pixel limits, ffprobe check of codecs, sound, size and duration, retry of failed videos (ADR 0044); robustness suite open (M3 step 6) |
 
 ### Storage (§8)
 

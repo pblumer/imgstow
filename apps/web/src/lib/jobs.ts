@@ -64,3 +64,18 @@ export function formatJobDuration(locale: Locale, ms: number): string {
   }
   return formatDuration(ms);
 }
+
+/** Units per video in a video export's counters (thousandths of videos). */
+export const VIDEO_PROGRESS_UNITS = 1000;
+
+/** A video export's progress: the video being converted, the number of videos and the percent done. */
+export function videoProgress(job: Pick<Job, 'processed' | 'discovered'>): {
+  current: number;
+  total: number;
+  percent: number;
+} {
+  const total = Math.max(1, Math.round(job.discovered / VIDEO_PROGRESS_UNITS));
+  const current = Math.min(total, Math.floor(job.processed / VIDEO_PROGRESS_UNITS) + 1);
+  const percent = Math.min(100, Math.floor((job.processed / Math.max(1, job.discovered)) * 100));
+  return { current, total, percent };
+}

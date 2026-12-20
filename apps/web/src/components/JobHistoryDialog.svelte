@@ -2,7 +2,7 @@
   import { isActive } from '../lib/api';
   import type { Job } from '../lib/api-types';
   import { formatTimestamp } from '../lib/format';
-  import { formatJobDuration, jobDuration, jobOutcome } from '../lib/jobs';
+  import { formatJobDuration, jobDuration, jobOutcome, videoProgress } from '../lib/jobs';
   import type { MessageKey } from '../lib/messages';
   import { HISTORY_JOBS, app } from '../lib/state.svelte';
   import Dialog from './Dialog.svelte';
@@ -72,7 +72,7 @@
                 {/if}
               </div>
               <div class="detail">
-                {app.t('history.files', { count: job.discovered })} ·
+                {app.t('history.files', { count: job.kind === 'video_export' ? videoProgress(job).total : job.discovered })} ·
                 {app.t('history.counts', {
                   added: job.added,
                   updated: job.updated,

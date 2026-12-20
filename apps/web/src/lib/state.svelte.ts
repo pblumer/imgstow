@@ -6,6 +6,7 @@ import type {
   AssetDetail,
   AssetSummary,
   PhotoExportItem,
+  VideoExportItem,
   EditPreset,
   FolderNode,
   Job,
@@ -1145,6 +1146,24 @@ export class AppState {
         .filter((t) => this.loadedAsset(t.id)?.kind !== 'video')
         .map((t) => ({ asset: t.id }));
     if (chosen.length > 0) this.photoExport = chosen;
+  }
+
+  /** Videos waiting for the video export dialog (VID-01.2); the dialog takes them. */
+  videoExport = $state.raw<VideoExportItem[] | null>(null);
+
+  /** Opens the video export for the given items, or the videos in the selection. */
+  exportVideos(items?: VideoExportItem[]): void {
+    const chosen =
+      items ??
+      this.targets()
+        .filter((t) => this.loadedAsset(t.id)?.kind === 'video')
+        .map((t) => ({ asset: t.id }));
+    if (chosen.length > 0) this.videoExport = chosen;
+  }
+
+  /** Whether the selection (or the shown medium) holds a video. */
+  get targetsVideos(): boolean {
+    return this.targets().some((t) => this.loadedAsset(t.id)?.kind === 'video');
   }
 
   /** Edit presets (EDIT-01), sorted by name; loaded when the editor or the apply dialog opens. */

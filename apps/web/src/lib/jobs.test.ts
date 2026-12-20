@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job } from './api-types';
-import { canResume, formatJobDuration, jobDuration, jobOutcome, parsePatterns } from './jobs';
+import { canResume, formatJobDuration, jobDuration, jobOutcome, parsePatterns, videoProgress } from './jobs';
 
 describe('job history helpers', () => {
   it('measures finished and running jobs', () => {
@@ -50,5 +50,14 @@ describe('scan control helpers', () => {
   it('reads one pattern per line', () => {
     expect(parsePatterns('  *.jpg \n\n**/tmp/**\r\n')).toEqual(['*.jpg', '**/tmp/**']);
     expect(parsePatterns('')).toEqual([]);
+  });
+});
+
+describe('videoProgress', () => {
+  it('counts videos and the percent from thousandths', () => {
+    expect(videoProgress({ processed: 0, discovered: 3000 })).toEqual({ current: 1, total: 3, percent: 0 });
+    expect(videoProgress({ processed: 1500, discovered: 3000 })).toEqual({ current: 2, total: 3, percent: 50 });
+    expect(videoProgress({ processed: 3000, discovered: 3000 })).toEqual({ current: 3, total: 3, percent: 100 });
+    expect(videoProgress({ processed: 0, discovered: 0 })).toEqual({ current: 1, total: 1, percent: 0 });
   });
 });

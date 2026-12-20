@@ -22,9 +22,6 @@
   import Icon from './Icon.svelte';
   import VideoPane from './VideoPane.svelte';
 
-  type Props = { onexport?: (variant: string | null) => void };
-  let { onexport }: Props = $props();
-
   const asset = $derived(app.editor?.kind === 'video' ? app.editor : null);
 
   let root = $state<HTMLElement>();
@@ -196,11 +193,13 @@
         <button class="button" type="button" disabled={!edited} onclick={() => commit(neutralVideoRecipe())}>
           {app.t('editor.resetAll')}
         </button>
-        {#if onexport}
-          <button class="button primary" type="button" onclick={() => onexport(variant?.id ?? null)}>
-            {app.t('editor.export')}
-          </button>
-        {/if}
+        <button
+          class="button primary"
+          type="button"
+          onclick={() => asset && app.exportVideos([{ asset: asset.id, variant: variant?.id ?? null }])}
+        >
+          {app.t('editor.export')}
+        </button>
         <button class="icon-button" type="button" aria-label={app.t('editor.close')} onclick={close}>
           <Icon name="close" />
         </button>

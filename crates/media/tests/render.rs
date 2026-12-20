@@ -264,6 +264,108 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
     );
 }
 
+/// Video exports (VID-01.2, ADR 0044): every format the installed FFmpeg can
+/// make, with the recipe applied (clip, quarter turn, sound), checked by
+/// ffprobe; shrinking, muting and cancelling.
+#[tokio::test]
+async fn video_exports_apply_the_recipe_in_every_available_format() {
+    use imgstow_application::video_export::{VideoEncoding, VideoFormat, VideoJob, VideoQuality, video_format_options};
+    if !have("ffmpeg") || !have("ffprobe") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = renderer().await;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let probe = |file: &Path| {
+        let out = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,codec_name,width,height:format=duration",
+            ])
+            .args(["-of", "json"])
+            .arg(file)
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let source = fixture("video-hevc.mkv");
+    let before = digest(&source);
+    let options = video_format_options(r.video_encoders().as_ref());
+    let available: Vec<VideoFormat> = options.iter().filter(|o| o.available).map(|o| o.format).collect();
+    assert!(available.contains(&VideoFormat::WebmVp9), "{options:?}");
+    for format in available {
+        let mut recipe = imgstow_domain::EditRecipe::default();
+        recipe.video.trim_start_ms = 200;
+        recipe.video.trim_end_ms = Some(700);
+        recipe.geometry.quarter_turns = 1;
+        let job = VideoJob {
+            encoding: VideoEncoding {
+                format,
+                quality: VideoQuality::Medium,
+                max_edge: None,
+                keep_audio: true,
+            },
+            recipe,
+            source_duration_ms: Some(1000),
+            source_has_audio: true,
+        };
+        let out = dir.path().join(format!("{format:?}.{}", format.extension()));
+        let seen = std::sync::Mutex::new(Vec::new());
+        r.export_video(&source, &job, &out, &|p| seen.lock().unwrap().push(p), &cancel)
+            .await
+            .unwrap_or_else(|e| panic!("{format:?}: {e}"));
+        assert_eq!(seen.into_inner().unwrap().last(), Some(&1.0), "{format:?}");
+        let info = probe(&out);
+        let streams = info["streams"].as_array().unwrap();
+        let (video, audio) = format.codecs();
+        assert_eq!(streams[0]["codec_name"], video, "{format:?}");
+        assert_eq!(
+            (streams[0]["width"].as_u64(), streams[0]["height"].as_u64()),
+            (Some(48), Some(64)),
+            "{format:?}: turned"
+        );
+        assert_eq!(streams[1]["codec_name"], audio, "{format:?}");
+        let duration: f64 = info["format"]["duration"].as_str().unwrap().parse().unwrap();
+        assert!((0.4..=0.8).contains(&duration), "{format:?}: {duration}");
+    }
+    // Muted and shrunk.
+    let mut recipe = imgstow_domain::EditRecipe::default();
+    recipe.video.mute = true;
+    let job = VideoJob {
+        encoding: VideoEncoding {
+            format: VideoFormat::WebmVp9,
+            quality: VideoQuality::Small,
+            max_edge: Some(144),
+            keep_audio: true,
+        },
+        recipe,
+        source_duration_ms: Some(1000),
+        source_has_audio: true,
+    };
+    let out = dir.path().join("muted.webm");
+    r.export_video(&fixture("video-mjpeg.avi"), &job, &out, &|_| {}, &cancel)
+        .await
+        .unwrap();
+    let info = probe(&out);
+    let streams = info["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 1, "no sound: {info}");
+    assert_eq!(
+        (streams[0]["width"].as_u64(), streams[0]["height"].as_u64()),
+        (Some(64), Some(48)),
+        "never enlarged"
+    );
+    // Cancelled: stopped, an error, no claim of success.
+    cancel.cancel();
+    let err = r
+        .export_video(&source, &job, &dir.path().join("cancelled.webm"), &|_| {}, &cancel)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
+    assert_eq!(digest(&source), before);
+}
+
 #[tokio::test]
 async fn broken_content_is_unsupported() {
     if !have("vipsthumbnail") || !have("ffmpeg") {

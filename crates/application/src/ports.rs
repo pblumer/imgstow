@@ -828,6 +828,26 @@ pub trait ThumbnailRenderer: Send + Sync {
             "this renderer cannot convert videos".into(),
         ))
     }
+    /// Converts a video for export (VID-01.2, ADR 0044) with its recipe
+    /// applied into `output`, reporting progress from 0 to 1 and stopping when
+    /// `cancel` fires. The result is checked before this returns; the
+    /// original is only read.
+    async fn export_video(
+        &self,
+        _file: &Path,
+        _job: &crate::video_export::VideoJob,
+        _output: &Path,
+        _progress: &(dyn Fn(f32) + Send + Sync),
+        _cancel: &tokio_util::sync::CancellationToken,
+    ) -> AppResult<()> {
+        Err(crate::AppError::Unavailable(
+            "this renderer cannot export videos".into(),
+        ))
+    }
+    /// Encoder names of the installed FFmpeg (ADR 0044), `None` when unknown.
+    fn video_encoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        None
+    }
     /// Codec names the installed FFmpeg decodes in software (MED-01.3), `None`
     /// when unknown.
     fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {

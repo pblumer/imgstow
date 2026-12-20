@@ -159,6 +159,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::create_photo_export),
         )
         .route(
+            "/libraries/{library_id}/video-exports",
+            post(routes::create_video_export),
+        )
+        .route("/video-formats", get(routes::video_formats))
+        .route(
             "/libraries/{library_id}/export-applications/preview",
             post(routes::preview_apply_export),
         )

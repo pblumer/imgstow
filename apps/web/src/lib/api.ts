@@ -3,6 +3,8 @@
 import type {
   ApplyExportSummary,
   PhotoExportRequest,
+  VideoExportRequest,
+  VideoFormatOption,
   ApplyMode,
   Album,
   AlbumItemsResult,
@@ -293,6 +295,14 @@ export class Api {
   /** Renders photos with their edits into a new folder (EDIT-01); a job. */
   createPhotoExport(library: string, request: PhotoExportRequest): Promise<Export> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/photo-exports`, request);
+  }
+  /** Converts videos with their edits into a new folder (VID-01.2); a job. */
+  createVideoExport(library: string, request: VideoExportRequest): Promise<Export> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/video-exports`, request);
+  }
+  /** Video export formats and whether the installed FFmpeg can make them. */
+  videoFormats(): Promise<VideoFormatOption[]> {
+    return this.request('GET', '/video-formats');
   }
   getExport(id: string): Promise<Export> {
     return this.request('GET', `/exports/${encodeURIComponent(id)}`);

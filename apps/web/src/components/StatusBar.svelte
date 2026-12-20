@@ -1,7 +1,7 @@
 <script lang="ts">
   import { isActive } from '../lib/api';
   import type { Job } from '../lib/api-types';
-  import { canResume } from '../lib/jobs';
+  import { canResume, videoProgress } from '../lib/jobs';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
 
@@ -13,6 +13,7 @@
     const folder = app.folderName(job.storage_root_id);
     if (job.kind === 'export') return describeExport(job);
     if (job.kind === 'photo_export') return describePhotoExport(job);
+    if (job.kind === 'video_export') return describeVideoExport(job);
     if (job.kind === 'apply_export') return describeApply(job);
     if (job.kind === 'apply_preset') return describeApplyPreset(job);
     if (job.kind === 'integrity') return describeIntegrity(job);
@@ -53,6 +54,16 @@
     }
     if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
       return app.tp('status.photoExport.done', job.added);
+    }
+    return job.message ?? app.t(`job.${job.status}`);
+  }
+
+  function describeVideoExport(job: Job): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.videoExport.running', videoProgress(job));
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      return app.tp('status.videoExport.done', job.added);
     }
     return job.message ?? app.t(`job.${job.status}`);
   }
@@ -136,7 +147,7 @@
             ? app.t('status.cancelling')
             : job.kind === 'scan'
               ? app.t('status.cancel')
-              : job.kind === 'export' || job.kind === 'photo_export'
+              : job.kind === 'export' || job.kind === 'photo_export' || job.kind === 'video_export'
                 ? app.t('status.export.cancel')
                 : job.kind === 'apply_preset'
                   ? app.t('common.cancel')

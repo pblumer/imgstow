@@ -24,6 +24,7 @@ use imgstow_application::model::{
 use imgstow_application::model::{DuplicateDecision, DuplicatePage, DuplicateResolution, DuplicateSummary};
 use imgstow_application::model::{GeoArea, MapSettings, MapTiles, MapView, SimilarLevel, SimilarPage, SimilarSummary};
 use imgstow_application::photo_export::PhotoExportRequest;
+use imgstow_application::video_export::{VideoExportRequest, VideoFormatOption};
 use imgstow_application::video_preview::VideoPreviewState;
 use imgstow_domain::{
     AlbumId, AssetId, ExportId, Flag, ImportId, JobId, LibraryId, ScanFilter, SearchTerms, SmartAlbumId, StorageRootId,
@@ -363,6 +364,40 @@ pub async fn create_photo_export(
     ApiJson(body): ApiJson<PhotoExportRequest>,
 ) -> ApiResult<(StatusCode, Json<Export>)> {
     let export = state.app.start_photo_export(library, body).await?;
+    Ok((StatusCode::ACCEPTED, Json(export)))
+}
+
+/// Video export formats (container and codecs) and whether the installed
+/// FFmpeg can make them (VID-01.2, ADR 0044).
+#[utoipa::path(get, path = "/api/v1/video-formats", tag = "exports",
+    responses((status = 200, body = [VideoFormatOption])),
+    security(("session" = [])))]
+pub async fn video_formats(State(state): State<ApiState>) -> Json<Vec<VideoFormatOption>> {
+    Json(state.app.video_formats())
+}
+
+/// Starts an export of videos converted with their edits (trim, turns, flips,
+/// sound) into a chosen container and codecs, into a new folder outside the
+/// library folders. Every file is checked with ffprobe. Originals are only
+/// read and never replaced.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/video-exports", tag = "exports",
+    params(("library_id" = LibraryId, Path)),
+    request_body = VideoExportRequest,
+    responses(
+        (status = 202, body = Export),
+        (status = 400, body = ErrorBody, description = "Invalid settings, not a folder, or inside a library folder"),
+        (status = 403, body = ErrorBody, description = "Outside the configured media roots"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "An export of this library is running"),
+        (status = 503, body = ErrorBody, description = "The installed FFmpeg cannot make the chosen format"),
+    ),
+    security(("session" = [])))]
+pub async fn create_video_export(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<VideoExportRequest>,
+) -> ApiResult<(StatusCode, Json<Export>)> {
+    let export = state.app.start_video_export(library, body).await?;
     Ok((StatusCode::ACCEPTED, Json(export)))
 }
 
