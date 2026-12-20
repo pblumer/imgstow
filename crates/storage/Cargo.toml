@@ -13,6 +13,7 @@ notify.workspace = true
 dunce.workspace = true
 imgstow-domain.workspace = true
 imgstow-application.workspace = true
+imgstow-takeout.workspace = true
 async-trait.workspace = true
 hex.workspace = true
 sha2.workspace = true

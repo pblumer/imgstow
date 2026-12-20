@@ -6,6 +6,7 @@
 use crate::convert::*;
 use crate::repo::insert_asset_rows;
 use imgstow_application::model::*;
+use imgstow_application::takeout::{SidecarMatch, TakeoutEffect, TakeoutItem, TakeoutSummary};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AssetId, ImportId, JobId, LibraryId, MediaFormat, MediaKind, RelativeMediaPath, StorageRootId};
 use sqlx::sqlite::SqliteRow;
@@ -15,16 +16,31 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 /// stay static strings (`concat!`).
 macro_rules! import_columns {
     () => {
-        "id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id, message, created_at"
+        "id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id, message, created_at,
+         source_kind, media_root, extract_dir, archives, takeout_trashed"
     };
 }
 
 fn import_from_row(row: &SqliteRow) -> AppResult<Import> {
+    let source_kind = get_enum(row, "source_kind", ImportSourceKind::parse)?;
+    let takeout = (source_kind == ImportSourceKind::Takeout)
+        .then(|| -> AppResult<TakeoutSummary> {
+            Ok(TakeoutSummary {
+                archives: ucount("archives", get(row, "archives")?)?,
+                trashed: ucount("takeout_trashed", get(row, "takeout_trashed")?)?,
+                ..TakeoutSummary::default()
+            })
+        })
+        .transpose()?;
     Ok(Import {
         id: get_id(row, "id")?,
         library_id: get_id(row, "library_id")?,
         target_root_id: get_id(row, "target_root_id")?,
         source: get(row, "source")?,
+        source_kind,
+        takeout,
+        media_root: get(row, "media_root")?,
+        extract_dir: get(row, "extract_dir")?,
         layout: get_enum(row, "layout", ImportLayout::parse)?,
         status: get_enum(row, "status", ImportStatus::parse)?,
         plan_job_id: get_opt_id(row, "plan_job_id")?,
@@ -39,8 +55,8 @@ pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
     let now = now();
     sqlx::query(
         "INSERT INTO imports (id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id,
-                              message, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                              message, created_at, updated_at, source_kind, media_root, extract_dir, archives)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )
     .bind(import.id.to_string())
     .bind(import.library_id.to_string())
@@ -53,6 +69,10 @@ pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
     .bind(&import.message)
     .bind(ts(import.created_at))
     .bind(now)
+    .bind(import.source_kind.as_str())
+    .bind(&import.media_root)
+    .bind(&import.extract_dir)
+    .bind(count(import.takeout.as_ref().map_or(0, |t| t.archives)))
     .execute(pool)
     .await
     .map_err(db_err)?;
@@ -68,6 +88,7 @@ pub async fn get_import(pool: &SqlitePool, id: ImportId) -> AppResult<Option<Imp
     let Some(row) = row else { return Ok(None) };
     let mut import = import_from_row(&row)?;
     import.summary = summary(pool, id).await?;
+    fill_takeout(pool, &mut import).await?;
     Ok(Some(import))
 }
 
@@ -86,6 +107,7 @@ pub async fn list(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResul
     for row in &rows {
         let mut import = import_from_row(row)?;
         import.summary = summary(pool, import.id).await?;
+        fill_takeout(pool, &mut import).await?;
         imports.push(import);
     }
     Ok(imports)
@@ -434,4 +456,143 @@ pub async fn target_taken(
     .fetch_one(pool)
     .await
     .map_err(db_err)
+}
+
+// ----- Google Takeout (ADR 0051) ----------------------------------------------------
+
+/// Fills the counts of a Takeout import from its stored sidecar results.
+async fn fill_takeout(pool: &SqlitePool, import: &mut Import) -> AppResult<()> {
+    let Some(takeout) = import.takeout.as_mut() else {
+        return Ok(());
+    };
+    let row = sqlx::query(
+        "SELECT COALESCE(SUM(sidecar_state = 'found'), 0) AS found,
+                COALESCE(SUM(sidecar_state = 'missing'), 0) AS missing,
+                COALESCE(SUM(sidecar_state = 'ambiguous'), 0) AS ambiguous,
+                COUNT(DISTINCT album) AS albums,
+                (SELECT COUNT(DISTINCT i.sha256)
+                   FROM import_takeout f JOIN import_items i ON i.import_id = f.import_id AND i.seq = f.seq
+                  WHERE f.import_id = ?1 AND f.favorite = 1) AS favorites
+           FROM import_takeout WHERE import_id = ?1",
+    )
+    .bind(import.id.to_string())
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+    takeout.with_sidecar = ucount("found", get(&row, "found")?)?;
+    takeout.without_sidecar = ucount("missing", get(&row, "missing")?)?;
+    takeout.ambiguous = ucount("ambiguous", get(&row, "ambiguous")?)?;
+    takeout.albums = ucount("albums", get(&row, "albums")?)?;
+    takeout.favorites = ucount("favorites", get(&row, "favorites")?)?;
+    Ok(())
+}
+
+pub async fn set_media_root(pool: &SqlitePool, id: ImportId, root: &str) -> AppResult<()> {
+    sqlx::query("UPDATE imports SET media_root = ?2, updated_at = ?3 WHERE id = ?1")
+        .bind(id.to_string())
+        .bind(root)
+        .bind(now())
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn set_trashed(pool: &SqlitePool, id: ImportId, trashed: u64) -> AppResult<()> {
+    sqlx::query("UPDATE imports SET takeout_trashed = ?2, updated_at = ?3 WHERE id = ?1")
+        .bind(id.to_string())
+        .bind(count(trashed))
+        .bind(now())
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn insert_takeout(pool: &SqlitePool, id: ImportId, items: &[TakeoutItem]) -> AppResult<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    for item in items {
+        let (state, sidecar) = match &item.sidecar {
+            SidecarMatch::Found(name) => ("found", Some(name.clone())),
+            SidecarMatch::Missing => ("missing", None),
+            SidecarMatch::Ambiguous(names) => ("ambiguous", Some(names.join("\n"))),
+        };
+        sqlx::query(
+            "INSERT OR REPLACE INTO import_takeout
+               (import_id, seq, sidecar_state, sidecar, taken_at, latitude, longitude, description, favorite, album)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        )
+        .bind(id.to_string())
+        .bind(count(item.seq))
+        .bind(state)
+        .bind(sidecar)
+        .bind(item.taken_at)
+        .bind(item.gps.map(|g| g.0))
+        .bind(item.gps.map(|g| g.1))
+        .bind(&item.description)
+        .bind(item.favorite)
+        .bind(&item.album)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)
+}
+
+pub async fn takeout_item(pool: &SqlitePool, id: ImportId, seq: u64) -> AppResult<Option<TakeoutItem>> {
+    let row = sqlx::query("SELECT * FROM import_takeout WHERE import_id = ?1 AND seq = ?2")
+        .bind(id.to_string())
+        .bind(count(seq))
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?;
+    let Some(row) = row else { return Ok(None) };
+    let sidecar: Option<String> = get(&row, "sidecar")?;
+    let state: String = get(&row, "sidecar_state")?;
+    let sidecar = match state.as_str() {
+        "found" => SidecarMatch::Found(sidecar.unwrap_or_default()),
+        "ambiguous" => SidecarMatch::Ambiguous(sidecar.unwrap_or_default().lines().map(str::to_owned).collect()),
+        _ => SidecarMatch::Missing,
+    };
+    let lat: Option<f64> = get(&row, "latitude")?;
+    let lon: Option<f64> = get(&row, "longitude")?;
+    Ok(Some(TakeoutItem {
+        seq,
+        sidecar,
+        taken_at: get(&row, "taken_at")?,
+        gps: lat.zip(lon),
+        description: get(&row, "description")?,
+        favorite: get(&row, "favorite")?,
+        album: get(&row, "album")?,
+    }))
+}
+
+/// Favourites and album folders of the planned media, by content.
+pub async fn takeout_effects(pool: &SqlitePool, id: ImportId) -> AppResult<Vec<TakeoutEffect>> {
+    let rows = sqlx::query(
+        "SELECT i.sha256, t.favorite, t.album
+           FROM import_takeout t JOIN import_items i ON i.import_id = t.import_id AND i.seq = t.seq
+          WHERE t.import_id = ?1 AND i.sha256 IS NOT NULL AND (t.favorite = 1 OR t.album IS NOT NULL)
+            -- Only media this import added: marks and albums of media that
+            -- were in the library before stay as they are.
+            AND i.sha256 IN (SELECT sha256 FROM import_items
+                              WHERE import_id = ?1 AND action = 'copy' AND state = 'committed')
+          ORDER BY t.seq",
+    )
+    .bind(id.to_string())
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)?;
+    rows.iter()
+        .map(|row| {
+            Ok(TakeoutEffect {
+                sha256: get(row, "sha256")?,
+                favorite: get(row, "favorite")?,
+                album: get(row, "album")?,
+            })
+        })
+        .collect()
 }

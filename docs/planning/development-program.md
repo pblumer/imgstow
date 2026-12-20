@@ -285,9 +285,16 @@ later. Order:
    buckets, kept offline, not reachable); requests and bytes measured per
    bucket and shown in the settings. Also fixed: copies from S3 into a
    managed folder (filesystem `stage_file`).
-5. Google Takeout import (IMP-03): ZIP and TGZ in several parts, safe
-   extraction (no paths outside, size and ratio limits), JSON sidecars for
-   time, place and description, albums, duplicates across parts.
+5. DONE — Google Takeout import (IMP-03, ADR 0051): archives (ZIP, TGZ)
+   in several parts or an extracted export are recognised in the import
+   wizard; safe staged extraction into imgstow's data folder (no paths
+   outside, no links, size, ratio, entry and space limits, repeats across
+   parts); JSON sidecars matched by every known naming rule and decided by
+   their title, ambiguities counted and left out; capture time, position and
+   description fill what the file does not say; media in the Google Photos
+   trash left out; favourites and album folders taken over (existing albums
+   of the same name reused); repeats in album folders imported once; the
+   extraction removed when the import is over. The Picker API stays open.
 6. Apple export import (IMP-02): folders exported from Photos with their XMP
    sidecars and Live Photos; PhotoKit deferred, the limitation stated.
 7. Own export manifests and further sources (IMP-04, IMP-01): import of
@@ -381,7 +388,7 @@ later. Order:
 | --- | --- | --- | --- |
 | IMP-01 | General import wizard (dry run, copy default, idempotent, resumable) | M1 | In Progress (local folders incl. mounted cards, browser upload and drag and drop done, ADR 0030; MTP/PTP moved to M4) |
 | IMP-02 | Apple Photos via PhotoKit (macOS) and exported folders | M4 | Planned |
-| IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | Planned |
+| IMP-03 | Google Takeout (multi-part, safe extraction) and Picker API | M4 | In Progress (Takeout archives and extracted exports done, ADR 0051; Picker API open) |
 | IMP-04 | Own manifests, other exports; optional Immich connector | M4/after beta | Planned |
 
 ### Identity, security, operations (§10)

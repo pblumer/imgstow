@@ -29,6 +29,7 @@ pub mod similar;
 pub mod similar_index;
 pub mod smart;
 pub mod storage_router;
+pub mod takeout;
 pub mod thumbnails;
 pub mod transfer;
 pub mod trash;

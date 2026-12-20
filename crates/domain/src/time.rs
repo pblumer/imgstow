@@ -18,6 +18,9 @@ pub enum CaptureTimeSource {
     FileModified,
     /// No usable time in the original or file system; time of cataloging.
     Cataloged,
+    /// `photoTakenTime` of a Google Takeout JSON sidecar, when the original
+    /// had no time of its own (ADR 0051).
+    Takeout,
 }
 
 impl CaptureTimeSource {
@@ -28,6 +31,7 @@ impl CaptureTimeSource {
             Self::ContainerCreation => "container_creation",
             Self::FileModified => "file_modified",
             Self::Cataloged => "cataloged",
+            Self::Takeout => "takeout",
         }
     }
 
@@ -38,6 +42,7 @@ impl CaptureTimeSource {
             "container_creation" => Self::ContainerCreation,
             "file_modified" => Self::FileModified,
             "cataloged" => Self::Cataloged,
+            "takeout" => Self::Takeout,
             _ => return None,
         })
     }

@@ -14,7 +14,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > [M3 exit report](docs/planning/m3-exit-report.md)). M4 (storage and import) is in
 > progress: buckets of S3 and S3-compatible services can be cataloged, or used as
 > managed storage that imports copy into; media can be copied or moved between
-> folders and buckets, and pinned media stay viewable offline.
+> folders and buckets, pinned media stay viewable offline, and Google Takeout
+> exports can be imported with their JSON data and albums.
 > Multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
@@ -25,6 +26,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Import from a folder or memory card into a managed folder, organized by capture date.
   A preview comes first. Every file is verified by checksum before it appears, and an
   interrupted import can be continued. Sources are only read.
+- Import a Google Takeout export: its archives (in several parts) or an extracted
+  folder. Archives are extracted safely; capture time, place and description come from
+  the JSON files where the file has none, and albums and favourites come along.
 - Ratings, favourites, picks, hierarchical tags, albums, smart albums and a trash.
 - Search by any part of a file or folder name, tag, album, camera or lens, ignoring
   case and accents, combined with every filter.

@@ -233,7 +233,7 @@ impl App {
         let target = self.managed_root(library, target).await?;
         let source = self.inner.storage.resolve_folder(source).await?;
         self.check_folder_policy(&source)?;
-        self.plan_import_from(library, &source, target, layout).await
+        self.plan_import_with(library, &source, target, layout, true).await
     }
 
     /// Plans an import from a resolved source folder that passed the folder
@@ -244,6 +244,19 @@ impl App {
         source: &Path,
         target: StorageRoot,
         layout: ImportLayout,
+    ) -> AppResult<Import> {
+        self.plan_import_with(library, source, target, layout, false).await
+    }
+
+    /// Plans an import; with `takeout`, a Google Takeout export in the source
+    /// is recognised and read with its JSON files (ADR 0051).
+    async fn plan_import_with(
+        &self,
+        library: LibraryId,
+        source: &Path,
+        target: StorageRoot,
+        layout: ImportLayout,
+        takeout: bool,
     ) -> AppResult<Import> {
         let managed = Path::new(&target.location);
         if source.starts_with(managed) || managed.starts_with(source) {
@@ -260,12 +273,25 @@ impl App {
                 "the managed folder is busy (job {active}); try again when it has finished"
             )));
         }
+        let id = ImportId::new();
+        let found = if takeout {
+            self.takeout_source(id, Path::new(&source)).await?
+        } else {
+            crate::takeout::TakeoutPlan::default()
+        };
         let job = self.new_job(JobKind::ImportPlan, library, target.id).await?;
         let import = Import {
-            id: ImportId::new(),
+            id,
             library_id: library,
             target_root_id: target.id,
             source,
+            source_kind: found.kind,
+            takeout: (found.kind == ImportSourceKind::Takeout).then(|| crate::takeout::TakeoutSummary {
+                archives: found.archives,
+                ..Default::default()
+            }),
+            media_root: found.media_root,
+            extract_dir: found.extract_dir,
             layout,
             status: ImportStatus::Planning,
             plan_job_id: Some(job.id),
@@ -280,7 +306,12 @@ impl App {
             .append_audit(
                 "import.plan",
                 &import.id.to_string(),
-                json!({ "library": library.to_string(), "target": target.id.to_string(), "layout": layout.as_str() }),
+                json!({
+                    "library": library.to_string(),
+                    "target": target.id.to_string(),
+                    "layout": layout.as_str(),
+                    "source_kind": import.source_kind.as_str(),
+                }),
             )
             .await?;
         let cancel = self.register_job(job.id)?;
@@ -356,6 +387,7 @@ impl App {
             .catalog
             .append_audit("import.discard", &id.to_string(), json!({}))
             .await?;
+        self.remove_extracted(&import).await;
         self.get_import(id).await
     }
 
@@ -414,7 +446,7 @@ impl App {
             id: StorageRootId::new(),
             library_id: import.library_id,
             provider: ProviderKind::Filesystem,
-            location: import.source.clone(),
+            location: import.media_root.clone().unwrap_or_else(|| import.source.clone()),
             display_name: Path::new(&import.source)
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -443,6 +475,7 @@ impl App {
                 let _ = catalog
                     .set_import_status(import.id, ImportStatus::Failed, None, None, Some(message))
                     .await;
+                self.remove_extracted(import).await;
                 self.finish(job, JobStatus::Cancelled, &progress, Some(message)).await;
             }
             Ok(()) => {
@@ -462,6 +495,7 @@ impl App {
                 let _ = catalog
                     .set_import_status(import.id, ImportStatus::Failed, None, None, Some(&message))
                     .await;
+                self.remove_extracted(import).await;
                 self.finish(job, JobStatus::Failed, &progress, Some(&message)).await;
             }
         }
@@ -476,8 +510,24 @@ impl App {
         progress: &mut JobProgress,
     ) -> AppResult<()> {
         let inner = &self.inner;
-        let source = self.source_root(import);
+        let mut source = self.source_root(import);
+        let takeout = if import.source_kind == ImportSourceKind::Takeout {
+            inner
+                .storage
+                .check_available(&self.source_root(&Import {
+                    media_root: None,
+                    ..import.clone()
+                }))
+                .await?;
+            let (root, index) = self.prepare_takeout(import, job).await?;
+            source.location = root;
+            Some(index)
+        } else {
+            None
+        };
         inner.storage.check_available(&source).await?;
+        let mut trashed = 0u64;
+        let mut sidecars: Vec<crate::takeout::TakeoutItem> = Vec::new();
 
         // 1. Walk the source; hash and read the capture time of each file
         //    (bounded concurrency). Probes are kept in walk order.
@@ -505,6 +555,13 @@ impl App {
                 event = rx.recv(), if events_open && tasks.len() < concurrency => match event {
                     None => events_open = false,
                     Some(crate::ports::ScanEvent::File(file)) => {
+                        let sidecar = takeout.as_ref().and_then(|t| t.files.get(file.path.as_str()));
+                        // Media in the Google Photos trash are left out.
+                        if sidecar.is_some_and(|s| s.trashed) {
+                            trashed += 1;
+                            continue;
+                        }
+                        let taken_at = sidecar.and_then(|s| s.taken_at);
                         progress.discovered += 1;
                         if progress.discovered > MAX_IMPORT_FILES {
                             tasks.abort_all();
@@ -515,7 +572,7 @@ impl App {
                         let index = probes.len();
                         probes.push(None);
                         let (app, source) = (self.clone(), source.clone());
-                        tasks.spawn(async move { (index, app.probe(&source, file).await) });
+                        tasks.spawn(async move { (index, app.probe(&source, file, taken_at).await) });
                     }
                     Some(crate::ports::ScanEvent::Problem { item, message }) => {
                         progress.error_count += 1;
@@ -553,6 +610,17 @@ impl App {
             }
             let Some(probe) = probe else { continue };
             let seq = seq as u64;
+            if let Some(file) = takeout.as_ref().and_then(|t| t.files.get(probe.path.as_str())) {
+                sidecars.push(crate::takeout::TakeoutItem {
+                    seq,
+                    sidecar: file.sidecar.clone(),
+                    taken_at: file.taken_at,
+                    gps: file.gps,
+                    description: file.description.clone(),
+                    favorite: file.favorite,
+                    album: file.album.clone(),
+                });
+            }
             let mut item = NewImportItem {
                 seq,
                 id: uuid::Uuid::now_v7(),
@@ -604,22 +672,29 @@ impl App {
             batch.push(item);
             if batch.len() >= PLAN_BATCH {
                 inner.catalog.insert_import_items(import.id, &batch).await?;
+                inner.catalog.insert_import_takeout(import.id, &sidecars).await?;
                 batch.clear();
+                sidecars.clear();
             }
         }
         inner.catalog.insert_import_items(import.id, &batch).await?;
+        inner.catalog.insert_import_takeout(import.id, &sidecars).await?;
+        if trashed > 0 {
+            inner.catalog.set_import_trashed(import.id, trashed).await?;
+        }
         progress.added = to_copy;
         progress.unchanged = duplicates;
         let _ = inner.catalog.update_job_progress(job, progress).await;
         Ok(())
     }
 
-    async fn probe(&self, source: &StorageRoot, file: crate::ports::DiscoveredFile) -> Probe {
+    async fn probe(&self, source: &StorageRoot, file: crate::ports::DiscoveredFile, taken_at: Option<i64>) -> Probe {
         let result = async {
             let sha = self.inner.storage.sha256(source, &file.path).await?;
             let local = self.inner.storage.local_file(source, &file.path).await?;
             let metadata = self.inner.metadata.read(&local, file.format).await.unwrap_or_default();
-            let capture = capture_time(&metadata, file.modified_at);
+            let capture =
+                takeout_capture(&metadata, taken_at).unwrap_or_else(|| capture_time(&metadata, file.modified_at));
             Ok::<_, AppError>((sha, capture.local_string()))
         }
         .await
@@ -699,6 +774,20 @@ impl App {
             Ok(()) if progress.error_count > 0 => (ImportStatus::Finished, JobStatus::CompletedWithErrors, None),
             Ok(()) => (ImportStatus::Finished, JobStatus::Succeeded, None),
         };
+        let import = inner.catalog.get_import(id).await.ok().flatten();
+        let takeout = import.as_ref().filter(|i| i.source_kind == ImportSourceKind::Takeout);
+        let (job_status, message) = match takeout {
+            Some(_) if import_status == ImportStatus::Finished => match self.apply_takeout(id, library).await {
+                Ok(()) => (job_status, message),
+                Err(err) => (
+                    JobStatus::CompletedWithErrors,
+                    Some(format!(
+                        "the media were copied, but favourites and albums could not all be set ({err})"
+                    )),
+                ),
+            },
+            _ => (job_status, message),
+        };
         let _ = inner
             .catalog
             .set_import_status(id, import_status, None, None, message.as_deref())
@@ -708,6 +797,11 @@ impl App {
             .set_root_scanned(target.id, OffsetDateTime::now_utc())
             .await;
         self.finish(job, job_status, &progress, message.as_deref()).await;
+        if let Some(import) = takeout
+            && import_status == ImportStatus::Finished
+        {
+            self.remove_extracted(import).await;
+        }
         let _ = inner
             .catalog
             .append_audit(
@@ -928,9 +1022,20 @@ impl App {
                 .add_job_issue(job, IssueSeverity::Warning, item.source_path.as_str(), &warning)
                 .await;
         }
+        // A Google Takeout sidecar fills what the file does not say (ADR 0051).
+        let sidecar = inner.catalog.import_takeout_item(id, item.seq).await?;
+        if let Some(sidecar) = &sidecar {
+            if metadata.gps.is_none() {
+                metadata.gps = sidecar.gps;
+            }
+            if metadata.descriptive.description.is_none() {
+                metadata.descriptive.description.clone_from(&sidecar.description);
+            }
+        }
         // Without a time in the metadata: the file's time where it came from
         // (a copy into a folder keeps it; object storage sets its own).
-        let capture = capture_time(&metadata, source_modified.or(modified_at));
+        let capture = takeout_capture(&metadata, sidecar.and_then(|s| s.taken_at))
+            .unwrap_or_else(|| capture_time(&metadata, source_modified.or(modified_at)));
         let asset = NewAsset {
             id: AssetId::new(),
             library_id: target.library_id,
@@ -978,6 +1083,7 @@ impl App {
                     Some("planning was interrupted; nothing was copied. Discard it and plan again."),
                 )
                 .await?;
+            self.remove_extracted(&import).await;
             recovered += 1;
         }
         for import in catalog.imports_with_status(&[ImportStatus::Copying]).await? {
@@ -1091,6 +1197,19 @@ fn numbered(path: &RelativeMediaPath, n: u32) -> AppResult<RelativeMediaPath> {
         format!("{parent}/{renamed}")
     };
     RelativeMediaPath::new(full).map_err(|e| AppError::InvalidInput(e.to_string()))
+}
+
+/// The capture time of a Takeout sidecar when the file has none of its own:
+/// the instant shown in the system's time zone, like a file time.
+fn takeout_capture(metadata: &ExtractedMetadata, taken_at: Option<i64>) -> Option<imgstow_domain::CaptureTime> {
+    if metadata.capture_time.is_some() {
+        return None;
+    }
+    let at = OffsetDateTime::from_unix_timestamp(taken_at?).ok()?;
+    Some(imgstow_domain::CaptureTime::from_instant(
+        crate::localtime::to_local(at),
+        imgstow_domain::CaptureTimeSource::Takeout,
+    ))
 }
 
 #[cfg(test)]

@@ -137,6 +137,22 @@ export const en = {
   'import.layout.flat': 'All in one folder',
   'import.sourceNote':
     'First a preview is prepared: nothing is copied yet. The source is only read, never changed or emptied.',
+  'import.takeoutHint':
+    'Google Takeout is recognised: a folder with its archives (takeout-….zip or .tgz) or an extracted export. Its JSON data, albums and favourites come along.',
+  'import.takeout': 'Google Takeout export',
+  'import.takeout.archives_one': '{count} archive extracted',
+  'import.takeout.archives_other': '{count} archives extracted',
+  'import.takeout.sidecars': 'JSON data for {found} of {total} media',
+  'import.takeout.ambiguous_one': '{count} with unclear JSON data, taken without it',
+  'import.takeout.ambiguous_other': '{count} with unclear JSON data, taken without it',
+  'import.takeout.albums_one': '{count} album',
+  'import.takeout.albums_other': '{count} albums',
+  'import.takeout.favorites_one': '{count} favourite',
+  'import.takeout.favorites_other': '{count} favourites',
+  'import.takeout.trashed_one': '{count} in the Google Photos trash, left out',
+  'import.takeout.trashed_other': '{count} in the Google Photos trash, left out',
+  'import.takeout.note':
+    'Capture time, place and description come from the JSON data only where the file has none. Albums and favourites are set after the copy; the extracted archives are removed then.',
   'import.planSubmit': 'Prepare preview',
   'import.mode': 'Import from',
   'import.mode.folder': 'A folder (memory card, drive, phone folder)',
@@ -434,6 +450,7 @@ export const en = {
   'source.container_creation': 'video container',
   'source.file_modified': 'file modification time',
   'source.cataloged': 'time of cataloging',
+  'source.takeout': 'Google Takeout JSON',
 
   'presence.present': 'present',
   'presence.missing': 'missing',
@@ -1124,6 +1141,22 @@ export const deCH: Messages = {
   'import.layout.flat': 'Alle in einem Ordner',
   'import.sourceNote':
     'Zuerst wird eine Vorschau erstellt: Es wird noch nichts kopiert. Die Quelle wird nur gelesen, nie verändert oder geleert.',
+  'import.takeoutHint':
+    'Google Takeout wird erkannt: ein Ordner mit seinen Archiven (takeout-….zip oder .tgz) oder ein entpackter Export. JSON-Daten, Alben und Favoriten kommen mit.',
+  'import.takeout': 'Google-Takeout-Export',
+  'import.takeout.archives_one': '{count} Archiv entpackt',
+  'import.takeout.archives_other': '{count} Archive entpackt',
+  'import.takeout.sidecars': 'JSON-Daten für {found} von {total} Medien',
+  'import.takeout.ambiguous_one': '{count} mit unklaren JSON-Daten, ohne diese übernommen',
+  'import.takeout.ambiguous_other': '{count} mit unklaren JSON-Daten, ohne diese übernommen',
+  'import.takeout.albums_one': '{count} Album',
+  'import.takeout.albums_other': '{count} Alben',
+  'import.takeout.favorites_one': '{count} Favorit',
+  'import.takeout.favorites_other': '{count} Favoriten',
+  'import.takeout.trashed_one': '{count} im Papierkorb von Google Fotos, ausgelassen',
+  'import.takeout.trashed_other': '{count} im Papierkorb von Google Fotos, ausgelassen',
+  'import.takeout.note':
+    'Aufnahmezeit, Ort und Beschreibung kommen nur aus den JSON-Daten, wo die Datei selbst keine hat. Alben und Favoriten werden nach dem Kopieren gesetzt; danach werden die entpackten Archive entfernt.',
   'import.planSubmit': 'Vorschau erstellen',
   'import.mode': 'Importieren aus',
   'import.mode.folder': 'Einem Ordner (Speicherkarte, Laufwerk, Handy-Ordner)',
@@ -1421,6 +1454,7 @@ export const deCH: Messages = {
   'source.container_creation': 'Videocontainer',
   'source.file_modified': 'Änderungszeit der Datei',
   'source.cataloged': 'Zeitpunkt der Katalogisierung',
+  'source.takeout': 'Google-Takeout-JSON',
 
   'presence.present': 'vorhanden',
   'presence.missing': 'fehlt',

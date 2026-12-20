@@ -1095,6 +1095,26 @@ impl StorageProvider for FilesystemStorage {
         blocking(move || free_bytes(&dir)).await
     }
 
+    async fn detect_takeout(&self, folder: &Path) -> AppResult<imgstow_application::takeout::TakeoutSource> {
+        let folder = folder.to_path_buf();
+        blocking(move || Ok(imgstow_takeout::detect(&folder))).await
+    }
+
+    async fn extract_takeout(
+        &self,
+        parts: &[PathBuf],
+        dest: &Path,
+        limits: imgstow_application::takeout::ExtractLimits,
+    ) -> AppResult<imgstow_application::takeout::ExtractReport> {
+        let (parts, dest) = (parts.to_vec(), dest.to_path_buf());
+        blocking(move || imgstow_takeout::archive::extract(&parts, &dest, limits)).await
+    }
+
+    async fn takeout_index(&self, root: &Path) -> AppResult<imgstow_application::takeout::TakeoutIndex> {
+        let root = root.to_path_buf();
+        blocking(move || imgstow_takeout::index(&root)).await
+    }
+
     async fn probe_writable(&self, dir: &Path) -> AppResult<()> {
         let dir = dir.to_path_buf();
         blocking(move || {

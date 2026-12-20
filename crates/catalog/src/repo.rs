@@ -1514,6 +1514,32 @@ impl CatalogRepository for SqliteCatalog {
         crate::imports::target_taken(&self.pool, root, path, except).await
     }
 
+    async fn set_import_media_root(&self, id: ImportId, root: &str) -> AppResult<()> {
+        crate::imports::set_media_root(&self.pool, id, root).await
+    }
+    async fn set_import_trashed(&self, id: ImportId, trashed: u64) -> AppResult<()> {
+        crate::imports::set_trashed(&self.pool, id, trashed).await
+    }
+    async fn insert_import_takeout(
+        &self,
+        id: ImportId,
+        items: &[imgstow_application::takeout::TakeoutItem],
+    ) -> AppResult<()> {
+        crate::imports::insert_takeout(&self.pool, id, items).await
+    }
+    async fn import_takeout_item(
+        &self,
+        id: ImportId,
+        seq: u64,
+    ) -> AppResult<Option<imgstow_application::takeout::TakeoutItem>> {
+        crate::imports::takeout_item(&self.pool, id, seq).await
+    }
+    async fn import_takeout_effects(
+        &self,
+        id: ImportId,
+    ) -> AppResult<Vec<imgstow_application::takeout::TakeoutEffect>> {
+        crate::imports::takeout_effects(&self.pool, id).await
+    }
     async fn set_offline_pins(
         &self,
         library: LibraryId,

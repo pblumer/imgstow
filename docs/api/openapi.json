@@ -7923,7 +7923,8 @@
           "exif_digitized",
           "container_creation",
           "file_modified",
-          "cataloged"
+          "cataloged",
+          "takeout"
         ]
       },
       "Color": {
@@ -9011,6 +9012,7 @@
           "library_id",
           "target_root_id",
           "source",
+          "source_kind",
           "layout",
           "status",
           "created_at",
@@ -9059,11 +9061,26 @@
           "source": {
             "type": "string"
           },
+          "source_kind": {
+            "$ref": "#/components/schemas/ImportSourceKind",
+            "description": "A folder, or a Google Takeout export (ADR 0051)."
+          },
           "status": {
             "$ref": "#/components/schemas/ImportStatus"
           },
           "summary": {
             "$ref": "#/components/schemas/ImportSummary"
+          },
+          "takeout": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TakeoutSummary",
+                "description": "Counts of a Takeout import."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target_root_id": {
             "$ref": "#/components/schemas/StorageRootId"
@@ -9206,6 +9223,14 @@
             "type": "string"
           }
         }
+      },
+      "ImportSourceKind": {
+        "type": "string",
+        "description": "What an import reads from.",
+        "enum": [
+          "folder",
+          "takeout"
+        ]
       },
       "ImportStatus": {
         "type": "string",
@@ -11065,6 +11090,59 @@
           },
           "path": {
             "type": "string"
+          }
+        }
+      },
+      "TakeoutSummary": {
+        "type": "object",
+        "description": "Counts shown in the import preview.",
+        "required": [
+          "archives",
+          "with_sidecar",
+          "without_sidecar",
+          "ambiguous",
+          "albums",
+          "trashed",
+          "favorites"
+        ],
+        "properties": {
+          "albums": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ambiguous": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media whose sidecar could not be told apart from another one.",
+            "minimum": 0
+          },
+          "archives": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Archives read (0 for an extracted folder).",
+            "minimum": 0
+          },
+          "favorites": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "trashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media in the Google Photos trash, left out.",
+            "minimum": 0
+          },
+          "with_sidecar": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "without_sidecar": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
