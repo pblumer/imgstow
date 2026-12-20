@@ -86,6 +86,15 @@ pub async fn list(pool: &SqlitePool, asset: AssetId) -> AppResult<Vec<EditVarian
     rows.iter().map(from_row).collect()
 }
 
+pub async fn by_id(pool: &SqlitePool, id: EditVariantId) -> AppResult<Option<EditVariant>> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = ?1")))
+        .bind(id.to_string())
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?;
+    row.as_ref().map(from_row).transpose()
+}
+
 pub async fn create(
     pool: &SqlitePool,
     asset: AssetId,

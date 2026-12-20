@@ -85,6 +85,33 @@ fn checked(recipe: &EditRecipe) -> AppResult<()> {
     recipe.validate().map_err(|e| AppError::InvalidInput(e.to_string()))
 }
 
+/// Checks a recipe for a medium of `kind`: videos take trims, sound, quarter
+/// turns and flips (VID-01.2) and a trim ends within the video
+/// (`duration_ms`, when known); photos take no video edits.
+fn checked_for(recipe: &EditRecipe, kind: MediaKind, duration_ms: Option<u64>) -> AppResult<()> {
+    checked(recipe)?;
+    if kind == MediaKind::Video {
+        if !recipe.fits_video() {
+            return Err(AppError::InvalidInput(
+                "videos can be trimmed, muted, turned and flipped; other edits are for photos".into(),
+            ));
+        }
+        if let Some(duration) = duration_ms {
+            let v = &recipe.video;
+            let end = v.trim_end_ms.unwrap_or(duration);
+            if end > duration || v.trim_start_ms.saturating_add(imgstow_domain::MIN_CLIP_MS) > end {
+                return Err(AppError::InvalidInput(format!(
+                    "the trimmed clip must lie within the video ({duration} ms) and last at least {} ms",
+                    imgstow_domain::MIN_CLIP_MS
+                )));
+            }
+        }
+    } else if !recipe.video.is_neutral() {
+        return Err(AppError::InvalidInput("only videos can be trimmed or muted".into()));
+    }
+    Ok(())
+}
+
 /// Smallest and largest longer edge of an edit preview.
 pub const EDIT_PREVIEW_EDGES: std::ops::RangeInclusive<u32> = 64..=crate::thumbnails::PREVIEW_EDGE;
 
@@ -150,10 +177,10 @@ impl App {
         recipe: Option<&EditRecipe>,
     ) -> AppResult<EditVariant> {
         let name = variant_name(name)?;
+        let detail = self.get_asset(asset).await?;
         if let Some(recipe) = recipe {
-            checked(recipe)?;
+            checked_for(recipe, detail.summary.kind, detail.summary.duration_ms)?;
         }
-        self.require_asset(asset).await?;
         let variant = self
             .inner
             .catalog
@@ -171,7 +198,14 @@ impl App {
         revision: u64,
         recipe: &EditRecipe,
     ) -> AppResult<EditVariant> {
-        checked(recipe)?;
+        let current = self
+            .inner
+            .catalog
+            .edit_variant(variant)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("edit variant {variant}")))?;
+        let detail = self.get_asset(current.asset_id).await?;
+        checked_for(recipe, detail.summary.kind, detail.summary.duration_ms)?;
         let variant = self
             .inner
             .catalog

@@ -43,7 +43,8 @@
     '16:9': 16 / 9,
   };
 
-  const asset = $derived(app.editor);
+  // Videos have their own editor (VideoEditor).
+  const asset = $derived(app.editor?.kind === 'video' ? null : app.editor);
 
   let root = $state<HTMLElement>();
   let variants = $state.raw<EditVariant[]>([]);

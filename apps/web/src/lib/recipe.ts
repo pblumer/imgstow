@@ -182,3 +182,76 @@ export function autoTone(recipe: FullRecipe, luminance: number[]): FullRecipe {
   next.light.whites = clamp(((1 - high) / 0.15) * 100);
   return next;
 }
+
+// ------------------------------------------------------------------ videos
+
+/** Shortest clip a trim may leave (the server's MIN_CLIP_MS). */
+export const MIN_CLIP_MS = 100;
+
+/** A video's edit (VID-01.2): trim, sound, quarter turns and flips. */
+export interface VideoRecipe extends FullRecipe {
+  video: { trim_start_ms: number; trim_end_ms: number | null; mute: boolean };
+}
+
+export function neutralVideoRecipe(): VideoRecipe {
+  return { ...neutralRecipe(), video: { trim_start_ms: 0, trim_end_ms: null, mute: false } };
+}
+
+/** A complete video recipe from the server's (missing parts are neutral). */
+export function normalizeVideo(recipe: EditRecipe | null | undefined): VideoRecipe {
+  const out: VideoRecipe = { ...normalize(recipe), video: neutralVideoRecipe().video };
+  const v = recipe?.video;
+  if (v) {
+    out.video.trim_start_ms = v.trim_start_ms ?? 0;
+    out.video.trim_end_ms = v.trim_end_ms ?? null;
+    out.video.mute = v.mute ?? false;
+  }
+  return out;
+}
+
+/**
+ * Sets the clip's start or end (milliseconds), kept inside the video and at
+ * least {@link MIN_CLIP_MS} long; an end at the very end of the video is
+ * stored as "to the end" (null).
+ */
+export function withTrim(recipe: VideoRecipe, edge: 'start' | 'end', ms: number, durationMs: number): VideoRecipe {
+  const next = clone(recipe);
+  const v = next.video;
+  const end = v.trim_end_ms ?? durationMs;
+  const at = Math.round(Number.isFinite(ms) ? ms : 0);
+  if (edge === 'start') {
+    v.trim_start_ms = Math.max(0, Math.min(at, end - MIN_CLIP_MS));
+  } else {
+    const wanted = Math.min(durationMs, Math.max(at, v.trim_start_ms + MIN_CLIP_MS));
+    v.trim_end_ms = wanted >= durationMs ? null : wanted;
+  }
+  return next;
+}
+
+/** The part of the video that is kept, in seconds. */
+export function clipRange(recipe: VideoRecipe, durationMs: number): { start: number; end: number } {
+  return { start: recipe.video.trim_start_ms / 1000, end: (recipe.video.trim_end_ms ?? durationMs) / 1000 };
+}
+
+/** CSS transform showing a recipe's turns (clockwise) and then flips. */
+export function videoTransform(recipe: FullRecipe): string {
+  const g = recipe.geometry;
+  const parts: string[] = [];
+  // CSS applies the rightmost function first: flips after the turn means
+  // they stand left of the rotation.
+  if (g.flip_horizontal) parts.push('scaleX(-1)');
+  if (g.flip_vertical) parts.push('scaleY(-1)');
+  if (g.quarter_turns % 4) parts.push(`rotate(${(g.quarter_turns % 4) * 90}deg)`);
+  return parts.join(' ') || 'none';
+}
+
+/** Formats milliseconds as m:ss.t (or h:mm:ss.t). */
+export function formatClipTime(ms: number): string {
+  const tenths = Math.floor(Math.max(0, ms) / 100);
+  const t = tenths % 10;
+  const s = Math.floor(tenths / 10) % 60;
+  const m = Math.floor(tenths / 600) % 60;
+  const h = Math.floor(tenths / 36000);
+  const ss = String(s).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}.${t}` : `${m}:${ss}.${t}`;
+}

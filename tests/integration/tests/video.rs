@@ -418,3 +418,102 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     }
     out
 }
+
+/// VID-01.2 with CAT-06: a video's edit is a versioned recipe (trim, sound,
+/// quarter turns, flips) with undo and redo; photo edits are refused for
+/// videos and video edits for photos; the edited poster is turned and taken
+/// from the clip. The original stays byte-identical.
+#[tokio::test]
+async fn video_edits_are_versioned_recipes() {
+    use imgstow_application::edit::EditStep;
+    use imgstow_domain::{EditRecipe, VideoEdit};
+    if !tools_present() {
+        return;
+    }
+    let lib = scanned(&["video-hevc.mkv", "exif-full-rot6.jpg"]).await;
+    let video = lib.assets["video-hevc.mkv"].id;
+    let photo = lib.assets["exif-full-rot6.jpg"].id;
+    let app = &lib.app;
+
+    let mut trimmed = EditRecipe {
+        video: VideoEdit {
+            trim_start_ms: 300,
+            trim_end_ms: Some(800),
+            mute: true,
+        },
+        ..EditRecipe::default()
+    };
+    trimmed.geometry.quarter_turns = 1;
+    let variant = app.create_edit_variant(video, "Clip", Some(&trimmed)).await.unwrap();
+    assert!(variant.edited);
+    assert_eq!(variant.recipe, trimmed);
+
+    // Refused: photo edits on a video, a clip beyond the end, video edits on a photo.
+    let mut graded = trimmed.clone();
+    graded.light.exposure = 1.0;
+    let err = app.save_edit(variant.id, variant.revision, &graded).await.unwrap_err();
+    assert!(
+        matches!(err, AppError::InvalidInput(ref m) if m.contains("photos")),
+        "{err:?}"
+    );
+    let mut long = trimmed.clone();
+    long.video.trim_end_ms = Some(5_000);
+    let err = app.save_edit(variant.id, variant.revision, &long).await.unwrap_err();
+    assert!(
+        matches!(err, AppError::InvalidInput(ref m) if m.contains("within the video")),
+        "{err:?}"
+    );
+    let err = app
+        .create_edit_variant(photo, "Clip", Some(&trimmed))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AppError::InvalidInput(ref m) if m.contains("only videos")),
+        "{err:?}"
+    );
+
+    // A second revision, undo and redo.
+    let mut flipped = trimmed.clone();
+    flipped.geometry.flip_horizontal = true;
+    flipped.video.mute = false;
+    let saved = app.save_edit(variant.id, variant.revision, &flipped).await.unwrap();
+    assert_eq!((saved.head, saved.latest), (2, 2));
+    let back = app.step_edit(saved.id, saved.revision, EditStep::Undo).await.unwrap();
+    assert_eq!(back.recipe, trimmed);
+    let again = app.step_edit(back.id, back.revision, EditStep::Redo).await.unwrap();
+    assert_eq!(again.recipe, flipped);
+
+    // The grid shows the edit: the 64×48 video turned a quarter.
+    let library = app.get_asset(video).await.unwrap().library_id;
+    let summary = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|a| a.id == video)
+        .unwrap();
+    assert!(summary.edit.is_some(), "the summary carries the edit token");
+    let thumb = app.thumbnail(video, false).await.unwrap();
+    let size = std::process::Command::new("vipsheader")
+        .args(["-f", "width"])
+        .arg(&thumb)
+        .output()
+        .unwrap();
+    let height = std::process::Command::new("vipsheader")
+        .args(["-f", "height"])
+        .arg(&thumb)
+        .output()
+        .unwrap();
+    assert_eq!(
+        (
+            String::from_utf8_lossy(&size.stdout).trim().to_owned(),
+            String::from_utf8_lossy(&height.stdout).trim().to_owned()
+        ),
+        ("48".to_owned(), "64".to_owned()),
+        "turned a quarter"
+    );
+    let plain = app.thumbnail(video, true).await.unwrap();
+    assert_ne!(plain, thumb, "the unedited poster is kept apart");
+    lib.originals_unchanged();
+}

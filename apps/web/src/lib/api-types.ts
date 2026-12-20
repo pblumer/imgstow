@@ -625,6 +625,10 @@ export type EditRecipe = {
    * Format version; see [`RECIPE_VERSION`].
    */
   version: number;
+  /**
+   * Video edits; absent (and not written) for photos.
+   */
+  video?: VideoEdit | null;
 };
 
 /**
@@ -1758,6 +1762,24 @@ export type UploadedFile = {
 export type ValueCount = {
   count: number;
   value: string;
+};
+
+/**
+ * Edits that only videos have (VID-01.2).
+ */
+export type VideoEdit = {
+  /**
+   * Leave the sound out.
+   */
+  mute?: boolean | null;
+  /**
+   * The clip ends here; `None` keeps the end of the original.
+   */
+  trim_end_ms?: number | null;
+  /**
+   * The clip starts here (milliseconds from the start of the original).
+   */
+  trim_start_ms?: number | null;
 };
 
 /**

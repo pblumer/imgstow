@@ -243,13 +243,29 @@ impl MediaRenderer {
         }
     }
 
-    async fn render_video(&self, file: &Path, max_edge: u32, output: &Path) -> AppResult<()> {
+    /// A poster frame: chosen by FFmpeg's `thumbnail` filter among the first
+    /// frames (from the trim start of an edited video), display rotation
+    /// applied by FFmpeg, then the recipe's turns and flips.
+    async fn render_video(
+        &self,
+        file: &Path,
+        max_edge: u32,
+        output: &Path,
+        recipe: Option<&imgstow_domain::EditRecipe>,
+    ) -> AppResult<()> {
         let mut input = OsString::from("file:");
         input.push(file.as_os_str());
-        let filter = format!(
-            "thumbnail=n=60,scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
-        );
+        let mut filters = vec!["thumbnail=n=60".to_owned()];
+        if let Some(recipe) = recipe {
+            filters.extend(video_geometry_filters(&recipe.geometry).iter().map(|f| (*f).to_owned()));
+        }
+        filters.push(format!(
+            "scale=w=min({max_edge}\\,iw):h=min({max_edge}\\,ih):force_original_aspect_ratio=decrease"
+        ));
+        let filter = filters.join(",");
         let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
+        let start = recipe.map_or(0, |r| r.video.trim_start_ms);
+        let seek = format!("{}.{:03}", start / 1000, start % 1000);
         let args: Vec<OsString> = [
             "-nostdin",
             "-v",
@@ -258,6 +274,8 @@ impl MediaRenderer {
             "2",
             "-max_pixels",
             &max_pixels,
+            "-ss",
+            &seek,
             "-i",
         ]
         .into_iter()
@@ -292,6 +310,25 @@ impl MediaRenderer {
         process::run(&self.tools.ffmpeg, &args, self.tools.timeout).await?;
         Ok(())
     }
+}
+
+/// FFmpeg filters for a recipe's turns (clockwise) and then flips, the order
+/// the photo pipeline uses (ADR 0033); applied after the display rotation.
+pub fn video_geometry_filters(g: &imgstow_domain::edit::Geometry) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    match g.quarter_turns % 4 {
+        1 => out.push("transpose=clock"),
+        2 => out.extend(["hflip", "vflip"]),
+        3 => out.push("transpose=cclock"),
+        _ => {}
+    }
+    if g.flip_horizontal {
+        out.push("hflip");
+    }
+    if g.flip_vertical {
+        out.push("vflip");
+    }
+    out
 }
 
 /// Largest converted preview file; FFmpeg stops writing beyond it.
@@ -405,7 +442,7 @@ impl ThumbnailRenderer for MediaRenderer {
         }
         match format.kind() {
             MediaKind::Image | MediaKind::Raw => self.render_image(file, format, max_edge, output).await?,
-            MediaKind::Video => self.render_video(file, max_edge, output).await?,
+            MediaKind::Video => self.render_video(file, max_edge, output, None).await?,
         }
         // A tool that exits successfully without producing output is a content failure.
         match tokio::fs::metadata(output).await {
@@ -437,6 +474,15 @@ impl ThumbnailRenderer for MediaRenderer {
     ) -> AppResult<()> {
         if !EDGE_RANGE.contains(&max_edge) {
             return Err(AppError::InvalidInput(format!("size {max_edge} is out of range")));
+        }
+        if format.kind() == MediaKind::Video {
+            self.render_video(file, max_edge, output, Some(recipe)).await?;
+            return match tokio::fs::metadata(output).await {
+                Ok(meta) if meta.len() > 0 => Ok(()),
+                _ => Err(AppError::Unsupported(
+                    "no poster frame could be produced from this video".into(),
+                )),
+            };
         }
         let encoding = PhotoEncoding {
             format: PhotoFormat::Jpeg,

@@ -101,6 +101,53 @@ test('a broken video says why it cannot be played', async () => {
   await close();
 });
 
+const editor = () => page.getByRole('dialog', { name: /^Edit video-h264\.mov/ });
+
+test('a video is trimmed, turned and muted as a saved edit with undo', async () => {
+  await open(/^video-h264\.mov/);
+  await viewer().getByRole('button', { name: 'Edit' }).click();
+  await expect(editor()).toBeVisible();
+  const video = editor().locator('video');
+  await expect(video).toHaveAttribute('data-playback', 'original');
+  await expect(editor()).toContainText('Clip 0:00.0 – 0:01.0 (0:01.0)');
+
+  await editor().getByRole('slider', { name: /^Start/ }).fill('300');
+  await expect(editor()).toContainText('Clip 0:00.3 – 0:01.0 (0:00.7)');
+  await editor().getByRole('slider', { name: /^End/ }).fill('800');
+  await expect(editor()).toContainText('Clip 0:00.3 – 0:00.8 (0:00.5)');
+  await editor().getByRole('button', { name: 'Rotate right' }).click();
+  await expect(video).toHaveAttribute('style', /rotate\(90deg\)/);
+  await editor().getByRole('checkbox', { name: 'Remove the sound' }).check();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(true);
+
+  // Playing the clip starts at its start and stops at its end.
+  await expect(video).toHaveAttribute('data-clip', '0.3-0.8');
+  await editor().getByRole('button', { name: 'Play clip' }).click();
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused || v.currentTime > 0.31)).toBe(true);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.paused), { timeout: 5000 }).toBe(true);
+  const stoppedAt = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+  expect(stoppedAt).toBeGreaterThanOrEqual(0.75);
+  expect(stoppedAt).toBeLessThan(0.95);
+
+  // Undo takes back the sound, redo brings it again.
+  await page.keyboard.press('Control+z');
+  await expect(editor().getByRole('checkbox', { name: 'Remove the sound' })).not.toBeChecked();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(editor().getByRole('checkbox', { name: 'Remove the sound' })).toBeChecked();
+  await editor().getByRole('button', { name: 'Close editor' }).click();
+  await expect(editor()).toBeHidden();
+  await close();
+
+  // The grid shows the turned poster; opened again, the edit is kept.
+  const thumb = grid().getByRole('option', { name: /^video-h264\.mov/ }).locator('img');
+  await expect(thumb).toHaveAttribute('src', /\?e=/);
+  await expect.poll(() => thumb.evaluate((img: HTMLImageElement) => img.naturalHeight > img.naturalWidth)).toBe(true);
+  await open(/^video-h264\.mov/);
+  await expect(viewer().locator('video')).toHaveAttribute('data-edited', 'true');
+  await expect(viewer().locator('video')).toHaveAttribute('style', /rotate\(90deg\)/);
+  await close();
+});
+
 test('originals are untouched', () => {
   expect(snapshot(server.media)).toEqual(before);
 });

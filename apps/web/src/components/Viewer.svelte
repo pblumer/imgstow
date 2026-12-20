@@ -101,7 +101,7 @@
     else if (key === '0') zoom = { scale: 1, x: 0, y: 0 };
     else if (key === 'f') toggleFullscreen();
     else if (key === 's' && single) slideshow = !slideshow;
-    else if (key === 'e' && current && current.kind !== 'video') {
+    else if (key === 'e' && current) {
       slideshow = false;
       app.openEditor(current);
     }
@@ -174,7 +174,7 @@
             <Icon name={slideshow ? 'pause' : 'play'} />
           </button>
         {/if}
-        {#if current && current.kind !== 'video'}
+        {#if current}
           <button class="button edit" type="button" onclick={() => app.openEditor(current)}>
             <Icon name="edit" size={16} />
             {app.t('viewer.edit')}
