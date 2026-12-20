@@ -678,6 +678,11 @@ impl App {
 
         let result = self.copy_all(id, source, target, job, &cancel, &mut progress).await;
         let library = target.library_id;
+        // Live Photo pairs follow the copied files (ADR 0045), before the
+        // import says it has finished.
+        if let Err(err) = inner.catalog.pair_live_photos(library).await {
+            tracing::warn!(%err, "Live Photo pairs could not be updated");
+        }
         let (import_status, job_status, message) = match result {
             Err(err) => (
                 ImportStatus::Planned,

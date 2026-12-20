@@ -16,18 +16,27 @@ pub async fn set_trashed(
     ids: &[AssetId],
     at: Option<OffsetDateTime>,
 ) -> AppResult<u64> {
-    let sql = if at.is_some() {
-        "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
-          WHERE id = ?3 AND library_id = ?4 AND trashed_at IS NULL"
+    let (sql, companions) = if at.is_some() {
+        (
+            "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
+              WHERE id = ?3 AND library_id = ?4 AND trashed_at IS NULL",
+            "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
+              WHERE paired_photo_id = ?3 AND library_id = ?4 AND trashed_at IS NULL",
+        )
     } else {
-        "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
-          WHERE id = ?3 AND library_id = ?4 AND trashed_at IS NOT NULL"
+        (
+            "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
+              WHERE id = ?3 AND library_id = ?4 AND trashed_at IS NOT NULL",
+            "UPDATE assets SET trashed_at = ?1, revision = revision + 1, updated_at = ?2
+              WHERE paired_photo_id = ?3 AND library_id = ?4 AND trashed_at IS NOT NULL",
+        )
     };
     let at = at.map(ts);
     let now = now();
     let library = library.to_string();
     let mut changed = 0;
     let mut tx = crate::convert::write_tx(pool).await?;
+    // The video of a Live Photo follows its photo (ADR 0045).
     for id in ids {
         changed += sqlx::query(sql)
             .bind(&at)
@@ -38,6 +47,14 @@ pub async fn set_trashed(
             .await
             .map_err(db_err)?
             .rows_affected();
+        sqlx::query(companions)
+            .bind(&at)
+            .bind(&now)
+            .bind(id.to_string())
+            .bind(&library)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
     }
     tx.commit().await.map_err(db_err)?;
     Ok(changed)
@@ -50,8 +67,19 @@ pub async fn purge(pool: &SqlitePool, library: LibraryId, ids: &[AssetId]) -> Ap
     let library = library.to_string();
     let mut removed = 0;
     let mut tx = crate::convert::write_tx(pool).await?;
+    // The video of a Live Photo goes with its photo, and before it: it points
+    // to the photo (ADR 0045). It is not counted.
+    let mut all: Vec<(String, bool)> = Vec::new();
     for id in ids {
-        let id = id.to_string();
+        let companions: Vec<String> = sqlx::query_scalar("SELECT id FROM assets WHERE paired_photo_id = ?1")
+            .bind(id.to_string())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        all.extend(companions.into_iter().map(|c| (c, false)));
+        all.push((id.to_string(), true));
+    }
+    for (id, counted) in all {
         let trashed: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1 AND library_id = ?2 AND trashed_at IS NOT NULL)",
         )
@@ -87,7 +115,7 @@ pub async fn purge(pool: &SqlitePool, library: LibraryId, ids: &[AssetId]) -> Ap
         ] {
             sqlx::query(sql).bind(&id).execute(&mut *tx).await.map_err(db_err)?;
         }
-        removed += 1;
+        removed += u64::from(counted);
     }
     tx.commit().await.map_err(db_err)?;
     Ok(removed)

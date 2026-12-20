@@ -127,6 +127,7 @@
     if (asset.rating > 0) parts.push(app.tp('rating.stars', asset.rating));
     if (asset.favorite) parts.push(app.t('favorite.label'));
     if (asset.flag !== 'none') parts.push(app.t(`flag.${asset.flag}`));
+    if (asset.motion) parts.push(app.t(`grid.motion.${asset.motion}`));
     return parts.join(', ');
   }
 
@@ -345,6 +346,9 @@
             {#if asset.kind === 'video'}
               <span class="badge"><Icon name="video" size={13} />{asset.duration_ms != null ? formatDuration(asset.duration_ms) : ''}</span>
             {/if}
+            {#if asset.motion}
+              <span class="badge motion" aria-hidden="true"><Icon name="play" size={11} />{app.t('grid.motion')}</span>
+            {/if}
             {#if asset.rating > 0 || asset.favorite || asset.flag !== 'none'}
               <span class="marks" aria-hidden="true">
                 {#if asset.flag === 'pick'}<span class="pick">✓</span>{/if}
@@ -499,6 +503,15 @@
     color: #fff;
     font-size: 11.5px;
     font-variant-numeric: tabular-nums;
+  }
+  .badge.motion {
+    right: auto;
+    left: 6px;
+    top: 6px;
+    bottom: auto;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 10.5px;
   }
   .badge.left {
     right: auto;

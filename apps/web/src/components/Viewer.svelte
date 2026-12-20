@@ -3,8 +3,9 @@
   // by side. Zoom and pan, previous/next in the order of the grid, a filmstrip,
   // a slideshow and full screen. Images show the 2048 px preview (the
   // thumbnail first, so there is never an empty frame); videos play the
-  // original or a converted preview (VideoPane).
-  import { previewUrl, thumbnailUrl } from '../lib/api';
+  // original or a converted preview (VideoPane). A Live or Motion Photo plays
+  // its short video over the photo on request (ADR 0045).
+  import { motionVideoUrl, previewUrl, thumbnailUrl } from '../lib/api';
   import type { AssetSummary } from '../lib/api-types';
   import { formatCapture } from '../lib/format';
   import { app } from '../lib/state.svelte';
@@ -19,6 +20,9 @@
   let stage = $state<HTMLElement>();
   let zoom = $state<Zoom>({ scale: 1, x: 0, y: 0 });
   let slideshow = $state(false);
+  /** The photo whose motion is playing, and the Live video when it has one. */
+  let moving = $state<{ photo: string; live: AssetSummary | null } | null>(null);
+  let motionError = $state<string | null>(null);
   let loaded = $state<Record<string, boolean>>({});
   let drag: { x: number; y: number; zx: number; zy: number } | null = null;
   let returnFocus: HTMLElement | null = null;
@@ -42,11 +46,34 @@
     }
   });
 
-  // A new medium starts fitted.
+  // A new medium starts fitted and still.
   $effect(() => {
     void single?.index;
     zoom = { scale: 1, x: 0, y: 0 };
+    moving = null;
+    motionError = null;
   });
+
+  /** Plays the short video of a Live or Motion Photo over it, or stops it. */
+  async function toggleMotion(asset: AssetSummary) {
+    if (moving?.photo === asset.id) {
+      moving = null;
+      return;
+    }
+    motionError = null;
+    if (asset.motion === 'embedded') {
+      moving = { photo: asset.id, live: null };
+      return;
+    }
+    try {
+      const detail = await app.api.asset(asset.id);
+      if (!detail.live_video) return;
+      const video = await app.api.asset(detail.live_video);
+      if (current?.id === asset.id) moving = { photo: asset.id, live: video };
+    } catch (err) {
+      motionError = app.describeError(err);
+    }
+  }
 
   // Slideshow: next item every few seconds; a playing video sets its own pace.
   $effect(() => {
@@ -101,6 +128,7 @@
     else if (key === '0') zoom = { scale: 1, x: 0, y: 0 };
     else if (key === 'f') toggleFullscreen();
     else if (key === 's' && single) slideshow = !slideshow;
+    else if (key === 'm' && current?.motion) void toggleMotion(current);
     else if (key === 'e' && current) {
       slideshow = false;
       app.openEditor(current);
@@ -174,6 +202,12 @@
             <Icon name={slideshow ? 'pause' : 'play'} />
           </button>
         {/if}
+        {#if current?.motion}
+          <button class="button" type="button" aria-pressed={moving?.photo === current.id} onclick={() => void toggleMotion(current)}>
+            <Icon name={moving?.photo === current.id ? 'pause' : 'play'} size={16} />
+            {app.t(moving?.photo === current.id ? 'viewer.motion.stop' : 'viewer.motion.play')}
+          </button>
+        {/if}
         {#if current}
           <button class="button edit" type="button" onclick={() => app.openEditor(current)}>
             <Icon name="edit" size={16} />
@@ -211,6 +245,24 @@
               autoplay={slideshow}
               onended={() => slideshow && advance()}
             />
+          {:else if moving?.photo === asset.id && moving.live}
+            <VideoPane asset={moving.live} label={app.t('viewer.motion.label', { name: asset.file_name })} autoplay onended={() => (moving = null)} />
+          {:else if moving?.photo === asset.id}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              class="motion"
+              src={motionVideoUrl(asset.id)}
+              aria-label={app.t('viewer.motion.label', { name: asset.file_name })}
+              autoplay
+              playsinline
+              controls
+              data-motion="embedded"
+              onended={() => (moving = null)}
+              onerror={() => {
+                motionError = app.t('viewer.motion.failed');
+                moving = null;
+              }}
+            ></video>
           {:else}
             <div class="frame" style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})">
               <img class="low" src={thumbnailUrl(asset.id, asset.edit)} alt="" draggable="false" />
@@ -224,6 +276,7 @@
               />
             </div>
           {/if}
+          {#if motionError && asset.id === current?.id}<p class="motion-error" role="alert">{motionError}</p>{/if}
           {#if panes.length === 2}<figcaption class="caption">{asset.file_name}</figcaption>{/if}
         </figure>
       {/each}
@@ -337,6 +390,22 @@
     display: grid;
     place-items: center;
     min-height: 0;
+  }
+  video.motion {
+    max-width: 100%;
+    max-height: 100%;
+    background: #000;
+  }
+  .motion-error {
+    position: absolute;
+    left: 50%;
+    bottom: var(--space-4);
+    transform: translateX(-50%);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius, 6px);
+    background: rgb(0 0 0 / 0.75);
+    color: #fff;
   }
   .frame {
     position: relative;

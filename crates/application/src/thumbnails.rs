@@ -320,8 +320,9 @@ pub(crate) struct Eviction {
 /// Measures the thumbnails below `cache_dir/<library>/thumbnails` and, when
 /// they exceed `budget` (0: no limit), removes the least recently used ones
 /// until they take at most [`EVICT_TO_PERCENT`] of it. Only finished
-/// thumbnails and converted video previews (`*.jpg`, `*.webm`, not hidden
-/// temporary files) are considered; nothing outside the cache is touched.
+/// thumbnails, converted video previews and Motion Photo videos (`*.jpg`,
+/// `*.webm`, `*.mp4`, not hidden temporary files) are considered; nothing
+/// outside the cache is touched.
 pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     let Ok(libraries) = std::fs::read_dir(cache_dir) else {
@@ -338,7 +339,9 @@ pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                if name.starts_with('.') || !(name.ends_with(".jpg") || name.ends_with(".webm")) {
+                if name.starts_with('.')
+                    || !(name.ends_with(".jpg") || name.ends_with(".webm") || name.ends_with(".mp4"))
+                {
                     continue;
                 }
                 let Ok(meta) = entry.metadata() else { continue };

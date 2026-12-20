@@ -2188,3 +2188,24 @@ pub async fn video_preview_file(
 ) -> ApiResult<Response> {
     stream_video(state.app.video_preview_file(asset).await?, &headers).await
 }
+
+/// The short video inside a Motion Photo (MP4, ADR 0045) with byte ranges,
+/// taken out of the JPEG into the cache when first asked; the photo is only
+/// read.
+#[utoipa::path(get, path = "/api/v1/assets/{asset_id}/motion-video", tag = "assets",
+    params(("asset_id" = AssetId, Path)),
+    responses(
+        (status = 200, content_type = "video/mp4", body = ImageBytes),
+        (status = 206, description = "The requested byte range"),
+        (status = 404, body = ErrorBody, description = "Not a Motion Photo"),
+        (status = 422, body = ErrorBody, description = "The photo no longer holds the video it announces"),
+        (status = 416, description = "The range is outside the file"),
+    ),
+    security(("session" = [])))]
+pub async fn motion_video(
+    State(state): State<ApiState>,
+    ApiPath(asset): ApiPath<AssetId>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    stream_video(state.app.motion_video_file(asset).await?, &headers).await
+}

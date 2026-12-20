@@ -223,9 +223,12 @@ cancel/retry/resource tests. Order:
    quality and sound chosen by the user; progress within each video, cancel
    (nothing kept), retry of the failed videos; hidden partial folder, every file
    checked with ffprobe (codecs, sound, size, duration); never over an original.
-5. Live Photos and Motion Photos (MED-01.3, LIB-02.5): photo and video pairs grouped
-   as one medium with both originals kept; Motion Photos (video embedded in a JPEG)
-   played from an extracted copy in the cache.
+5. DONE — Live Photos and Motion Photos (MED-01.3, LIB-02.5, ADR 0045): photo and
+   short video with the same name in a folder grouped as one medium (the video
+   stays an asset, left out of listings and counts, follows its photo into the
+   trash), pairs found again after each scan and import; Motion Photos read
+   from their XMP and checked for an MP4 at the announced place, the video
+   copied into the cache on first play; «Live» badge, «Play motion» (`m`).
 6. Robustness (VID-01.3): tests for cancel, time limits, retries, resource limits,
    broken and hostile files with real and fake tools; M3 exit report.
 
@@ -275,7 +278,7 @@ cancel/retry/resource tests. Order:
 | LIB-02.2 | Physical folder tree | M0 | tree and folder filter tests | Verified (pulled forward, ADR 0010) |
 | LIB-02.3 | Virtual albums, favourites, trash, import and job history | M1 | `web: jobs.test.ts`, browser check | Implemented: album and smart album views, favourite filter, trash view, import wizard, job history for scans, imports and exports |
 | LIB-02.4 | Grid/list, adjustable size, sort/filter, virtualization, range/multi-select, keyboard | M0–M1 | `web: grid.test.ts`, browser check | Implemented: virtualized grouped grid and list view, size, keyboard, sort and filters, range and multi-select |
-| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | Done for M2 (viewer, compare, slideshow, filmstrip, before/after, video playback); Live/Motion pairs moved to M3 (MED-01.3) |
+| LIB-02.5 | Viewer: full screen, zoom/pan, next/previous, slideshow, filmstrip, compare, before/after, pairs | M2 | Done for M2 (viewer, compare, slideshow, filmstrip, before/after, video playback); Live/Motion pairs played in the viewer since M3 (ADR 0045) |
 | LIB-02.6 | Map view from GPS with offline fallback; online maps only after consent | M2 | map tests | Done (offline outline, OpenStreetMap/swisstopo/custom after consent, ADR 0040) |
 | LIB-02.7 | Show format, dimensions, size, duration, source, storage location, availability | M0 | details panel | Implemented |
 | LIB-03.1 | Nested albums, items in several albums without duplicating files | M1 | | Implemented (nested albums and folders, manual order and covers, ADR 0012/0013) |
@@ -295,7 +298,7 @@ cancel/retry/resource tests. Order:
 | --- | --- | --- | --- | --- |
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | Done: JPEG, PNG, WebP, TIFF (8/16 bit), HEIC, AVIF, GIF (first frame) verified with fixtures (`docs/formats/support-matrix.md`); unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
-| MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); pairs open (M3 step 5) |
+| MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | Verified: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); Live Photo pairs and Motion Photos (JPEG, Motion Photo 1.0 and MicroVideo) grouped and played (ADR 0045) |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Verified: originals played when browsers support container and codecs, converted WebM/VP9 previews otherwise or when the browser fails (ADR 0042) |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Verified: trim, turn, flip and mute as versioned recipes with editor and live preview (ADR 0043); export into MP4/H.264, WebM/VP9 or WebM/AV1 as offered by the installed FFmpeg, with size, quality and sound (ADR 0044) |

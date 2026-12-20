@@ -56,6 +56,14 @@ installed FFmpeg has the encoders (`libx264`/`aac`, `libvpx-vp9`/`libopus`,
 format from the MKV fixture and from the AVI fixture (muted, shrunk); a video
 that cannot be decoded is listed as not exported.
 
+## Live Photos and Motion Photos
+
+| Kind | Recognised by | Shown as | Status |
+|---|---|---|---|
+| Live Photo (JPEG or HEIF with MOV/MP4) | same name in the same folder, video at most 6 s | one medium, «Play motion» plays the video (original or converted preview) | Verified with a JPEG + MOV pair |
+| Motion Photo (JPEG with MP4) | XMP `GCamera:MotionPhoto` with `Container:Directory`, or `GCamera:MicroVideo` with `MicroVideoOffset`; MP4 checked at the announced place | one medium, the video copied into the cache on first play | Verified with a Motion Photo 1.0 JPEG; MicroVideo by unit test |
+| Motion Photo in HEIF, Samsung trailer | — | still photo | Not supported yet (ADR 0045) |
+
 ## Tests
 
 - `crates/metadata/tests/fixtures.rs`: `format_matrix_reads_size_orientation_and_capture_time`, plus the JPEG, PNG and AVIF tests.
@@ -64,3 +72,4 @@ that cannot be decoded is listed as not exported.
 - `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`, `converted_previews_play_what_browsers_cannot`, `conversions_queue_cancel_fail_and_retry`, `video_exports_convert_with_the_edit_and_list_failures`, `video_exports_report_progress_and_keep_nothing_when_cancelled`.
 - `crates/media/tests/render.rs`: `converted_previews_are_vp9_webm_and_can_be_cancelled`, `video_exports_apply_the_recipe_in_every_available_format`.
 - E2E `tests/e2e/specs/14-video.spec.ts`: MOV from the original, MKV converted and played in Chromium, export from the editor and the grid.
+- `crates/metadata/src/motion.rs` unit tests, `tests/integration/tests/video.rs`: `live_and_motion_photos_are_one_medium`; E2E `tests/e2e/specs/15-motion.spec.ts`.

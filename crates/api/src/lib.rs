@@ -195,6 +195,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
                 .delete(routes::cancel_video_preview),
         )
         .route("/assets/{asset_id}/video-preview/file", get(routes::video_preview_file))
+        .route("/assets/{asset_id}/motion-video", get(routes::motion_video))
         .route("/assets/{asset_id}/edit-preview", post(routes::edit_preview))
         .route(
             "/assets/{asset_id}/edits",

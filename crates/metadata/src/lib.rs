@@ -16,6 +16,7 @@
 pub mod descriptive;
 pub mod exif;
 pub mod limits;
+pub mod motion;
 pub mod probe;
 pub mod process;
 pub mod sidecar;
@@ -131,11 +132,16 @@ impl MediaMetadataReader {
         }
         if matches!(format, MediaFormat::Jpeg | MediaFormat::Png | MediaFormat::Webp) {
             let path = file.to_path_buf();
-            let (descriptive, warnings) =
-                tokio::task::spawn_blocking(move || descriptive::read_embedded(&path, format))
-                    .await
-                    .map_err(AppError::internal)?;
+            let ((descriptive, warnings), motion) = tokio::task::spawn_blocking(move || {
+                (
+                    descriptive::read_embedded(&path, format),
+                    motion::motion_video_bytes(&path, format),
+                )
+            })
+            .await
+            .map_err(AppError::internal)?;
             metadata.descriptive = descriptive;
+            metadata.motion_video_bytes = motion;
             metadata.warnings.extend(warnings);
         }
         if let Some(header) = header {
