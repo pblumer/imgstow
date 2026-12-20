@@ -1342,7 +1342,7 @@ export type PreviewApplyExport = {
   mode?: ApplyMode | null;
 };
 
-export type ProviderKind = "filesystem";
+export type ProviderKind = "filesystem" | "s3";
 
 /**
  * What removing media for good would do to files (ADR 0028).
@@ -1403,6 +1403,58 @@ export type ResolveDuplicatesRequest = {
  */
 export type RuleMatch = {
   count: number;
+};
+
+/**
+ * Where an S3 root lives. Stored with the root; holds no secret.
+ */
+export type S3Connection = {
+  bucket: string;
+  /**
+   * Name of the credentials in the provider's secret store.
+   */
+  credential_id: string;
+  /**
+   * Endpoint of an S3-compatible service (`https://host[:port]`); `None`
+   * for AWS, where the region selects the endpoint.
+   */
+  endpoint?: string | null;
+  /**
+   * Path-style addressing (`endpoint/bucket/key`) instead of
+   * virtual-hosted style (`bucket.endpoint/key`).
+   */
+  path_style: boolean;
+  /**
+   * Key prefix of the root: empty (the whole bucket) or ending in `/`.
+   */
+  prefix: string;
+  region: string;
+};
+
+/**
+ * A new S3 root (read-only cataloging of a bucket or a prefix).
+ */
+export type S3RootRequest = {
+  access_key_id: string;
+  bucket: string;
+  /**
+   * Shown name; defaults to `bucket/prefix`.
+   */
+  display_name?: string | null;
+  /**
+   * `https://host[:port]` of an S3-compatible service; empty for AWS.
+   */
+  endpoint?: string | null;
+  /**
+   * Path-style addressing; defaults to on for other services, off for AWS.
+   */
+  path_style?: boolean | null;
+  prefix?: string | null;
+  /**
+   * Region; empty: `us-east-1`.
+   */
+  region?: string | null;
+  secret_access_key: string;
 };
 
 export type SaveEdit = {
@@ -1590,6 +1642,7 @@ export type StorageRoot = {
    */
   auto_scan_minutes?: number | null;
   availability: Availability;
+  connection?: S3Connection | null;
   created_at: string;
   display_name: string;
   id: StorageRootId;

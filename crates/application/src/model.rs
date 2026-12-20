@@ -29,17 +29,21 @@ pub struct Library {
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
     Filesystem,
+    /// S3 or an S3-compatible object store (STO-02, ADR 0047).
+    S3,
 }
 
 impl ProviderKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Filesystem => "filesystem",
+            Self::S3 => "s3",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "filesystem" => Some(Self::Filesystem),
+            "s3" => Some(Self::S3),
             _ => None,
         }
     }
@@ -67,6 +71,9 @@ pub struct StorageRoot {
     /// Minutes between automatic rescans (ADR 0026); `None`: manual only.
     #[serde(default)]
     pub auto_scan_minutes: Option<u32>,
+    /// Where an S3 root lives; `None` for folders. Never holds a secret.
+    #[serde(default)]
+    pub connection: Option<crate::s3::S3Connection>,
 }
 
 /// Technical metadata extracted from an original.

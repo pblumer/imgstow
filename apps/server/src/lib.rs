@@ -4,11 +4,14 @@
 
 use anyhow::{Context, bail};
 use imgstow_api::{AccessKey, SecurityConfig};
+use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
+pub use imgstow_storage_s3::EndpointPolicy;
+use imgstow_storage_s3::{S3Options, S3Storage};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -26,6 +29,8 @@ pub struct HostOptions {
     pub tools_dir: Option<PathBuf>,
     pub access_key: AccessKey,
     pub limits: Limits,
+    /// Which S3 endpoints storage roots may reach (ADR 0047).
+    pub s3_endpoints: EndpointPolicy,
 }
 
 /// Resource limits of the host (PERF-05, ADR 0025). `None` picks a default
@@ -38,7 +43,12 @@ pub struct Limits {
     pub thumbnail_workers: Option<usize>,
     /// Size the thumbnail cache is kept below, in MiB (0: no limit).
     pub cache_size_mb: u64,
+    /// Size the cache of downloaded S3 originals is kept below, in MiB.
+    pub originals_cache_mb: u64,
 }
+
+/// Default size of the cache of originals downloaded from S3 storage.
+pub const DEFAULT_ORIGINALS_CACHE_MB: u64 = 2048;
 
 /// Default thumbnail cache budget: about 100,000 thumbnails.
 pub const DEFAULT_CACHE_SIZE_MB: u64 = 4096;
@@ -51,6 +61,7 @@ impl Default for Limits {
             scan_workers: None,
             thumbnail_workers: None,
             cache_size_mb: DEFAULT_CACHE_SIZE_MB,
+            originals_cache_mb: DEFAULT_ORIGINALS_CACHE_MB,
         }
     }
 }
@@ -89,13 +100,14 @@ impl RunningHost {
     }
 }
 
-/// Creates the application with the SQLite catalog, the file system provider
-/// and the external media tools.
+/// Creates the application with the SQLite catalog, the file system and S3
+/// providers and the external media tools.
 pub async fn build_app(
     data_dir: &Path,
     folder_policy: FolderPolicy,
     tools_dir: Option<&Path>,
     limits: Limits,
+    s3_endpoints: EndpointPolicy,
 ) -> anyhow::Result<App> {
     let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
     prepare_data_dir(data_dir)?;
@@ -104,9 +116,16 @@ pub async fn build_app(
     let catalog = SqliteCatalog::open(&data_dir).await?;
     let metadata = MediaMetadataReader::new(MetadataTools::discover(tools_dir));
     let renderer = MediaRenderer::detect(RenderTools::discover(tools_dir)).await;
+    // Credentials of S3 roots live beside the catalog, never in it (ADR 0047).
+    let s3 = S3Storage::new(S3Options {
+        cache_budget_bytes: limits.originals_cache_mb.saturating_mul(1024 * 1024),
+        endpoints: s3_endpoints,
+        ..S3Options::new(data_dir.join("secrets"), data_dir.join("cache").join("originals"))
+    });
+    let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(Arc::new(s3));
     let app = App::new(
         Arc::new(catalog),
-        Arc::new(FilesystemStorage::new()),
+        Arc::new(storage),
         Arc::new(metadata),
         Arc::new(renderer),
         AppConfig {
@@ -195,6 +214,7 @@ pub async fn start(
         options.folder_policy,
         options.tools_dir.as_deref(),
         options.limits,
+        options.s3_endpoints,
     )
     .await?;
     let listener = tokio::net::TcpListener::bind(options.bind)

@@ -99,6 +99,7 @@ impl App {
             last_scan_at: None,
             scan_filter: imgstow_domain::ScanFilter::default(),
             auto_scan_minutes: None,
+            connection: None,
         };
         self.inner.catalog.insert_storage_root(&root).await?;
         self.inner
@@ -427,6 +428,7 @@ impl App {
             last_scan_at: None,
             scan_filter: imgstow_domain::ScanFilter::default(),
             auto_scan_minutes: None,
+            connection: None,
         }
     }
 

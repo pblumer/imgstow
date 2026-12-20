@@ -12,7 +12,8 @@ STRIDE per trust boundary; every threat lists the control in code and its eviden
 2. **Private metadata**: GPS positions, capture times, camera data, file paths.
 3. **Catalog** (`catalog.sqlite3`): integrity and availability; it is rebuildable from
    the originals only partially (future albums/ratings/edits are not).
-4. **Access key and session IDs**: grant full API access.
+4. **Access key and session IDs**: grant full API access. **S3 keys** (M4): grant
+   access to the user's buckets.
 5. **The user's machine**: no code execution or file access beyond the chosen folders.
 
 ## Trust boundaries and data flows
@@ -22,6 +23,7 @@ flowchart LR
     subgraph untrusted [Untrusted]
         web["Other web pages<br/>in the user's browser"]
         lan["Network / LAN"]
+        s3["S3 services<br/>(user-supplied endpoint)"]
         files["Media files and<br/>their metadata"]
         proc["Other local processes<br/>(same or other user)"]
     end
@@ -44,6 +46,7 @@ flowchart LR
     core -->|"B5: argument list, timeout"| tools
     tools -->|"output"| core
     core --> data
+    core -->|"B6: endpoint policy, key, SHA-256"| s3
 ```
 
 ## Threats and controls
@@ -78,6 +81,9 @@ flowchart LR
 | T-26 | B4 | T, I | Export writes outside its folder, into a library folder, over existing files, or leaves half-written exports; exported CSV runs formulas; file names or tags break the XML of sidecars | Target must exist, lie within the server allow-list and outside every library folder; a new `.partial` folder is created (never an existing one) and renamed without replacing; every file is a validated relative path created new below it (re-canonicalized folders, no symbolic links on the way); removal only of folders named like a partial export; CSV cells starting with `= + - @` are prefixed with `'`; XML escaping of every value | `tests/integration/tests/export.rs`, `export.rs` unit tests, xmllint and exiftool check in the browser test | Mitigated; residual: exports contain absolute paths and GPS coordinates, and a full export a copy of every photo; they are written where the user chooses and are as private as that folder |
 | T-27 | B3 | T, I, D | A crafted XMP packet, sidecar or IPTC block reads local files (XXE), exhausts memory, or makes the scan fail | In-process parser without DTD processing: declared entities are never expanded, only the five predefined ones and character references; packets, sidecars and IPTC blocks at most 1 MiB, nesting at most 64, values and keyword counts capped, control characters removed; container lengths are checked against the data; sidecars are read through the confined storage port and only next to a medium; a bad sidecar is a warning, never a scan failure | `descriptive.rs` unit tests (XXE, depth, size, bad UTF-8, truncated containers), `a_broken_or_oversized_sidecar_is_a_warning_not_a_failure` | Mitigated |
 | T-28 | B4 | T, I, D | A crafted or tampered export, applied to a library, reads files outside its folder, exhausts memory, attaches marks to the wrong photos, or removes organisation | The folder must lie within the server allow-list; only four fixed file names are read from it, regular files only (no links), with size caps; the manifest's format, kind and version are checked and every other file must match its size and SHA-256; applying requires the previewed manifest checksum; media are matched only by content checksum, ambiguous matches are skipped; names go through the normal tag and album validation; changes use revisions (CAT-06); nothing is removed | `apply_export` unit tests, `an_export_is_applied_to_another_library_by_content` (tampered export, not an export, stale preview) | Mitigated; residual: a consistent forged export (manifest recomputed) can add tags and albums, as the user chose to apply it |
+| T-29 | B6 | I, E | A user-supplied S3 endpoint reaches internal services (SSRF), for example the cloud metadata address, or a host name is rebound to such an address after the check | Endpoint policy (ADR 0047): `https://` except for this machine; link-local, unspecified, multicast and broadcast addresses never; private networks refusable with `--s3-public-endpoints-only`, plain HTTP only with `--s3-allow-http`; checked when a root is added and again on every DNS lookup by a filtering resolver; no redirects followed | `endpoint` unit tests, `s3_roots_over_http` (169.254.169.254 refused) | Mitigated |
+| T-30 | B6 | I | S3 keys leak through the API, OpenAPI, logs, audit entries, catalog backups or exports, or are readable by other OS users | Key only in `<data>/secrets/s3-<root>.json` (folder 0700, file 0600, written atomically); never in a response, the catalog or the audit; request type marks it as a password and its debug output is redacted; the dialog clears the field after sending | `secrets` unit test, `s3::tests`, `s3_roots_over_http`, `a_bucket_prefix_is_cataloged_read_only` (catalog without the key), E2E 16 S3 | Mitigated; OS keychain for the desktop open |
+| T-31 | B6 | T | A changed or swapped object is taken for the cataloged original (an ETag is not a content hash) | SHA-256 computed while downloading; cached copies reused only while size and ETag match; downloads conditional on that ETag (`If-Match`) | `downloads_are_hashed_cached_and_checked_for_changes` | Mitigated |
 
 ## Residual risks and planned work
 
@@ -87,7 +93,7 @@ flowchart LR
   safe wrapper crate; see CAT-07).
 - Accounts, password hashing, session rotation, TLS, remote access: M5 (new threat
   model section for multi-user and IDOR/BOLA tests).
-- S3 credentials, SSRF on custom endpoints: M4.
+- S3 (T-29 to T-31): short-lived credentials and the OS keychain are open; writing into buckets follows in M4 step 2.
 - Cloud tenant isolation: M6.
 
 ## Review

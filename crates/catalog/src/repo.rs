@@ -338,6 +338,10 @@ fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
         auto_scan_minutes: get::<Option<i64>>(row, "auto_scan_minutes")?
             .map(|m| u32::try_from(m).map_err(|_| corrupt("auto_scan_minutes", m)))
             .transpose()?,
+        connection: match get::<Option<String>>(row, "connection")? {
+            Some(json) => Some(serde_json::from_str(&json).map_err(|_| corrupt("connection", &json))?),
+            None => None,
+        },
     })
 }
 
@@ -533,8 +537,8 @@ impl CatalogRepository for SqliteCatalog {
         sqlx::query(
             "INSERT INTO storage_roots
                (id, library_id, provider, location, display_name, access_mode, availability, created_at, last_scan_at,
-                scan_filter, auto_scan_minutes)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                scan_filter, auto_scan_minutes, connection)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )
         .bind(root.id.to_string())
         .bind(root.library_id.to_string())
@@ -547,6 +551,13 @@ impl CatalogRepository for SqliteCatalog {
         .bind(root.last_scan_at.map(ts))
         .bind(filter_json(&root.scan_filter)?)
         .bind(root.auto_scan_minutes.map(i64::from))
+        .bind(
+            root.connection
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(AppError::internal)?,
+        )
         .execute(&self.pool)
         .await
         .map_err(db_err)?;

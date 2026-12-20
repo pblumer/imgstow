@@ -15,6 +15,7 @@ imgstow-domain.workspace = true
 imgstow-application.workspace = true
 imgstow-catalog.workspace = true
 imgstow-storage.workspace = true
+imgstow-storage-s3 = { workspace = true, features = ["test-server"] }
 imgstow-metadata.workspace = true
 imgstow-media.workspace = true
 async-trait.workspace = true

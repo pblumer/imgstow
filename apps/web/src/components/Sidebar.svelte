@@ -9,6 +9,7 @@
 
   let {
     onAddFolder,
+    onAddS3,
     onImport,
     onDuplicates,
     onSimilar,
@@ -20,6 +21,7 @@
     onFolderRules,
   }: {
     onAddFolder: () => void;
+    onAddS3: () => void;
     onImport: () => void;
     onDuplicates: () => void;
     onSimilar: () => void;
@@ -267,6 +269,10 @@
     <button class="button quiet add" type="button" onclick={onAddFolder}>
       <Icon name="plus" size={16} />
       {app.t('sidebar.addFolder')}
+    </button>
+    <button class="button quiet add" type="button" onclick={onAddS3}>
+      <Icon name="cloud" size={16} />
+      {app.t('sidebar.addS3')}
     </button>
     <button class="button quiet add" type="button" onclick={onImport}>
       <Icon name="import" size={16} />

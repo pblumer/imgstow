@@ -11,7 +11,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)), edit
 > photos non-destructively and export them (see the [M2 exit report](docs/planning/m2-exit-report.md)),
 > and play, trim and convert videos, Live Photos and Motion Photos included (see the
-> [M3 exit report](docs/planning/m3-exit-report.md)). S3, multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
+> [M3 exit report](docs/planning/m3-exit-report.md)). M4 (storage and import) is in
+> progress: buckets of S3 and S3-compatible services can be cataloged read-only.
+> Multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today
@@ -90,7 +92,9 @@ cargo run -p imgstow-desktop
 Server options: `--bind` (loopback only, default `127.0.0.1:8787`), a repeatable
 `--media-root` (folders that libraries may reference), `--tools-dir` (bundled media
 tools), `--scan-workers` and `--thumbnail-workers` (parallel work; default from the CPU
-count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit), and
+count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit),
+`--originals-cache-mb` (copies of S3 originals, default 2048), `--s3-public-endpoints-only`
+and `--s3-allow-http` (which S3 endpoints may be reached, ADR 0047), and
 `IMGSTOW_ACCESS_KEY` (a fixed key, read from the environment only). The settings show
 the limits and runtime metrics under "Performance".
 

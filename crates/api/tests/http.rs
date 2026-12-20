@@ -86,9 +86,15 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
     std::fs::write(media.path().join("b.png"), b"second").unwrap();
     std::fs::write(media.path().join("broken.jpg"), b"third").unwrap();
     let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let s3 = imgstow_storage_s3::S3Storage::new(imgstow_storage_s3::S3Options::new(
+        data.path().join("secrets"),
+        data.path().join("cache/originals"),
+    ));
+    let storage = imgstow_application::storage_router::StorageRouter::new(Arc::new(FilesystemStorage::new()))
+        .with_s3(Arc::new(s3));
     let app = App::new(
         Arc::new(catalog),
-        Arc::new(FilesystemStorage::new()),
+        Arc::new(storage),
         Arc::new(NoMetadata),
         Arc::new(StubRenderer),
         AppConfig {
@@ -2123,4 +2129,92 @@ async fn map_tiles_are_allowed_only_from_the_chosen_provider() {
     }
     let reply = get(format!("/api/v1/libraries/{library}/assets?area=50,0,40,1")).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+}
+
+/// STO-02 (ADR 0047): a bucket prefix is added and scanned over HTTP. The
+/// key is checked before it is kept, never appears in a response, and
+/// endpoints the installation does not reach are refused.
+#[tokio::test]
+async fn s3_roots_over_http() {
+    use imgstow_storage_s3::testing::{ACCESS_KEY, SECRET_KEY, TestServer};
+    let s3 = TestServer::start().await;
+    s3.create_bucket("family").await;
+    s3.put("family", "2024/a.jpg", b"first").await;
+    s3.put("family", "2024/b.png", b"second").await;
+    s3.put("family", "other/c.jpg", b"third").await;
+    let env = env().await;
+    let cookie = login(&env.router).await;
+    let r = &env.router;
+    let call = |method: Method, uri: String, body: Option<Value>| {
+        let cookie = cookie.clone();
+        async move {
+            let req = Req::spa().cookie(&cookie);
+            let req = match body {
+                Some(body) => req.json(body),
+                None => req,
+            };
+            send(r, method, &uri, req).await
+        }
+    };
+    let library = call(Method::POST, "/api/v1/libraries".into(), Some(json!({ "name": "L" })))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let uri = format!("/api/v1/libraries/{library}/s3-roots");
+    let request = |secret: &str, endpoint: &str| {
+        json!({
+            "endpoint": endpoint,
+            "bucket": "family",
+            "prefix": "2024",
+            "access_key_id": ACCESS_KEY,
+            "secret_access_key": secret,
+        })
+    };
+    let refused = call(
+        Method::POST,
+        uri.clone(),
+        Some(request("wrong-secret-value", &s3.endpoint())),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{:?}", refused.json());
+    assert!(!String::from_utf8_lossy(&refused.body).contains("wrong-secret-value"));
+    let metadata = call(
+        Method::POST,
+        uri.clone(),
+        Some(request(SECRET_KEY, "http://169.254.169.254")),
+    )
+    .await;
+    assert_eq!(metadata.status, StatusCode::FORBIDDEN);
+
+    let added = call(Method::POST, uri.clone(), Some(request(SECRET_KEY, &s3.endpoint()))).await;
+    assert_eq!(added.status, StatusCode::CREATED, "{:?}", added.json());
+    let body = String::from_utf8_lossy(&added.body).into_owned();
+    assert!(!body.contains(SECRET_KEY) && !body.contains(ACCESS_KEY), "{body}");
+    let root = added.json();
+    assert_eq!(root["provider"], "s3");
+    assert_eq!(root["access_mode"], "read_only");
+    assert_eq!(root["display_name"], "family/2024");
+    assert_eq!(root["connection"]["prefix"], "2024/");
+    let overlap = call(Method::POST, uri.clone(), Some(request(SECRET_KEY, &s3.endpoint()))).await;
+    assert_eq!(overlap.status, StatusCode::CONFLICT);
+    let listed = call(Method::GET, format!("/api/v1/libraries/{library}/folders"), None).await;
+    assert!(!String::from_utf8_lossy(&listed.body).contains(SECRET_KEY));
+
+    let root_id = root["id"].as_str().unwrap();
+    let scan = call(Method::POST, format!("/api/v1/folders/{root_id}/scans"), None).await;
+    assert_eq!(scan.status, StatusCode::ACCEPTED, "{:?}", scan.json());
+    let job = scan.json()["id"].as_str().unwrap().to_owned();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let finished = loop {
+        let current = call(Method::GET, format!("/api/v1/jobs/{job}"), None).await.json();
+        if current["status"] != "running" && current["status"] != "queued" {
+            break current;
+        }
+        assert!(Instant::now() < deadline, "{current}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(finished["status"], "succeeded", "{finished}");
+    assert_eq!(finished["added"], 2, "only the prefix: {finished}");
 }

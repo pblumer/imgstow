@@ -193,7 +193,9 @@ impl App {
         self.check_folder_policy(&parent)?;
         for other in self.inner.catalog.list_libraries().await? {
             for root in self.inner.catalog.list_storage_roots(other.id).await? {
-                if parent.starts_with(Path::new(&root.location)) {
+                if root.provider == crate::model::ProviderKind::Filesystem
+                    && parent.starts_with(Path::new(&root.location))
+                {
                     return Err(AppError::InvalidInput(format!(
                         "exports are not written into a library folder ('{}'); choose a folder outside it",
                         root.display_name

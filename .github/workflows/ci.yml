@@ -98,6 +98,7 @@ jobs:
         run: |
           (cd apps/web && npm ci && npm run build)
           cargo build -p imgstow-server --locked
+          cargo build -p imgstow-storage-s3 --features test-server --example s3-test-server --locked
       - name: Install Playwright and Chromium
         working-directory: tests/e2e
         run: npm ci && npx playwright install --with-deps chromium
