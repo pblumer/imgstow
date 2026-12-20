@@ -35,6 +35,7 @@ use aws_smithy_http_client::tls;
 use imgstow_application::model::{FileDeletion, SidecarFile, StorageRoot};
 use imgstow_application::ports::{
     DiscoveredFile, ExportFileSum, ExportWrite, RootMarker, ScanEvent, StorageCapabilities, StorageProvider,
+    StorageUsage,
 };
 use imgstow_application::s3::{S3Connection, S3Credentials};
 use imgstow_application::{AppError, AppResult};
@@ -91,6 +92,8 @@ pub struct Usage {
     pub requests: AtomicU64,
     pub bytes_downloaded: AtomicU64,
     pub bytes_uploaded: AtomicU64,
+    /// The same per root location (bucket and prefix).
+    per_root: Mutex<HashMap<String, StorageUsage>>,
 }
 
 /// Work area below a managed root's prefix: hidden from scans.
@@ -122,8 +125,25 @@ impl S3Storage {
         &self.usage
     }
 
-    fn count(&self) {
+    fn count(&self, connection: &S3Connection) {
         self.usage.requests.fetch_add(1, Ordering::Relaxed);
+        self.per_root(connection, |u| u.requests += 1);
+    }
+
+    fn downloaded(&self, connection: &S3Connection, bytes: u64) {
+        self.usage.bytes_downloaded.fetch_add(bytes, Ordering::Relaxed);
+        self.per_root(connection, |u| u.bytes_downloaded += bytes);
+    }
+
+    fn uploaded(&self, connection: &S3Connection, bytes: u64) {
+        self.usage.bytes_uploaded.fetch_add(bytes, Ordering::Relaxed);
+        self.per_root(connection, |u| u.bytes_uploaded += bytes);
+    }
+
+    fn per_root(&self, connection: &S3Connection, change: impl FnOnce(&mut StorageUsage)) {
+        if let Ok(mut map) = self.usage.per_root.lock() {
+            change(map.entry(connection.location()).or_default());
+        }
     }
 
     fn build_client(&self, connection: &S3Connection, credentials: &S3Credentials) -> AppResult<Client> {
@@ -178,7 +198,7 @@ impl S3Storage {
 
     /// Lists one page; used to check access and availability.
     async fn probe(&self, client: &Client, connection: &S3Connection) -> AppResult<()> {
-        self.count();
+        self.count(connection);
         client
             .list_objects_v2()
             .bucket(&connection.bucket)
@@ -197,7 +217,7 @@ impl S3Storage {
         connection: &S3Connection,
         path: &RelativeMediaPath,
     ) -> AppResult<Option<Head>> {
-        self.count();
+        self.count(connection);
         match client
             .head_object()
             .bucket(&connection.bucket)
@@ -277,7 +297,7 @@ impl S3Storage {
         head: &Head,
         target: &Path,
     ) -> AppResult<String> {
-        self.count();
+        self.count(connection);
         let mut request = client
             .get_object()
             .bucket(&connection.bucket)
@@ -307,7 +327,7 @@ impl S3Storage {
             file.write_all(&chunk).await.map_err(AppError::internal)?;
         }
         file.flush().await.map_err(AppError::internal)?;
-        self.usage.bytes_downloaded.fetch_add(total, Ordering::Relaxed);
+        self.downloaded(connection, total);
         if total != head.size {
             return Err(AppError::Unavailable(format!(
                 "'{}' was not downloaded completely",
@@ -393,7 +413,7 @@ impl S3Storage {
         let context = format!("'{key}' cannot be uploaded");
         if size <= self.options.part_size {
             let bytes = tokio::fs::read(file).await.map_err(AppError::internal)?;
-            self.count();
+            self.count(connection);
             let sent = client
                 .put_object()
                 .bucket(&connection.bucket)
@@ -407,7 +427,7 @@ impl S3Storage {
                 .await;
             return match sent {
                 Ok(out) => {
-                    self.usage.bytes_uploaded.fetch_add(size, Ordering::Relaxed);
+                    self.uploaded(connection, size);
                     Ok(Some(out.e_tag().unwrap_or_default().to_owned()))
                 }
                 Err(e) if is_precondition(&e) => Ok(None),
@@ -415,7 +435,7 @@ impl S3Storage {
             };
         }
         // In parts; an upload is invisible until it is completed.
-        self.count();
+        self.count(connection);
         let created = client
             .create_multipart_upload()
             .bucket(&connection.bucket)
@@ -431,7 +451,7 @@ impl S3Storage {
             .to_owned();
         let result = self.upload_parts(client, connection, key, &upload_id, file, size).await;
         if !matches!(result, Ok(Some(_))) {
-            self.count();
+            self.count(connection);
             let _ = client
                 .abort_multipart_upload()
                 .bucket(&connection.bucket)
@@ -463,7 +483,7 @@ impl S3Storage {
             let mut bytes = vec![0u8; usize::try_from(length).map_err(AppError::internal)?];
             input.read_exact(&mut bytes).await.map_err(AppError::internal)?;
             let checksum = base64_sha256(&bytes);
-            self.count();
+            self.count(connection);
             let out = client
                 .upload_part()
                 .bucket(&connection.bucket)
@@ -476,7 +496,7 @@ impl S3Storage {
                 .send()
                 .await
                 .map_err(|e| sdk_error(e, &context))?;
-            self.usage.bytes_uploaded.fetch_add(length, Ordering::Relaxed);
+            self.uploaded(connection, length);
             parts.push(
                 CompletedPart::builder()
                     .part_number(number)
@@ -487,7 +507,7 @@ impl S3Storage {
             sent += length;
             number += 1;
         }
-        self.count();
+        self.count(connection);
         let completed = client
             .complete_multipart_upload()
             .bucket(&connection.bucket)
@@ -540,7 +560,7 @@ impl S3Storage {
         name: &str,
         body: Vec<u8>,
     ) -> AppResult<()> {
-        self.count();
+        self.count(connection);
         client
             .put_object()
             .bucket(&connection.bucket)
@@ -720,7 +740,7 @@ impl StorageProvider for S3Storage {
             if cancel.is_cancelled() {
                 return Ok(());
             }
-            self.count();
+            self.count(&connection);
             let page = client
                 .list_objects_v2()
                 .bucket(&connection.bucket)
@@ -832,7 +852,7 @@ impl StorageProvider for S3Storage {
 
     async fn read_sidecar(&self, root: &StorageRoot, path: &RelativeMediaPath, max_bytes: u64) -> AppResult<Vec<u8>> {
         let (client, connection) = self.client(root).await?;
-        self.count();
+        self.count(&connection);
         let out = client
             .get_object()
             .bucket(&connection.bucket)
@@ -847,9 +867,7 @@ impl StorageProvider for S3Storage {
             .await
             .map_err(|e| AppError::Unavailable(format!("reading '{}' failed: {e}", path.as_str())))?
             .into_bytes();
-        self.usage
-            .bytes_downloaded
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.downloaded(&connection, bytes.len() as u64);
         if bytes.len() as u64 > max_bytes {
             return Err(AppError::InvalidInput(format!(
                 "'{}' is larger than {max_bytes} bytes",
@@ -869,7 +887,7 @@ impl StorageProvider for S3Storage {
 
     async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker> {
         let (client, connection) = self.client(root).await?;
-        self.count();
+        self.count(&connection);
         let got = client
             .get_object()
             .bucket(&connection.bucket)
@@ -911,7 +929,7 @@ impl StorageProvider for S3Storage {
         if head.size != size_bytes || head.modified != modified_at {
             return Ok(FileDeletion::Changed);
         }
-        self.count();
+        self.count(&connection);
         let mut request = client
             .delete_object()
             .bucket(&connection.bucket)
@@ -946,7 +964,7 @@ impl StorageProvider for S3Storage {
         Self::writable(root)?;
         let (client, connection) = self.client(root).await?;
         let size = bytes.len() as u64;
-        self.count();
+        self.count(&connection);
         // One request replaces the object as a whole: never half written.
         client
             .put_object()
@@ -957,7 +975,7 @@ impl StorageProvider for S3Storage {
             .send()
             .await
             .map_err(|e| sdk_error(e, &format!("'{}' cannot be written", path.as_str())))?;
-        self.usage.bytes_uploaded.fetch_add(size, Ordering::Relaxed);
+        self.uploaded(&connection, size);
         let head = self.head(&client, &connection, path).await?;
         Ok(SidecarFile {
             path: path.clone(),
@@ -971,7 +989,7 @@ impl StorageProvider for S3Storage {
         let (client, connection) = self.client(root).await?;
         let name = format!("probe-{:016x}", rand::random::<u64>());
         self.put_work_object(&client, &connection, &name, Vec::new()).await?;
-        self.count();
+        self.count(&connection);
         client
             .delete_object()
             .bucket(&connection.bucket)
@@ -983,10 +1001,16 @@ impl StorageProvider for S3Storage {
         Ok(None)
     }
 
+    fn usage(&self, root: &StorageRoot) -> Option<StorageUsage> {
+        let location = root.connection.as_ref()?.location();
+        let map = self.usage.per_root.lock().ok()?;
+        Some(map.get(&location).cloned().unwrap_or_default())
+    }
+
     async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
         Self::writable(root)?;
         let (client, connection) = self.client(root).await?;
-        self.count();
+        self.count(&connection);
         let listed = client
             .list_objects_v2()
             .bucket(&connection.bucket)

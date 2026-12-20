@@ -99,22 +99,18 @@ impl App {
             .video
             .clone()
             .ok_or_else(|| AppError::internal("video facts missing"))?;
-        let (root, _, sha256, _) = self
-            .inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let original = self.require_readable(asset).await?;
+        let sha256 = original.sha256.clone();
         if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(AppError::internal("catalog contains an invalid content hash"));
         }
-        let output = self.cache_file(root.library_id, &sha256, &format!("{sha256}-{}.webm", variant()));
+        let output = self.cache_file(original.library, &sha256, &format!("{sha256}-{}.webm", variant()));
         let audio_missing = detail
             .audio_codec
             .as_deref()
             .is_some_and(|a| info.missing_decoders.iter().any(|m| m == a));
         Ok(Source {
-            library: root.library_id,
+            library: original.library,
             sha256,
             output,
             request: VideoPreviewRequest {
@@ -259,12 +255,8 @@ impl App {
             () = cancel.cancelled() => return Err(AppError::Unavailable("cancelled".into())),
         };
         started.store(true, Ordering::Release);
-        let (root, relative, _, _) = inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
-        let file = inner.storage.local_file(&root, &relative).await?;
+        let original = self.require_readable(asset).await?;
+        let file = self.original_file(asset, &original).await?;
         let parent = source
             .output
             .parent()

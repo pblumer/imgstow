@@ -217,6 +217,10 @@ export type AssetDetail = AssetSummary & ({
    * Length of the video inside a Motion Photo.
    */
   motion_video_bytes?: number | null;
+  /**
+   * Whether it is kept offline (ADR 0050).
+   */
+  offline: OfflineState;
   orientation?: number | null;
   /**
    * Tag paths, sorted.
@@ -1070,7 +1074,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset" | "video_export" | "transfer";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset" | "video_export" | "transfer" | "offline_sync";
 
 /**
  * Lifecycle state of a durable job.
@@ -1246,6 +1250,72 @@ export type MetricsReport = {
 export type MotionKind = "live" | "embedded";
 
 /**
+ * Pins or unpins media and albums for offline use.
+ */
+export type OfflinePinRequest = {
+  /**
+   * Albums: every medium in them, also media added later.
+   */
+  albums?: AlbumId[] | null;
+  assets?: AssetId[] | null;
+  /**
+   * `true` to keep them offline, `false` to stop.
+   */
+  pinned: boolean;
+};
+
+/**
+ * Whether a medium is kept offline.
+ */
+export type OfflineState = {
+  /**
+   * Pinned itself, or in a pinned album (or the video of a pinned Live Photo).
+   */
+  pinned: boolean;
+  /**
+   * Its original is in the offline store.
+   */
+  stored: boolean;
+};
+
+/**
+ * What is kept offline in a library, and how much of it is stored.
+ */
+export type OfflineStatus = {
+  /**
+   * Free space on the disk of the offline store, where known.
+   */
+  free_bytes?: number | null;
+  last_sync?: Job | null;
+  /**
+   * Pinned media already on the disk of the offline store (no copy needed).
+   */
+  on_this_disk: number;
+  /**
+   * Pinned albums.
+   */
+  pinned_albums: AlbumId[];
+  /**
+   * Pinned media, directly or through a pinned album (with Live Photo videos).
+   */
+  pinned_media: number;
+  stored_bytes: number;
+  /**
+   * Pinned media with a copy in the offline store.
+   */
+  stored_media: number;
+  /**
+   * Of those, media without a reachable copy right now.
+   */
+  unreachable_media: number;
+  waiting_bytes: number;
+  /**
+   * Pinned media still to be stored.
+   */
+  waiting_media: number;
+};
+
+/**
  * Whether an original can be read now.
  */
 export type OnlineRule = "online" | "offline";
@@ -1396,6 +1466,14 @@ export type ResolveDuplicatesRequest = {
    * tags and albums of the others (default true).
    */
   merge?: boolean | null;
+};
+
+/**
+ * Requests and bytes measured for one storage root since the start.
+ */
+export type RootUsage = StorageUsage & {
+  display_name: string;
+  root_id: StorageRootId;
 };
 
 /**
@@ -1641,6 +1719,11 @@ export type StepEdit = {
   step: EditStep;
 };
 
+/**
+ * Where media are kept, for the storage filter of the timeline.
+ */
+export type StorageFilter = "local" | "remote" | "offline_copy" | "unreachable";
+
 export type StorageRoot = {
   access_mode: AccessMode;
   /**
@@ -1669,6 +1752,15 @@ export type StorageRoot = {
  * Identifier of a storage root (a referenced folder, later a bucket prefix).
  */
 export type StorageRootId = string;
+
+/**
+ * Requests to a storage and bytes moved, measured since the start.
+ */
+export type StorageUsage = {
+  bytes_downloaded: number;
+  bytes_uploaded: number;
+  requests: number;
+};
 
 export type SystemInfo = {
   api_version: string;

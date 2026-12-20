@@ -40,6 +40,10 @@ import type {
   StorageRoot,
   Transfer,
   TransferRequest,
+  OfflinePinRequest,
+  OfflineStatus,
+  RootUsage,
+  StorageFilter,
   SystemInfo,
   TagCount,
   Timeline,
@@ -93,6 +97,8 @@ export interface AssetFilter {
 export interface TimelineQuery {
   /** Only media with a position in this area (`south,west,north,east`). */
   area?: string | null;
+  /** Only media on this kind of storage, or with an offline copy (ADR 0050). */
+  storage?: StorageFilter | null;
   folder: AssetFilter | null;
   kind: KindFilter | null;
   order: TimelineOrder;
@@ -130,6 +136,7 @@ function timelineParams(query: TimelineQuery): URLSearchParams {
   if (query.trash) params.set('trash', 'true');
   if (query.search?.trim()) params.set('q', query.search.trim());
   if (query.area) params.set('area', query.area);
+  if (query.storage) params.set('storage', query.storage);
   return params;
 }
 
@@ -536,6 +543,20 @@ export class Api {
   }
   discardTransfer(id: string): Promise<Transfer> {
     return this.request('POST', `/transfers/${encodeURIComponent(id)}/discard`);
+  }
+  /** What is kept offline in a library (ADR 0050). */
+  offlineStatus(library: string): Promise<OfflineStatus> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/offline`);
+  }
+  pinOffline(library: string, request: OfflinePinRequest): Promise<OfflineStatus> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/offline/pins`, request);
+  }
+  syncOffline(library: string): Promise<OfflineStatus> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/offline/sync`);
+  }
+  /** Requests and bytes measured per bucket since the start. */
+  storageUsage(library: string): Promise<RootUsage[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/storage-usage`);
   }
   startScan(folder: string): Promise<Job> {
     return this.request('POST', `/folders/${encodeURIComponent(folder)}/scans`);

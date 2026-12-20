@@ -1197,6 +1197,32 @@ impl StorageProvider for FilesystemStorage {
         .await
     }
 
+    async fn stage_file(&self, file: &Path, target: &StorageRoot, staging: &str) -> AppResult<String> {
+        let (from, target, staging) = (file.to_path_buf(), target.clone(), staging.to_owned());
+        blocking(move || {
+            let base = writable_root(&target)?;
+            let to = staging_file(&base, &staging)?;
+            // As in `stage_copy`: never create the work area of a drive that is
+            // not connected.
+            if !std::fs::symlink_metadata(base.join(WORK_DIR)).is_ok_and(|m| m.is_dir()) {
+                return Err(AppError::Unavailable(format!(
+                    "'{}' has no work area; is the drive connected?",
+                    target.display_name
+                )));
+            }
+            std::fs::create_dir_all(to.parent().unwrap_or(&base))
+                .map_err(|e| io_err("cannot create the staging folder", e))?;
+            match copy_new(&from, &to) {
+                Ok(sha) => Ok(sha),
+                Err(err) => {
+                    let _ = std::fs::remove_file(&to);
+                    Err(io_err("cannot copy the downloaded file", err))
+                }
+            }
+        })
+        .await
+    }
+
     async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>> {
         let (target, staging) = (target.clone(), staging.to_owned());
         blocking(move || {

@@ -36,7 +36,7 @@ Last update: 2026-12-20 (M3 plan).
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
-| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (steps 1–3 of 8 done, see [M4 plan](#m4-plan)) |
+| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (steps 1–4 of 8 done, see [M4 plan](#m4-plan)) |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
@@ -276,8 +276,15 @@ later. Order:
    never referenced ones; interrupted transfers are recovered at the start
    and continued; reads prefer a reachable local copy. Automatic strategies
    per library (for example replicating every import) are left for later.
-4. Offline cache and pins (STO-03): media kept available without the service,
-   storage filter in the timeline, measured requests and bytes per root.
+4. DONE — Offline copies and pins (STO-03, ADR 0050): media and albums
+   pinned for offline use are copied into an offline store keyed by SHA-256,
+   checked against the catalog and never trimmed like a cache; media already
+   on the store's disk need no copy; every read of an original falls back to
+   the offline copy; a sync job runs at start, on pin changes, on additions
+   to pinned albums and on demand; storage filter in the timeline (folders,
+   buckets, kept offline, not reachable); requests and bytes measured per
+   bucket and shown in the settings. Also fixed: copies from S3 into a
+   managed folder (filesystem `stage_file`).
 5. Google Takeout import (IMP-03): ZIP and TGZ in several parts, safe
    extraction (no paths outside, size and ratio limits), JSON sidecars for
    time, place and description, albums, duplicates across parts.
@@ -366,7 +373,7 @@ later. Order:
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
 | STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
 | STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | In Progress (read-only cataloging and managed S3 storage done, ADR 0047, 0048; migration and offline cache next) |
-| STO-03 | Four storage modes, migration, replication, offline cache | M4 | | In Progress (transfers: copy, move, replicate, ADR 0049; offline cache and pins next) |
+| STO-03 | Four storage modes, migration, replication, offline cache | M4 | | In Progress (transfers ADR 0049; offline copies, storage filter, measured usage ADR 0050; backups open) |
 
 ### Import (§9)
 

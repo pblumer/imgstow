@@ -23,6 +23,14 @@ macro_rules! online_copy {
     };
 }
 
+/// True when the original is in the offline store (ADR 0050).
+macro_rules! offline_copy {
+    () => {
+        "EXISTS (SELECT 1 FROM asset_locations c JOIN offline_copies o ON o.sha256 = c.content_sha256
+              WHERE c.asset_id = a.id)"
+    };
+}
+
 /// Ids of assets with at least one copy that cannot be read now (missing, or on
 /// an offline root). Usually a small set, found through indexes: only these
 /// assets need the per-asset check for an online copy.
@@ -48,8 +56,11 @@ macro_rules! asset_select {
               ORDER BY v.updated_at DESC, v.id DESC LIMIT 1) AS edit_key,
             (SELECT p.id FROM assets p WHERE p.paired_photo_id = a.id LIMIT 1) AS live_video_id,
             ",
+            "(",
             online_copy!(),
-            " AS available
+            " OR ",
+            offline_copy!(),
+            ") AS available
          FROM assets a "
         )
     };
@@ -80,6 +91,34 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     }
     if let Some(area) = filter.area {
         push_area(query, area);
+    }
+    match filter.storage {
+        None => {}
+        Some(StorageFilter::Local) => {
+            query.push(
+                " AND a.id IN (SELECT s.asset_id FROM asset_locations s JOIN storage_roots r ON r.id = s.storage_root_id
+                    WHERE s.presence = 'present' AND r.provider = 'filesystem')",
+            );
+        }
+        Some(StorageFilter::Remote) => {
+            query.push(
+                " AND a.id IN (SELECT s.asset_id FROM asset_locations s JOIN storage_roots r ON r.id = s.storage_root_id
+                    WHERE s.presence = 'present' AND r.provider <> 'filesystem')",
+            );
+        }
+        Some(StorageFilter::OfflineCopy) => {
+            query.push(concat!(" AND ", offline_copy!()));
+        }
+        Some(StorageFilter::Unreachable) => {
+            query.push(concat!(
+                " AND a.id IN (",
+                unavailable_copies!(),
+                ") AND NOT ",
+                online_copy!(),
+                " AND NOT ",
+                offline_copy!()
+            ));
+        }
     }
     if let Some(album) = filter.album {
         query.push(" AND a.id IN (SELECT i.asset_id FROM album_items i WHERE i.album_id = ");
@@ -259,6 +298,8 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
                 unavailable_copies!(),
                 ") OR ",
                 online_copy!(),
+                " OR ",
+                offline_copy!(),
                 ")"
             ));
         }
@@ -267,7 +308,9 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
                 " AND a.id IN (",
                 unavailable_copies!(),
                 ") AND NOT ",
-                online_copy!()
+                online_copy!(),
+                " AND NOT ",
+                offline_copy!()
             ));
         }
     }
@@ -1471,6 +1514,42 @@ impl CatalogRepository for SqliteCatalog {
         crate::imports::target_taken(&self.pool, root, path, except).await
     }
 
+    async fn set_offline_pins(
+        &self,
+        library: LibraryId,
+        assets: &[AssetId],
+        albums: &[AlbumId],
+        pinned: bool,
+    ) -> AppResult<()> {
+        crate::offline::set_pins(&self.pool, library, assets, albums, pinned).await
+    }
+    async fn offline_wanted(
+        &self,
+        library: Option<LibraryId>,
+    ) -> AppResult<Vec<imgstow_application::offline::OfflineWanted>> {
+        crate::offline::wanted(&self.pool, library).await
+    }
+    async fn pinned_albums(&self, library: LibraryId) -> AppResult<Vec<AlbumId>> {
+        crate::offline::pinned_albums(&self.pool, library).await
+    }
+    async fn libraries_with_pins(&self) -> AppResult<Vec<LibraryId>> {
+        crate::offline::libraries_with_pins(&self.pool).await
+    }
+    async fn offline_state(&self, asset: AssetId) -> AppResult<imgstow_application::offline::OfflineState> {
+        crate::offline::state(&self.pool, asset).await
+    }
+    async fn offline_original(&self, asset: AssetId) -> AppResult<Option<(LibraryId, String, MediaFormat)>> {
+        crate::offline::original(&self.pool, asset).await
+    }
+    async fn record_offline_copy(&self, sha256: &str, size_bytes: u64) -> AppResult<()> {
+        crate::offline::record(&self.pool, sha256, size_bytes).await
+    }
+    async fn forget_offline_copy(&self, sha256: &str) -> AppResult<()> {
+        crate::offline::forget(&self.pool, sha256).await
+    }
+    async fn offline_copies(&self) -> AppResult<Vec<String>> {
+        crate::offline::copies(&self.pool).await
+    }
     async fn transfer_sources(
         &self,
         library: LibraryId,
@@ -1746,6 +1825,7 @@ impl CatalogRepository for SqliteCatalog {
             locations,
             tags,
             albums: crate::albums::albums_of(&self.pool, id).await?,
+            offline: Default::default(),
         }))
     }
 

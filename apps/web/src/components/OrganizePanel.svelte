@@ -218,6 +218,20 @@
       <button class="button small" type="button" onclick={() => app.choosePreset()}>
         {app.t('presets.applyMany')}
       </button>
+      {#if single?.offline.pinned}
+        <button class="button small" type="button" onclick={() => void app.pinOffline(false)}>
+          {app.t('offline.stop')}
+        </button>
+      {:else}
+        <button class="button small" type="button" onclick={() => void app.pinOffline(true)}>
+          {app.t('offline.keep')}
+        </button>
+        {#if !single}
+          <button class="button quiet small" type="button" onclick={() => void app.pinOffline(false)}>
+            {app.t('offline.stop')}
+          </button>
+        {/if}
+      {/if}
       {#if app.managedFolders.length > 0}
         <button class="button small" type="button" onclick={() => app.transfer()}>
           <Icon name="cloud" size={14} />{app.t('transfer.open')}

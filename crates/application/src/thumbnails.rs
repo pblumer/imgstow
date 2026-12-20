@@ -85,15 +85,12 @@ impl App {
         recipe: &EditRecipe,
     ) -> AppResult<PathBuf> {
         let inner = &self.inner;
-        let (root, relative, sha256, format) = inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let original = self.require_readable(asset).await?;
+        let (sha256, format) = (original.sha256.clone(), original.format);
         if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(AppError::internal("catalog contains an invalid content hash"));
         }
-        let output = self.cache_file(root.library_id, &sha256, &format!("{sha256}-{edge}-e{token}.jpg"));
+        let output = self.cache_file(original.library, &sha256, &format!("{sha256}-{edge}-e{token}.jpg"));
         if tokio::fs::try_exists(&output).await.unwrap_or(false) {
             inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
             let path = output.clone();
@@ -110,7 +107,7 @@ impl App {
             return Ok(output);
         }
         inner.metrics.thumbnail_misses.fetch_add(1, Ordering::Relaxed);
-        let source = inner.storage.local_file(&root, &relative).await?;
+        let source = self.original_file(asset, &original).await?;
         let parent = output
             .parent()
             .ok_or_else(|| AppError::internal("invalid cache path"))?;
@@ -139,11 +136,11 @@ impl App {
     }
 
     async fn derivative(&self, asset: AssetId, edge: u32) -> AppResult<PathBuf> {
-        if let Some((root, _, sha256, _)) = self.inner.catalog.readable_location(asset).await?
-            && sha256.len() >= 2
-            && sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        if let Some(original) = self.readable(asset).await?
+            && original.sha256.len() >= 2
+            && original.sha256.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            let cached = self.thumbnail_path(root.library_id, &sha256, edge);
+            let cached = self.thumbnail_path(original.library, &original.sha256, edge);
             if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
                 self.inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
                 let path = cached.clone();
@@ -168,15 +165,12 @@ impl App {
         permit: OwnedSemaphorePermit,
     ) -> AppResult<PathBuf> {
         let inner = &self.inner;
-        let (root, relative, sha256, format) = inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let original = self.require_readable(asset).await?;
+        let (sha256, format) = (original.sha256.clone(), original.format);
         if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(AppError::internal("catalog contains an invalid content hash"));
         }
-        let output = self.thumbnail_path(root.library_id, &sha256, edge);
+        let output = self.thumbnail_path(original.library, &sha256, edge);
         if tokio::fs::try_exists(&output).await.unwrap_or(false) {
             // Rendered by another request while this one waited for a slot.
             return Ok(output);
@@ -185,7 +179,10 @@ impl App {
 
         let variant = format!("thumb-{edge}");
         let generator = inner.renderer.generator();
-        if let Some(existing) = inner.catalog.get_derivative(root.library_id, &sha256, &variant).await?
+        if let Some(existing) = inner
+            .catalog
+            .get_derivative(original.library, &sha256, &variant)
+            .await?
             && existing.status == DerivativeStatus::Failed
             && existing.generator == generator
         {
@@ -196,7 +193,7 @@ impl App {
             ));
         }
 
-        let source = inner.storage.local_file(&root, &relative).await?;
+        let source = self.original_file(asset, &original).await?;
         let parent = output
             .parent()
             .ok_or_else(|| AppError::internal("invalid cache path"))?;
@@ -216,7 +213,7 @@ impl App {
                 inner
                     .catalog
                     .put_derivative(
-                        root.library_id,
+                        original.library,
                         &sha256,
                         &variant,
                         &DerivativeRecord {
@@ -236,7 +233,7 @@ impl App {
                     inner
                         .catalog
                         .put_derivative(
-                            root.library_id,
+                            original.library,
                             &sha256,
                             &variant,
                             &DerivativeRecord {
@@ -400,13 +397,8 @@ impl App {
                     detail.summary.format.as_str()
                 ))
             })?;
-        let (root, relative, _, _) = self
-            .inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
-        let path = self.inner.storage.local_file(&root, &relative).await?;
+        let original = self.require_readable(asset).await?;
+        let path = self.original_file(asset, &original).await?;
         let size = tokio::fs::metadata(&path).await.map_err(AppError::internal)?.len();
         Ok(PlayableVideo {
             path,

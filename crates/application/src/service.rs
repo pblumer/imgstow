@@ -81,6 +81,10 @@ pub(crate) struct Inner {
     pub(crate) video_previews: Mutex<HashMap<String, crate::video_preview::Conversion>>,
     /// One video conversion at a time.
     pub(crate) video_slots: Arc<Semaphore>,
+    /// One offline sync at a time (ADR 0050); `offline_wanted` holds the
+    /// libraries waiting for one.
+    pub(crate) offline_lock: tokio::sync::Mutex<()>,
+    pub(crate) offline_wanted: Mutex<std::collections::HashSet<LibraryId>>,
 }
 
 /// Cloneable handle to the application.
@@ -124,6 +128,8 @@ impl App {
                 similar_cache: Mutex::new(HashMap::new()),
                 video_previews: Mutex::new(HashMap::new()),
                 video_slots: Arc::new(Semaphore::new(1)),
+                offline_lock: tokio::sync::Mutex::new(()),
+                offline_wanted: Mutex::new(std::collections::HashSet::new()),
             }),
         }
     }
@@ -155,6 +161,10 @@ impl App {
             Ok(0) => {}
             Ok(count) => tracing::warn!(count, "recovered interrupted transfers"),
             Err(err) => tracing::error!(error = %err, "transfer recovery failed"),
+        }
+        // Offline copies: bring the store up to date with the pins (ADR 0050).
+        if let Err(err) = self.resume_offline_syncs().await {
+            tracing::warn!(error = %err, "offline sync could not start");
         }
         // Deletions from managed folders cut off by the stop.
         match self.recover_file_deletions().await {
@@ -846,6 +856,10 @@ impl App {
                 )
                 .await?;
             self.publish_albums(album.library_id);
+            // Media added to an album kept offline get their copies now (ADR 0050).
+            if self.inner.catalog.pinned_albums(album.library_id).await?.contains(&id) {
+                self.request_offline_sync(album.library_id);
+            }
         }
         Ok(result)
     }
@@ -918,6 +932,7 @@ impl App {
                 self.inner.renderer.video_decoders().as_ref(),
             ));
         }
+        detail.offline = self.offline_state(id).await?;
         Ok(detail)
     }
 

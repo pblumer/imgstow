@@ -14,7 +14,7 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > [M3 exit report](docs/planning/m3-exit-report.md)). M4 (storage and import) is in
 > progress: buckets of S3 and S3-compatible services can be cataloged, or used as
 > managed storage that imports copy into; media can be copied or moved between
-> folders and buckets.
+> folders and buckets, and pinned media stay viewable offline.
 > Multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
