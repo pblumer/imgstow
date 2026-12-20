@@ -275,10 +275,19 @@ impl App {
             )));
         }
         let id = ImportId::new();
-        let found = if takeout {
-            self.takeout_source(id, Path::new(&source)).await?
+        // An imgstow export first (ADR 0053), else Google Takeout (ADR 0051).
+        let exported = if takeout {
+            self.export_source(Path::new(&source)).await?
         } else {
-            crate::takeout::TakeoutPlan::default()
+            None
+        };
+        let found = match &exported {
+            Some(export) => crate::takeout::TakeoutPlan {
+                media_root: Some(export.media_root.clone()),
+                ..Default::default()
+            },
+            None if takeout => self.takeout_source(id, Path::new(&source)).await?,
+            None => crate::takeout::TakeoutPlan::default(),
         };
         let job = self.new_job(JobKind::ImportPlan, library, target.id).await?;
         let import = Import {
@@ -293,6 +302,11 @@ impl App {
             }),
             media_root: found.media_root,
             extract_dir: found.extract_dir,
+            export: exported.as_ref().map(|e| crate::export_import::ImportedExport {
+                library_name: e.library_name.clone(),
+                trashed: 0,
+            }),
+            export_manifest: exported.map(|e| e.manifest_sha256),
             layout,
             status: ImportStatus::Planning,
             plan_job_id: Some(job.id),
@@ -527,6 +541,10 @@ impl App {
             None
         };
         inner.storage.check_available(&source).await?;
+        let exported = match &import.export_manifest {
+            Some(sha) => Some(self.export_expectations(import, sha).await?),
+            None => None,
+        };
         let mut trashed = 0u64;
         let mut sidecars: Vec<crate::takeout::TakeoutItem> = Vec::new();
 
@@ -558,7 +576,10 @@ impl App {
                     Some(crate::ports::ScanEvent::File(file)) => {
                         let sidecar = takeout.as_ref().and_then(|t| t.files.get(file.path.as_str()));
                         // Media in the Google Photos trash are left out.
-                        if sidecar.is_some_and(|s| s.trashed) {
+                        // So are media in the trash of an exported library.
+                        if sidecar.is_some_and(|s| s.trashed)
+                            || exported.as_ref().is_some_and(|e| e.trashed.contains(file.path.as_str()))
+                        {
                             trashed += 1;
                             continue;
                         }
@@ -649,6 +670,20 @@ impl App {
             };
             match probe.result {
                 Err(message) => {
+                    progress.error_count += 1;
+                    let _ = inner
+                        .catalog
+                        .add_job_issue(job, IssueSeverity::Error, probe.path.as_str(), &message)
+                        .await;
+                    item.message = Some(message);
+                }
+                Ok((sha, _))
+                    if exported
+                        .as_ref()
+                        .is_some_and(|e| e.sha256.get(probe.path.as_str()) != Some(&sha)) =>
+                {
+                    // Not what the export's manifest lists: never imported.
+                    let message = "not part of the export, or other content than its manifest lists".to_owned();
                     progress.error_count += 1;
                     let _ = inner
                         .catalog
@@ -816,6 +851,22 @@ impl App {
                         "the media were copied, but favourites and albums could not all be set ({err})"
                     )),
                 ),
+            },
+            _ => (job_status, message),
+        };
+        // An imgstow export: its organisation follows in its own job (ADR 0053).
+        let (job_status, message) = match import.as_ref() {
+            Some(import) if import_status == ImportStatus::Finished => match &import.export_manifest {
+                Some(sha) => match self.apply_imported_export(import, sha).await {
+                    Ok(()) => (job_status, message),
+                    Err(err) => (
+                        JobStatus::CompletedWithErrors,
+                        Some(format!(
+                            "the media were copied, but the export's organisation could not be applied ({err}); apply the export from the settings"
+                        )),
+                    ),
+                },
+                None => (job_status, message),
             },
             _ => (job_status, message),
         };

@@ -29,6 +29,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Import folders exported from Apple Photos (or any folder with XMP sidecars): the
   sidecars come along with their time, place, title and keywords, and Live Photos stay
   paired.
+- Import a full imgstow export into another library or machine: the originals are
+  checked against its manifest and its ratings, tags and albums follow.
 - Import a Google Takeout export: its archives (in several parts) or an extracted
   folder. Archives are extracted safely; capture time, place and description come from
   the JSON files where the file has none, and albums and favourites come along.

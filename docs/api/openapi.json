@@ -9034,6 +9034,17 @@
             "type": "string",
             "format": "date-time"
           },
+          "export": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImportedExport",
+                "description": "An imgstow full export as the source (ADR 0053)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "$ref": "#/components/schemas/ImportId"
           },
@@ -9350,6 +9361,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "ImportedExport": {
+        "type": "object",
+        "description": "What an import of an imgstow export shows.",
+        "required": [
+          "library_name",
+          "trashed"
+        ],
+        "properties": {
+          "library_name": {
+            "type": "string",
+            "description": "Name of the exported library."
+          },
+          "trashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media that were in the exported library's trash, left out.",
+            "minimum": 0
+          }
+        }
       },
       "IntegrityCheckRequest": {
         "type": "object",

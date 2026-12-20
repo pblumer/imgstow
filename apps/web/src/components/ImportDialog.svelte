@@ -253,7 +253,10 @@
         {/each}
       </fieldset>
       <p class="note">{app.t(mode === 'folder' ? 'import.sourceNote' : 'import.uploadNote')}</p>
-      {#if mode === 'folder'}<p class="note">{app.t('import.takeoutHint')}</p>{/if}
+      {#if mode === 'folder'}
+        <p class="note">{app.t('import.deviceHint')}</p>
+        <p class="note">{app.t('import.takeoutHint')}</p>
+      {/if}
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <div class="actions">
         <button
@@ -332,6 +335,14 @@
           {/if}
         </div>
       </dl>
+      {#if current.export}
+        {@const x = current.export}
+        <section class="takeout" aria-label={app.t('import.ownExport', { name: x.library_name })}>
+          <p><strong>{app.t('import.ownExport', { name: x.library_name })}</strong></p>
+          {#if x.trashed > 0}<p class="muted">{app.tp('import.ownExport.trashed', x.trashed)}</p>{/if}
+          {#if step === 'preview'}<p class="note">{app.t('import.ownExport.note')}</p>{/if}
+        </section>
+      {/if}
       {#if current.takeout}
         {@const g = current.takeout}
         <section class="takeout" aria-label={app.t('import.takeout')}>

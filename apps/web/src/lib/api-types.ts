@@ -906,6 +906,7 @@ export type ImageBytes = string;
 export type Import = {
   copy_job_id?: JobId | null;
   created_at: string;
+  export?: ImportedExport | null;
   id: ImportId;
   layout: ImportLayout;
   library_id: LibraryId;
@@ -1015,6 +1016,20 @@ export type ImportSummary = {
 
 export type ImportUpload = {
   layout?: ImportLayout | null;
+};
+
+/**
+ * What an import of an imgstow export shows.
+ */
+export type ImportedExport = {
+  /**
+   * Name of the exported library.
+   */
+  library_name: string;
+  /**
+   * Media that were in the exported library's trash, left out.
+   */
+  trashed: number;
 };
 
 export type IntegrityCheckRequest = {

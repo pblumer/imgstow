@@ -137,9 +137,16 @@ export const en = {
   'import.layout.flat': 'All in one folder',
   'import.sourceNote':
     'First a preview is prepared: nothing is copied yet. The source is only read, never changed or emptied.',
+  'import.deviceHint':
+    'Phones and cameras: connect them as a drive or with «File transfer» and choose their DCIM folder (on Linux the file manager mounts them below /run/user/…/gvfs). On a Mac, import from an iPhone with Image Capture or Photos first.',
   'import.takeoutHint':
     'Google Takeout is recognised: a folder with its archives (takeout-….zip or .tgz) or an extracted export. Its JSON data, albums and favourites come along.',
   'import.takeout': 'Google Takeout export',
+  'import.ownExport': 'imgstow export of «{name}»',
+  'import.ownExport.note':
+    'Only originals listed in its manifest with the same checksum are imported. Ratings, tags, albums and smart albums are applied afterwards; media that were in its trash are left out.',
+  'import.ownExport.trashed_one': '{count} in the trash of the exported library, left out',
+  'import.ownExport.trashed_other': '{count} in the trash of the exported library, left out',
   'import.sidecars_one': '{count} with an XMP sidecar, taken along',
   'import.sidecars_other': '{count} with an XMP sidecar, taken along',
   'import.takeout.archives_one': '{count} archive extracted',
@@ -1144,9 +1151,16 @@ export const deCH: Messages = {
   'import.layout.flat': 'Alle in einem Ordner',
   'import.sourceNote':
     'Zuerst wird eine Vorschau erstellt: Es wird noch nichts kopiert. Die Quelle wird nur gelesen, nie verändert oder geleert.',
+  'import.deviceHint':
+    'Telefone und Kameras: als Laufwerk oder mit «Dateiübertragung» verbinden und ihren DCIM-Ordner wählen (unter Linux bindet der Dateimanager sie unter /run/user/…/gvfs ein). Auf dem Mac ein iPhone zuerst mit «Digitale Bilder» oder Fotos importieren.',
   'import.takeoutHint':
     'Google Takeout wird erkannt: ein Ordner mit seinen Archiven (takeout-….zip oder .tgz) oder ein entpackter Export. JSON-Daten, Alben und Favoriten kommen mit.',
   'import.takeout': 'Google-Takeout-Export',
+  'import.ownExport': 'imgstow-Export von «{name}»',
+  'import.ownExport.note':
+    'Importiert werden nur Originale, die sein Manifest mit derselben Prüfsumme nennt. Bewertungen, Tags, Alben und intelligente Alben werden danach übernommen; Medien aus seinem Papierkorb bleiben weg.',
+  'import.ownExport.trashed_one': '{count} im Papierkorb der exportierten Mediathek, ausgelassen',
+  'import.ownExport.trashed_other': '{count} im Papierkorb der exportierten Mediathek, ausgelassen',
   'import.sidecars_one': '{count} mit XMP-Sidecar, wird mitgenommen',
   'import.sidecars_other': '{count} mit XMP-Sidecar, werden mitgenommen',
   'import.takeout.archives_one': '{count} Archiv entpackt',

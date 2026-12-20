@@ -158,7 +158,7 @@ use utoipa::{Modify, OpenApi};
         MapCluster, MapView, MapTiles, MapSettings,
         SimilarLevel, SimilarProgress, SimilarSummary, SimilarGroup, SimilarPage, IgnoreSimilarRequest,
         CreateExport, Export, ExportKind, ExportStatus, PhotoExportRequest, PhotoExportItem, PhotoEncoding, PhotoFormat, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
-        CreateImport, Import, ImportSummary, ImportSourceKind, imgstow_application::takeout::TakeoutSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
+        CreateImport, Import, ImportSummary, ImportSourceKind, imgstow_application::takeout::TakeoutSummary, imgstow_application::export_import::ImportedExport, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
         imgstow_application::transfer::Transfer, imgstow_application::transfer::TransferRequest,
         imgstow_application::transfer::TransferSummary, imgstow_application::transfer::TransferMode,
         imgstow_application::transfer::TransferStatus,

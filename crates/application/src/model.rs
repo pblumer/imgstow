@@ -1295,6 +1295,11 @@ pub struct Import {
     /// imgstow's folder for extracted archives, removed when the import is over.
     #[serde(skip)]
     pub extract_dir: Option<String>,
+    /// An imgstow full export as the source (ADR 0053).
+    pub export: Option<crate::export_import::ImportedExport>,
+    /// SHA-256 of that export's manifest, applied after the copy.
+    #[serde(skip)]
+    pub export_manifest: Option<String>,
     pub layout: ImportLayout,
     pub status: ImportStatus,
     pub plan_job_id: Option<JobId>,
