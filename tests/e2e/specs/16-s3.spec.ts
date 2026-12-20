@@ -135,3 +135,45 @@ test('with several managed storages the import asks where to copy to', async () 
   await expect(target).toHaveCount(0);
   await page.keyboard.press('Escape');
 });
+
+test('a selected photo is copied into the bucket and keeps both copies', async () => {
+  // ADR 0049: the medium stays one and gains a location.
+  const grid = page.locator('[role="listbox"][aria-multiselectable="true"]');
+  await grid.getByRole('option', { name: /^exif-south-west\.jpg/ }).first().click();
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await details.getByRole('button', { name: 'Copy to storage…' }).click();
+  const transfer = page.getByRole('dialog', { name: 'Copy or move to other storage' });
+  await expect(transfer.getByLabel('Copy into')).toHaveValue(/.+/);
+  await transfer.getByLabel('Copy into').selectOption({ label: `family/imports — ${s3.endpoint}/family/imports/` });
+  await transfer.getByRole('button', { name: 'Prepare' }).click();
+  await expect(transfer).toContainText('To copy: 1 (');
+  await transfer.getByRole('button', { name: 'Start' }).click();
+  await expect(transfer).toContainText('Copied: 1.', { timeout: 30_000 });
+  await transfer.getByRole('button', { name: 'Close' }).last().click();
+  await expect(count(page)).toHaveText('11 items');
+  await expect(details).toContainText('family/imports/');
+});
+
+test('a whole folder is copied, and what is there already is left out', async () => {
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await nav.getByRole('button', { name: 'Copy storage…' }).click();
+  const transfer = page.getByRole('dialog', { name: 'Copy or move to other storage' });
+  await transfer.getByLabel('Everything in').first().check();
+  await transfer.locator('#transfer-from').selectOption({ label: 'family/trip' });
+  await transfer.getByLabel('Copy into').selectOption({ label: `family/archive — ${s3.endpoint}/family/archive/` });
+  await transfer.getByRole('button', { name: 'Prepare' }).click();
+  await expect(transfer).toContainText('To copy: 2 (');
+  await transfer.getByRole('button', { name: 'Start' }).click();
+  await expect(transfer).toContainText('Copied: 2.', { timeout: 30_000 });
+  await transfer.getByRole('button', { name: 'Close' }).last().click();
+  // Again: nothing left to copy.
+  await nav.getByRole('button', { name: 'Copy storage…' }).click();
+  await transfer.getByLabel('Everything in').first().check();
+  await transfer.locator('#transfer-from').selectOption({ label: 'family/trip' });
+  await transfer.getByLabel('Copy into').selectOption({ label: `family/archive — ${s3.endpoint}/family/archive/` });
+  await transfer.getByRole('button', { name: 'Prepare' }).click();
+  await expect(transfer).toContainText('Nothing to copy: everything is there already.');
+  await expect(transfer).toContainText('There already: 2.');
+  await transfer.getByRole('button', { name: 'Close' }).last().click();
+  await expect(count(page)).toHaveText('11 items');
+});

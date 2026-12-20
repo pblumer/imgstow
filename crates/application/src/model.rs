@@ -1382,6 +1382,8 @@ pub enum JobKind {
     /// Export of converted videos with their edits (ADR 0044); progress
     /// counts thousandths of videos.
     VideoExport,
+    /// Media copied or moved to other storage (ADR 0049).
+    Transfer,
 }
 
 impl JobKind {
@@ -1396,6 +1398,7 @@ impl JobKind {
             Self::PhotoExport => "photo_export",
             Self::ApplyPreset => "apply_preset",
             Self::VideoExport => "video_export",
+            Self::Transfer => "transfer",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1409,6 +1412,7 @@ impl JobKind {
             "photo_export" => Some(Self::PhotoExport),
             "apply_preset" => Some(Self::ApplyPreset),
             "video_export" => Some(Self::VideoExport),
+            "transfer" => Some(Self::Transfer),
             _ => None,
         }
     }

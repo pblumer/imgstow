@@ -38,6 +38,8 @@ import type {
   ScanFilter,
   S3RootRequest,
   StorageRoot,
+  Transfer,
+  TransferRequest,
   SystemInfo,
   TagCount,
   Timeline,
@@ -521,6 +523,19 @@ export class Api {
   }
   discardImport(id: string): Promise<Import> {
     return this.request('POST', `/imports/${encodeURIComponent(id)}/discard`);
+  }
+  /** Plans copying or moving media to other storage (ADR 0049). */
+  createTransfer(library: string, request: TransferRequest): Promise<Transfer> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/transfers`, request);
+  }
+  getTransfer(id: string): Promise<Transfer> {
+    return this.request('GET', `/transfers/${encodeURIComponent(id)}`);
+  }
+  startTransfer(id: string): Promise<Transfer> {
+    return this.request('POST', `/transfers/${encodeURIComponent(id)}/start`);
+  }
+  discardTransfer(id: string): Promise<Transfer> {
+    return this.request('POST', `/transfers/${encodeURIComponent(id)}/discard`);
   }
   startScan(folder: string): Promise<Job> {
     return this.request('POST', `/folders/${encodeURIComponent(folder)}/scans`);

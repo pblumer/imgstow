@@ -29,6 +29,7 @@
   import ExportDialog from './components/ExportDialog.svelte';
   import PhotoExportDialog from './components/PhotoExportDialog.svelte';
   import VideoExportDialog from './components/VideoExportDialog.svelte';
+  import TransferDialog from './components/TransferDialog.svelte';
   import ApplyPresetDialog from './components/ApplyPresetDialog.svelte';
   import ApplyExportDialog from './components/ApplyExportDialog.svelte';
   import ScanRulesDialog from './components/ScanRulesDialog.svelte';
@@ -153,6 +154,7 @@
   <ApplyExportDialog bind:this={applyExportDialog} />
   <PhotoExportDialog />
   <VideoExportDialog />
+  <TransferDialog />
   <ApplyPresetDialog />
   <ScanRulesDialog bind:this={rulesDialog} />
   <SettingsDialog bind:this={settings} />

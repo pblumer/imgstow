@@ -361,7 +361,7 @@ impl App {
 
     // ----- jobs ---------------------------------------------------------------------
 
-    async fn new_job(&self, kind: JobKind, library: LibraryId, root: StorageRootId) -> AppResult<Job> {
+    pub(crate) async fn new_job(&self, kind: JobKind, library: LibraryId, root: StorageRootId) -> AppResult<Job> {
         let job = Job {
             id: JobId::new(),
             kind,
@@ -401,7 +401,7 @@ impl App {
         }
     }
 
-    async fn finish(&self, job: JobId, status: JobStatus, progress: &JobProgress, message: Option<&str>) {
+    pub(crate) async fn finish(&self, job: JobId, status: JobStatus, progress: &JobProgress, message: Option<&str>) {
         let _ = self.inner.catalog.finish_job(job, status, progress, message).await;
         self.publish_job(job).await;
         // Imported photos are compared in the background (ADR 0039).
@@ -636,7 +636,7 @@ impl App {
     /// The wanted path, or the first free variant `name (2).ext`, ... A path is
     /// taken when the catalog knows it (any letter case), another unfinished
     /// import reserved it, this plan reserved it, or a file exists there.
-    async fn free_target(
+    pub(crate) async fn free_target(
         &self,
         target: &StorageRoot,
         wanted: &RelativeMediaPath,

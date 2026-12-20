@@ -47,6 +47,11 @@ use utoipa::{Modify, OpenApi};
         routes::import_items,
         routes::start_import,
         routes::discard_import,
+        crate::transfers::list_transfers,
+        crate::transfers::create_transfer,
+        crate::transfers::get_transfer,
+        crate::transfers::start_transfer,
+        crate::transfers::discard_transfer,
         routes::create_export,
         routes::create_photo_export,
         routes::create_video_export,
@@ -149,6 +154,9 @@ use utoipa::{Modify, OpenApi};
         SimilarLevel, SimilarProgress, SimilarSummary, SimilarGroup, SimilarPage, IgnoreSimilarRequest,
         CreateExport, Export, ExportKind, ExportStatus, PhotoExportRequest, PhotoExportItem, PhotoEncoding, PhotoFormat, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
         CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
+        imgstow_application::transfer::Transfer, imgstow_application::transfer::TransferRequest,
+        imgstow_application::transfer::TransferSummary, imgstow_application::transfer::TransferMode,
+        imgstow_application::transfer::TransferStatus,
     )),
     modifiers(&SessionCookie),
     tags(
@@ -160,6 +168,7 @@ use utoipa::{Modify, OpenApi};
         (name = "albums", description = "Albums, album folders and smart albums"),
         (name = "edits", description = "Edit variants of photos with undo and redo, and edit presets (EDIT-01)"),
         (name = "imports", description = "Imports into managed folders (plan, copy, journal)"),
+        (name = "transfers", description = "Copies and moves of media to other storage (plan, copy, journal)"),
         (name = "exports", description = "Metadata exports (JSON, CSV, XMP sidecars, manifest)"),
     )
 )]

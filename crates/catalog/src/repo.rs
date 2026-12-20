@@ -9,7 +9,7 @@ use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, CaptureTime, CaptureTimeSource, ExportId, Flag, ImportId,
     JobId, JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath,
-    SearchTerms, SmartAlbumId, StorageRootId, TagId, TagPath,
+    SearchTerms, SmartAlbumId, StorageRootId, TagId, TagPath, TransferId,
 };
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Sqlite};
@@ -1471,6 +1471,80 @@ impl CatalogRepository for SqliteCatalog {
         crate::imports::target_taken(&self.pool, root, path, except).await
     }
 
+    async fn transfer_sources(
+        &self,
+        library: LibraryId,
+        target: StorageRootId,
+        assets: Option<&[AssetId]>,
+        from_root: Option<StorageRootId>,
+    ) -> AppResult<Vec<imgstow_application::transfer::TransferSource>> {
+        crate::transfers::sources(&self.pool, library, target, assets, from_root).await
+    }
+    async fn insert_transfer(
+        &self,
+        transfer: &imgstow_application::transfer::Transfer,
+        items: &[imgstow_application::transfer::TransferItem],
+    ) -> AppResult<()> {
+        crate::transfers::insert(&self.pool, transfer, items).await
+    }
+    async fn get_transfer(&self, id: TransferId) -> AppResult<Option<imgstow_application::transfer::Transfer>> {
+        crate::transfers::get_one(&self.pool, id).await
+    }
+    async fn list_transfers(
+        &self,
+        library: LibraryId,
+        limit: u32,
+    ) -> AppResult<Vec<imgstow_application::transfer::Transfer>> {
+        crate::transfers::list(&self.pool, library, limit).await
+    }
+    async fn transfers_with_status(
+        &self,
+        status: imgstow_application::transfer::TransferStatus,
+    ) -> AppResult<Vec<imgstow_application::transfer::Transfer>> {
+        crate::transfers::with_status(&self.pool, status).await
+    }
+    async fn set_transfer_status(
+        &self,
+        id: TransferId,
+        status: imgstow_application::transfer::TransferStatus,
+        job: Option<JobId>,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        crate::transfers::set_status(&self.pool, id, status, job, message).await
+    }
+    async fn pending_transfer_items(
+        &self,
+        id: TransferId,
+        after: Option<u64>,
+        limit: u32,
+    ) -> AppResult<Vec<imgstow_application::transfer::TransferItem>> {
+        crate::transfers::pending_items(&self.pool, id, after, limit).await
+    }
+    async fn set_transfer_item_state(
+        &self,
+        id: TransferId,
+        seq: u64,
+        state: imgstow_application::transfer::TransferItemState,
+        message: Option<&str>,
+    ) -> AppResult<()> {
+        crate::transfers::set_item_state(&self.pool, id, seq, state, message).await
+    }
+    async fn retarget_transfer_item(&self, id: TransferId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
+        crate::transfers::retarget_item(&self.pool, id, seq, target).await
+    }
+    async fn commit_transfer_item(
+        &self,
+        id: TransferId,
+        seq: u64,
+        location: &NewLocation,
+        job: JobId,
+    ) -> AppResult<()> {
+        crate::transfers::commit_item(&self.pool, id, seq, location, job).await
+    }
+    async fn clean_transfer_item(&self, id: TransferId, seq: u64, source: LocationId) -> AppResult<()> {
+        crate::transfers::clean_item(&self.pool, id, seq, source).await
+    }
+
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
         crate::smart::list(&self.pool, library).await
     }
@@ -1685,7 +1759,7 @@ impl CatalogRepository for SqliteCatalog {
                JOIN storage_roots r ON r.id = l.storage_root_id
                JOIN assets a ON a.id = l.asset_id
               WHERE l.asset_id = ?1 AND l.presence = 'present' AND r.availability <> 'offline'
-              ORDER BY (r.availability = 'online') DESC, l.id LIMIT 1",
+              ORDER BY (r.availability = 'online') DESC, (r.provider = 'filesystem') DESC, l.id LIMIT 1",
         )
         .bind(asset.to_string())
         .fetch_optional(&self.pool)
@@ -2252,6 +2326,16 @@ pub(crate) async fn insert_asset_rows(
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
+    insert_location_row(tx, location, job, &now).await
+}
+
+/// Inserts a location of an existing asset (scan, import, transfer).
+pub(crate) async fn insert_location_row(
+    tx: &mut sqlx::SqliteConnection,
+    location: &NewLocation,
+    job: JobId,
+    now: &str,
+) -> AppResult<()> {
     let sidecar = location.sidecar.as_ref();
     sqlx::query(
         "INSERT INTO asset_locations
@@ -2269,7 +2353,7 @@ pub(crate) async fn insert_asset_rows(
     .bind(mtime_ns(location.modified_at))
     .bind(&location.content_sha256)
     .bind(job.to_string())
-    .bind(&now)
+    .bind(now)
     .bind(location.relative_path.parent())
     .bind(i64::from(location.metadata_version))
     .bind(sidecar.map(|c| c.path.as_str()))

@@ -423,7 +423,10 @@ pub async fn target_taken(
                          WHERE i.target_key = ?2 AND i.action = 'copy'
                            AND i.state IN ('planned', 'staged', 'published')
                            AND m.target_root_id = ?1 AND m.status <> 'discarded'
-                           AND (?3 IS NULL OR m.id <> ?3))",
+                           AND (?3 IS NULL OR m.id <> ?3))
+             OR EXISTS (SELECT 1 FROM transfer_items i JOIN transfers t ON t.id = i.transfer_id
+                         WHERE i.target_key = ?2 AND i.state IN ('planned', 'staged', 'published')
+                           AND t.target_root_id = ?1 AND t.status IN ('planned', 'copying'))",
     )
     .bind(root.to_string())
     .bind(path.collision_key())

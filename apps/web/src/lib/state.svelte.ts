@@ -1173,6 +1173,17 @@ export class AppState {
     if (chosen.length > 0) this.photoExport = chosen;
   }
 
+  /**
+   * Media waiting for the transfer dialog (ADR 0049); the dialog takes them.
+   * An empty list opens it for a whole storage root.
+   */
+  transferAssets = $state.raw<string[] | null>(null);
+
+  /** Opens the transfer dialog for the selection, or for a whole storage root. */
+  transfer(all = false): void {
+    this.transferAssets = all ? [] : this.targets().map((t) => t.id);
+  }
+
   /** Videos waiting for the video export dialog (VID-01.2); the dialog takes them. */
   videoExport = $state.raw<VideoExportItem[] | null>(null);
 
@@ -1757,6 +1768,11 @@ export class AppState {
   /** Jobs started here are followed by polling when no event stream is open. */
   private schedulePollWithoutEvents(): void {
     if (!this.events) this.schedulePoll();
+  }
+
+  /** Keeps job progress coming after a dialog started a job itself. */
+  followJobs(): void {
+    this.schedulePollWithoutEvents();
   }
 
   private schedulePoll(): void {
