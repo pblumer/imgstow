@@ -403,12 +403,6 @@ impl App {
     }
 
     async fn finish(&self, job: JobId, status: JobStatus, progress: &JobProgress, message: Option<&str>) {
-        // Live Photo pairs follow the files (ADR 0045).
-        if let Ok(Some(j)) = self.inner.catalog.get_job(job).await
-            && let Err(err) = self.inner.catalog.pair_live_photos(j.library_id).await
-        {
-            tracing::warn!(%err, "Live Photo pairs could not be updated");
-        }
         let _ = self.inner.catalog.finish_job(job, status, progress, message).await;
         self.publish_job(job).await;
         // Imported photos are compared in the background (ADR 0039).
@@ -684,6 +678,11 @@ impl App {
 
         let result = self.copy_all(id, source, target, job, &cancel, &mut progress).await;
         let library = target.library_id;
+        // Live Photo pairs follow the copied files (ADR 0045), before the
+        // import says it has finished.
+        if let Err(err) = inner.catalog.pair_live_photos(library).await {
+            tracing::warn!(%err, "Live Photo pairs could not be updated");
+        }
         let (import_status, job_status, message) = match result {
             Err(err) => (
                 ImportStatus::Planned,
