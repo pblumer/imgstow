@@ -152,9 +152,7 @@ impl App {
         if root.availability != Availability::Online {
             let _ = catalog.set_root_availability(root.id, Availability::Online).await;
         }
-        let location = std::path::Path::new(&root.location);
-        storage.probe_writable(location).await?;
-        if let Some(free) = storage.free_space(location).await? {
+        if let Some(free) = storage.writable_space(root).await? {
             let wanted = needed.saturating_add(FREE_SPACE_RESERVE);
             if free < wanted {
                 return Err(AppError::Conflict(format!(
@@ -881,7 +879,13 @@ impl App {
         }
 
         // Published: the file is at its target; write the catalog entry.
-        self.commit_published(id, target, job, &item)
+        // The source's time, not the upload time object storage sets.
+        let source_modified = storage
+            .stat(source, &item.source_path)
+            .await
+            .ok()
+            .and_then(|(_, modified)| modified);
+        self.commit_published(id, target, job, &item, source_modified)
             .await
             .map(Copied::Committed)
     }
@@ -892,6 +896,7 @@ impl App {
         target: &StorageRoot,
         job: JobId,
         item: &JournalItem,
+        source_modified: Option<OffsetDateTime>,
     ) -> AppResult<AssetId> {
         let inner = &self.inner;
         // A scan of the managed folder may have cataloged the file already.
@@ -923,7 +928,9 @@ impl App {
                 .add_job_issue(job, IssueSeverity::Warning, item.source_path.as_str(), &warning)
                 .await;
         }
-        let capture = capture_time(&metadata, modified_at);
+        // Without a time in the metadata: the file's time where it came from
+        // (a copy into a folder keeps it; object storage sets its own).
+        let capture = capture_time(&metadata, source_modified.or(modified_at));
         let asset = NewAsset {
             id: AssetId::new(),
             library_id: target.library_id,
@@ -1025,7 +1032,7 @@ impl App {
                         let verified = inner.storage.sha256(&target, &item.target_path).await;
                         match verified {
                             Ok(sha) if sha == item.sha256 => {
-                                self.commit_published(import.id, &target, job, &item).await?;
+                                self.commit_published(import.id, &target, job, &item, None).await?;
                             }
                             _ => {
                                 // Not where the journal says, or other content: never

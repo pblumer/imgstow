@@ -36,7 +36,7 @@ Last update: 2026-12-20 (M3 plan).
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
-| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (step 1 of 8 done, see [M4 plan](#m4-plan)) |
+| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (steps 1–2 of 8 done, see [M4 plan](#m4-plan)) |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
@@ -258,9 +258,14 @@ later. Order:
    hashed on the way and reused while size and ETag match; plain error texts;
    «Add S3 storage» in the sidebar; contract, HTTP, application and browser
    tests against the in-process S3 server.
-2. S3 as managed storage: imports and uploads into a bucket with multipart
-   uploads and checksums, verified before the catalog commits, idempotent
-   retries, deletions only of what imgstow wrote.
+2. DONE — S3 as managed storage (STO-02, IMP-01, ADR 0048): an empty bucket
+   or folder set up as managed storage with an identity marker; imports
+   staged locally and verified, uploaded with SHA-256 checksums (in parts
+   above 16 MiB) and `If-None-Match: *`, so nothing is replaced and half
+   uploads stay invisible; a retry after a crash recognises its own upload;
+   uploads become the cached original (no download); the source's time for
+   media without a capture time; sidecars written whole; purging deletes only
+   the checked object; import target chosen when there are several.
 3. Storage modes, migration and replication (STO-03): plan, copy, verify and
    commit as resumable jobs, safe after a crash at any step; the original stays
    until the copy is verified.
@@ -353,7 +358,7 @@ later. Order:
 | --- | --- | --- | --- | --- |
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
 | STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
-| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | In Progress (read-only cataloging done, ADR 0047; managed S3 storage next) |
+| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | In Progress (read-only cataloging and managed S3 storage done, ADR 0047, 0048; migration and offline cache next) |
 | STO-03 | Four storage modes, migration, replication, offline cache | M4 | | Planned |
 
 ### Import (§9)

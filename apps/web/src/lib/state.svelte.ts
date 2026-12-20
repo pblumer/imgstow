@@ -289,9 +289,18 @@ export class AppState {
     return this.libraries.find((l) => l.id === this.libraryId) ?? null;
   }
 
-  /** The folder imports copy into (the library's managed folder), if set up. */
+  /** Managed storage of the library: folders and buckets imports copy into. */
+  get managedFolders(): StorageRoot[] {
+    return this.folders.filter((f) => f.access_mode === 'read_write');
+  }
+
+  /** Chosen target of imports (ADR 0048); the first managed storage by default. */
+  importTargetId = $state<string | null>(null);
+
+  /** The managed storage imports copy into, if set up. */
   get managedFolder(): StorageRoot | undefined {
-    return this.folders.find((f) => f.access_mode === 'read_write');
+    const managed = this.managedFolders;
+    return managed.find((f) => f.id === this.importTargetId) ?? managed[0];
   }
 
   // ----- import --------------------------------------------------------------

@@ -174,11 +174,24 @@ impl StorageProvider for StorageRouter {
         staging: &str,
     ) -> AppResult<String> {
         if source.provider != target.provider {
-            return Err(AppError::Unsupported(
-                "copying between different kinds of storage is not supported yet".into(),
-            ));
+            // Through a local file: the source's provider confines the path
+            // (or downloads the object), the target's provider stages it.
+            let file = self.root(source)?.local_file(source, path).await?;
+            return self.root(target)?.stage_file(&file, target, staging).await;
         }
         self.root(target)?.stage_copy(source, path, target, staging).await
+    }
+
+    async fn stage_file(&self, file: &Path, target: &StorageRoot, staging: &str) -> AppResult<String> {
+        self.root(target)?.stage_file(file, target, staging).await
+    }
+
+    async fn writable_space(&self, root: &StorageRoot) -> AppResult<Option<u64>> {
+        self.root(root)?.writable_space(root).await
+    }
+
+    async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
+        self.root(root)?.prepare_managed_root(root).await
     }
 
     async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>> {

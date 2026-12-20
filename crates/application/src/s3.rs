@@ -103,6 +103,11 @@ pub struct S3RootRequest {
     pub access_key_id: String,
     #[schema(value_type = String, format = Password)]
     pub secret_access_key: Secret,
+    /// Managed storage that imports copy into (ADR 0048): the bucket or
+    /// prefix must be empty and the key allowed to write and delete. Default:
+    /// referenced, only read.
+    #[serde(default)]
+    pub managed: bool,
 }
 
 impl S3RootRequest {
@@ -245,6 +250,7 @@ impl App {
     pub async fn add_s3_root(&self, library: LibraryId, request: S3RootRequest) -> AppResult<StorageRoot> {
         self.require_library(library).await?;
         let id = StorageRootId::new();
+        let managed = request.managed;
         let (connection, credentials, display_name) = request.validate(&id.to_string())?;
         for root in self.inner.catalog.list_storage_roots(library).await? {
             if let Some(other) = &root.connection
@@ -264,7 +270,11 @@ impl App {
             provider: crate::model::ProviderKind::S3,
             location: connection.location(),
             display_name,
-            access_mode: AccessMode::ReadOnly,
+            access_mode: if managed {
+                AccessMode::ReadWrite
+            } else {
+                AccessMode::ReadOnly
+            },
             availability: Availability::Online,
             created_at: OffsetDateTime::now_utc(),
             last_scan_at: None,
@@ -272,7 +282,15 @@ impl App {
             auto_scan_minutes: None,
             connection: Some(connection.clone()),
         };
-        if let Err(e) = self.inner.catalog.insert_storage_root(&root).await {
+        let prepared = if managed {
+            storage.prepare_managed_root(&root).await
+        } else {
+            Ok(())
+        };
+        if let Err(e) = match prepared {
+            Ok(()) => self.inner.catalog.insert_storage_root(&root).await,
+            Err(e) => Err(e),
+        } {
             let _ = storage.forget_credentials(&connection.credential_id).await;
             return Err(e);
         }
@@ -284,7 +302,7 @@ impl App {
                 json!({
                     "library": library.to_string(),
                     "provider": "s3",
-                    "access_mode": "read_only",
+                    "access_mode": if managed { "read_write" } else { "read_only" },
                     "endpoint": connection.endpoint,
                     "bucket": connection.bucket,
                     "prefix": connection.prefix,
@@ -309,6 +327,7 @@ mod tests {
             path_style: None,
             access_key_id: "AKIDEXAMPLE".into(),
             secret_access_key: Secret::new("wJalrXUtnFEMI/K7MDENG"),
+            managed: false,
         }
     }
 
