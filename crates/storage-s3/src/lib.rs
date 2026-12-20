@@ -1,12 +1,18 @@
-//! S3 and S3-compatible object storage for imgstow (STO-02, ADR 0047).
+//! S3 and S3-compatible object storage for imgstow (STO-02, ADR 0047, 0048).
 //!
-//! A bucket or a prefix of it is cataloged read-only: listed page by page,
+//! A bucket or a prefix of it is cataloged: listed page by page,
 //! read with streaming downloads and range requests. An object's key is not a
 //! local path: the relative path of a medium is the key without the root's
 //! prefix. External tools (libvips, FFmpeg) need a local file, so originals
 //! are downloaded into a bounded cache, checked against the object's size and
 //! ETag before reuse. The ETag is never taken for a content hash; SHA-256 is
 //! computed from the bytes.
+//!
+//! A managed root (ADR 0048) is written to as well. Imports stage the file
+//! locally and verify it; publishing uploads it with SHA-256 checksums (per
+//! part for large files) and `If-None-Match: *`, so nothing is replaced and a
+//! half-finished upload is never visible. The object carries imgstow's
+//! SHA-256, so a retry after a crash recognises its own upload.
 //!
 //! Every connection goes through [`EndpointPolicy`]; credentials come from
 //! [`SecretFiles`] and are never logged.
@@ -23,6 +29,8 @@ use async_trait::async_trait;
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region, RequestChecksumCalculation};
 use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
+use aws_sdk_s3::primitives::ByteStream;
+use aws_sdk_s3::types::{ChecksumAlgorithm, CompletedMultipartUpload, CompletedPart};
 use aws_smithy_http_client::tls;
 use imgstow_application::model::{FileDeletion, SidecarFile, StorageRoot};
 use imgstow_application::ports::{
@@ -30,7 +38,7 @@ use imgstow_application::ports::{
 };
 use imgstow_application::s3::{S3Connection, S3Credentials};
 use imgstow_application::{AppError, AppResult};
-use imgstow_domain::{AccessMode, MediaFormat, RelativeMediaPath, StorageRootId};
+use imgstow_domain::{AccessMode, Availability, MediaFormat, RelativeMediaPath, StorageRootId};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -48,6 +56,11 @@ pub struct S3Options {
     pub secrets_dir: PathBuf,
     /// Folder of downloaded originals (inside the cache directory).
     pub cache_dir: PathBuf,
+    /// Staged imports waiting to be uploaded (next to the cache by default).
+    pub staging_dir: PathBuf,
+    /// Files up to this size are uploaded in one request, larger ones in
+    /// parts of this size (S3 needs at least 5 MiB per part but the last).
+    pub part_size: u64,
     /// The originals cache is trimmed to this size, least recently used
     /// first; a single larger original is still downloaded.
     pub cache_budget_bytes: u64,
@@ -58,9 +71,12 @@ pub struct S3Options {
 
 impl S3Options {
     pub fn new(secrets_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        let staging_dir = cache_dir.with_file_name("s3-staging");
         Self {
             secrets_dir,
             cache_dir,
+            staging_dir,
+            part_size: 16 << 20,
             cache_budget_bytes: 2 << 30,
             endpoints: EndpointPolicy::default(),
             list_page_size: 1000,
@@ -74,7 +90,13 @@ impl S3Options {
 pub struct Usage {
     pub requests: AtomicU64,
     pub bytes_downloaded: AtomicU64,
+    pub bytes_uploaded: AtomicU64,
 }
+
+/// Work area below a managed root's prefix: hidden from scans.
+const WORK_DIR: &str = ".imgstow/";
+/// Object metadata with imgstow's SHA-256 of the content (hex).
+const META_SHA256: &str = "imgstow-sha256";
 
 /// The S3 storage provider.
 pub struct S3Storage {
@@ -187,6 +209,7 @@ impl S3Storage {
                 size: u64::try_from(out.content_length().unwrap_or(0)).unwrap_or(0),
                 etag: out.e_tag().unwrap_or_default().to_owned(),
                 modified: out.last_modified().and_then(to_offset),
+                sha256: out.metadata().and_then(|m| m.get(META_SHA256)).cloned(),
             })),
             Err(e) if is_not_found(&e) => Ok(None),
             Err(e) => Err(sdk_error(e, &format!("'{}' cannot be read", path.as_str()))),
@@ -328,6 +351,208 @@ impl S3Storage {
         .await;
     }
 
+    /// Refuses writing below a root imgstow only references.
+    fn writable(root: &StorageRoot) -> AppResult<()> {
+        if root.access_mode == AccessMode::ReadWrite {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden(format!(
+                "'{}' is referenced storage; imgstow never changes its objects",
+                root.display_name
+            )))
+        }
+    }
+
+    /// Local file of a staged import. The name is imgstow's (a UUID); it is
+    /// still checked to be a plain name.
+    fn staging_file(&self, target: &StorageRoot, staging: &str) -> AppResult<PathBuf> {
+        let valid = !staging.is_empty()
+            && staging.len() <= 64
+            && staging.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if !valid {
+            return Err(AppError::InvalidInput("invalid staging name".into()));
+        }
+        Ok(self
+            .options
+            .staging_dir
+            .join(target.id.to_string())
+            .join(format!("{staging}.part")))
+    }
+
+    /// Uploads a local file to `key` unless the key exists. Returns the new
+    /// object's ETag; `Ok(None)` when the key is taken.
+    async fn upload_new(
+        &self,
+        client: &Client,
+        connection: &S3Connection,
+        key: &str,
+        file: &Path,
+        size: u64,
+        sha256: &str,
+    ) -> AppResult<Option<String>> {
+        let context = format!("'{key}' cannot be uploaded");
+        if size <= self.options.part_size {
+            let bytes = tokio::fs::read(file).await.map_err(AppError::internal)?;
+            self.count();
+            let sent = client
+                .put_object()
+                .bucket(&connection.bucket)
+                .key(key)
+                .checksum_sha256(base64_sha256(&bytes))
+                .content_length(i64::try_from(size).unwrap_or(i64::MAX))
+                .metadata(META_SHA256, sha256)
+                .if_none_match("*")
+                .body(ByteStream::from(bytes))
+                .send()
+                .await;
+            return match sent {
+                Ok(out) => {
+                    self.usage.bytes_uploaded.fetch_add(size, Ordering::Relaxed);
+                    Ok(Some(out.e_tag().unwrap_or_default().to_owned()))
+                }
+                Err(e) if is_precondition(&e) => Ok(None),
+                Err(e) => Err(sdk_error(e, &context)),
+            };
+        }
+        // In parts; an upload is invisible until it is completed.
+        self.count();
+        let created = client
+            .create_multipart_upload()
+            .bucket(&connection.bucket)
+            .key(key)
+            .checksum_algorithm(ChecksumAlgorithm::Sha256)
+            .metadata(META_SHA256, sha256)
+            .send()
+            .await
+            .map_err(|e| sdk_error(e, &context))?;
+        let upload_id = created
+            .upload_id()
+            .ok_or_else(|| AppError::Unavailable(format!("{context}: the service started no upload")))?
+            .to_owned();
+        let result = self.upload_parts(client, connection, key, &upload_id, file, size).await;
+        if !matches!(result, Ok(Some(_))) {
+            self.count();
+            let _ = client
+                .abort_multipart_upload()
+                .bucket(&connection.bucket)
+                .key(key)
+                .upload_id(&upload_id)
+                .send()
+                .await;
+        }
+        result
+    }
+
+    async fn upload_parts(
+        &self,
+        client: &Client,
+        connection: &S3Connection,
+        key: &str,
+        upload_id: &str,
+        file: &Path,
+        size: u64,
+    ) -> AppResult<Option<String>> {
+        use tokio::io::AsyncReadExt;
+        let context = format!("'{key}' cannot be uploaded");
+        let mut input = tokio::fs::File::open(file).await.map_err(AppError::internal)?;
+        let mut parts = Vec::new();
+        let mut sent = 0u64;
+        let mut number = 1;
+        while sent < size {
+            let length = (size - sent).min(self.options.part_size);
+            let mut bytes = vec![0u8; usize::try_from(length).map_err(AppError::internal)?];
+            input.read_exact(&mut bytes).await.map_err(AppError::internal)?;
+            let checksum = base64_sha256(&bytes);
+            self.count();
+            let out = client
+                .upload_part()
+                .bucket(&connection.bucket)
+                .key(key)
+                .upload_id(upload_id)
+                .part_number(number)
+                .checksum_sha256(&checksum)
+                .content_length(i64::try_from(length).unwrap_or(i64::MAX))
+                .body(ByteStream::from(bytes))
+                .send()
+                .await
+                .map_err(|e| sdk_error(e, &context))?;
+            self.usage.bytes_uploaded.fetch_add(length, Ordering::Relaxed);
+            parts.push(
+                CompletedPart::builder()
+                    .part_number(number)
+                    .set_e_tag(out.e_tag().map(str::to_owned))
+                    .checksum_sha256(out.checksum_sha256().unwrap_or(&checksum))
+                    .build(),
+            );
+            sent += length;
+            number += 1;
+        }
+        self.count();
+        let completed = client
+            .complete_multipart_upload()
+            .bucket(&connection.bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .multipart_upload(CompletedMultipartUpload::builder().set_parts(Some(parts)).build())
+            .if_none_match("*")
+            .send()
+            .await;
+        match completed {
+            Ok(out) => Ok(Some(out.e_tag().unwrap_or_default().to_owned())),
+            Err(e) if is_precondition(&e) => Ok(None),
+            Err(e) => Err(sdk_error(e, &context)),
+        }
+    }
+
+    /// Keeps a just uploaded file as the cached original, so reading it back
+    /// for metadata and thumbnails downloads nothing.
+    async fn keep_as_cached(&self, root: &StorageRoot, path: &RelativeMediaPath, staged: &Path, size: u64, etag: &str) {
+        let file = self.cache_file(root, path);
+        let stamp = file.with_extension("etag");
+        let kept = async {
+            if etag.is_empty() {
+                return Err(std::io::Error::other("no ETag"));
+            }
+            tokio::fs::create_dir_all(file.parent().expect("cache files have a folder")).await?;
+            let _ = tokio::fs::remove_file(&stamp).await;
+            tokio::fs::rename(staged, &file).await?;
+            tokio::fs::write(&stamp, format!("{size}\n{etag}")).await
+        }
+        .await;
+        if kept.is_err() {
+            let _ = tokio::fs::remove_file(staged).await;
+        }
+        self.trim_cache().await;
+    }
+
+    /// Forgets the cached copy of an object.
+    async fn drop_cached(&self, root: &StorageRoot, path: &RelativeMediaPath) {
+        let file = self.cache_file(root, path);
+        let _ = tokio::fs::remove_file(file.with_extension("etag")).await;
+        let _ = tokio::fs::remove_file(&file).await;
+    }
+
+    /// Small object with a fixed body below the work area.
+    async fn put_work_object(
+        &self,
+        client: &Client,
+        connection: &S3Connection,
+        name: &str,
+        body: Vec<u8>,
+    ) -> AppResult<()> {
+        self.count();
+        client
+            .put_object()
+            .bucket(&connection.bucket)
+            .key(format!("{}{WORK_DIR}{name}", connection.prefix))
+            .checksum_sha256(base64_sha256(&body))
+            .body(ByteStream::from(body))
+            .send()
+            .await
+            .map_err(|e| sdk_error(e, "the bucket cannot be written to"))?;
+        Ok(())
+    }
+
     fn not_here<T>(what: &str) -> AppResult<T> {
         Err(AppError::Unsupported(format!(
             "{what} is not possible in S3 storage yet"
@@ -339,6 +564,8 @@ struct Head {
     size: u64,
     etag: String,
     modified: Option<OffsetDateTime>,
+    /// imgstow's SHA-256, on objects imgstow uploaded.
+    sha256: Option<String>,
 }
 
 async fn filetime_now(file: &Path) -> std::io::Result<()> {
@@ -353,11 +580,57 @@ async fn filetime_now(file: &Path) -> std::io::Result<()> {
     .unwrap_or_else(|e| Err(std::io::Error::other(e)))
 }
 
+/// Whole seconds: listings report milliseconds, HEAD only seconds, and both
+/// must describe the same object alike.
 fn to_offset(t: &aws_smithy_types::DateTime) -> Option<OffsetDateTime> {
-    OffsetDateTime::from_unix_timestamp(t.secs())
-        .ok()?
-        .replace_nanosecond(t.subsec_nanos())
-        .ok()
+    OffsetDateTime::from_unix_timestamp(t.secs()).ok()
+}
+
+/// Whether a conditional request failed because of the object's state.
+fn is_precondition<E: ProvideErrorMetadata>(e: &SdkError<E>) -> bool {
+    e.raw_response()
+        .is_some_and(|r| matches!(r.status().as_u16(), 409 | 412))
+        || matches!(e.code(), Some("PreconditionFailed" | "ConditionalRequestConflict"))
+}
+
+/// SHA-256 of a local file (hex) and its size; blocking.
+fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        total += n as u64;
+    }
+    Ok((hex::encode(hasher.finalize()), total))
+}
+
+/// Copies `from` to the new file `to` (never replacing one), flushed to
+/// disk; returns the SHA-256 of the bytes read; blocking.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<String> {
+    let mut input = std::fs::File::open(from)?;
+    let mut output = std::fs::File::create_new(to)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        let n = std::io::Read::read(&mut input, &mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+        std::io::Write::write_all(&mut output, &buffer[..n])?;
+    }
+    output.sync_all()?;
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn base64_sha256(bytes: &[u8]) -> String {
+    aws_smithy_types::base64::encode(Sha256::digest(bytes))
 }
 
 fn is_not_found<E: ProvideErrorMetadata>(e: &SdkError<E>) -> bool {
@@ -409,12 +682,13 @@ fn hidden(relative: &str) -> bool {
 
 #[async_trait]
 impl StorageProvider for S3Storage {
-    fn capabilities(&self, _access: AccessMode) -> StorageCapabilities {
+    fn capabilities(&self, access: AccessMode) -> StorageCapabilities {
+        let managed = access == AccessMode::ReadWrite;
         StorageCapabilities {
             version: 1,
             read: true,
-            write: false,
-            delete: false,
+            write: managed,
+            delete: managed,
             range_read: true,
             list: true,
             atomic_rename: false,
@@ -593,22 +867,154 @@ impl StorageProvider for S3Storage {
         Self::not_here("a managed folder")
     }
 
-    async fn root_marker(&self, _root: &StorageRoot) -> AppResult<RootMarker> {
-        Self::not_here("a managed folder")
+    async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker> {
+        let (client, connection) = self.client(root).await?;
+        self.count();
+        let got = client
+            .get_object()
+            .bucket(&connection.bucket)
+            .key(format!("{}{WORK_DIR}root", connection.prefix))
+            .range("bytes=0-255")
+            .send()
+            .await;
+        let out = match got {
+            Ok(out) => out,
+            Err(e) if is_not_found(&e) => return Ok(RootMarker::Missing),
+            Err(e) => return Err(sdk_error(e, "the marker of the managed storage cannot be read")),
+        };
+        let bytes = out
+            .body
+            .collect()
+            .await
+            .map_err(|e| AppError::Unavailable(format!("reading the marker failed: {e}")))?
+            .into_bytes();
+        let found = String::from_utf8_lossy(&bytes).trim().to_owned();
+        Ok(if found == root.id.to_string() {
+            RootMarker::Matches
+        } else {
+            RootMarker::Other(found.chars().take(64).collect())
+        })
     }
 
     async fn delete_managed_file(
         &self,
-        _root: &StorageRoot,
-        _path: &RelativeMediaPath,
-        _size_bytes: u64,
-        _modified_at: Option<OffsetDateTime>,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        size_bytes: u64,
+        modified_at: Option<OffsetDateTime>,
     ) -> AppResult<FileDeletion> {
-        Self::not_here("deleting")
+        Self::writable(root)?;
+        let (client, connection) = self.client(root).await?;
+        let Some(head) = self.head(&client, &connection, path).await? else {
+            return Ok(FileDeletion::Gone);
+        };
+        if head.size != size_bytes || head.modified != modified_at {
+            return Ok(FileDeletion::Changed);
+        }
+        self.count();
+        let mut request = client
+            .delete_object()
+            .bucket(&connection.bucket)
+            .key(connection.key(path.as_str()));
+        if !head.etag.is_empty() {
+            // Only the object that was checked (services without conditional
+            // deletes ignore the header; the check above still applies).
+            request = request.if_match(&head.etag);
+        }
+        match request.send().await {
+            Ok(_) => {}
+            Err(e) if is_precondition(&e) => return Ok(FileDeletion::Changed),
+            Err(e) => return Err(sdk_error(e, &format!("'{}' cannot be deleted", path.as_str()))),
+        }
+        self.drop_cached(root, path).await;
+        Ok(FileDeletion::Deleted)
     }
 
-    async fn write_root_marker(&self, _root: &StorageRoot) -> AppResult<()> {
-        Self::not_here("a managed folder")
+    async fn write_root_marker(&self, root: &StorageRoot) -> AppResult<()> {
+        Self::writable(root)?;
+        let (client, connection) = self.client(root).await?;
+        self.put_work_object(&client, &connection, "root", root.id.to_string().into_bytes())
+            .await
+    }
+
+    async fn write_sidecar(
+        &self,
+        root: &StorageRoot,
+        path: &RelativeMediaPath,
+        bytes: Vec<u8>,
+    ) -> AppResult<SidecarFile> {
+        Self::writable(root)?;
+        let (client, connection) = self.client(root).await?;
+        let size = bytes.len() as u64;
+        self.count();
+        // One request replaces the object as a whole: never half written.
+        client
+            .put_object()
+            .bucket(&connection.bucket)
+            .key(connection.key(path.as_str()))
+            .checksum_sha256(base64_sha256(&bytes))
+            .body(ByteStream::from(bytes))
+            .send()
+            .await
+            .map_err(|e| sdk_error(e, &format!("'{}' cannot be written", path.as_str())))?;
+        self.usage.bytes_uploaded.fetch_add(size, Ordering::Relaxed);
+        let head = self.head(&client, &connection, path).await?;
+        Ok(SidecarFile {
+            path: path.clone(),
+            size_bytes: size,
+            modified_at: head.and_then(|h| h.modified),
+        })
+    }
+
+    async fn writable_space(&self, root: &StorageRoot) -> AppResult<Option<u64>> {
+        Self::writable(root)?;
+        let (client, connection) = self.client(root).await?;
+        let name = format!("probe-{:016x}", rand::random::<u64>());
+        self.put_work_object(&client, &connection, &name, Vec::new()).await?;
+        self.count();
+        client
+            .delete_object()
+            .bucket(&connection.bucket)
+            .key(format!("{}{WORK_DIR}{name}", connection.prefix))
+            .send()
+            .await
+            .map_err(|e| sdk_error(e, "the bucket does not allow deleting imgstow's own objects"))?;
+        // Object storage has no free space to check.
+        Ok(None)
+    }
+
+    async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
+        Self::writable(root)?;
+        let (client, connection) = self.client(root).await?;
+        self.count();
+        let listed = client
+            .list_objects_v2()
+            .bucket(&connection.bucket)
+            .prefix(&connection.prefix)
+            .max_keys(100)
+            .send()
+            .await
+            .map_err(|e| sdk_error(e, "the bucket cannot be listed"))?;
+        let work = format!("{}{WORK_DIR}", connection.prefix);
+        let foreign = listed
+            .contents()
+            .iter()
+            .filter_map(|o| o.key())
+            .any(|key| !key.starts_with(&work));
+        if foreign || listed.is_truncated() == Some(true) {
+            return Err(AppError::Conflict(format!(
+                "'{}' is not empty; managed storage starts in an empty bucket or folder",
+                connection.location()
+            )));
+        }
+        if let RootMarker::Other(other) = self.root_marker(root).await? {
+            return Err(AppError::Conflict(format!(
+                "'{}' is already managed storage of another library ({other})",
+                connection.location()
+            )));
+        }
+        self.writable_space(root).await?;
+        self.write_root_marker(root).await
     }
 
     async fn stat_file(
@@ -657,24 +1063,83 @@ impl StorageProvider for S3Storage {
 
     async fn stage_copy(
         &self,
-        _source: &StorageRoot,
-        _path: &RelativeMediaPath,
-        _target: &StorageRoot,
-        _staging: &str,
+        source: &StorageRoot,
+        path: &RelativeMediaPath,
+        target: &StorageRoot,
+        staging: &str,
     ) -> AppResult<String> {
-        Self::not_here("importing")
+        let file = self.local_file(source, path).await?;
+        self.stage_file(&file, target, staging).await
     }
 
-    async fn staged_sha256(&self, _target: &StorageRoot, _staging: &str) -> AppResult<Option<String>> {
-        Self::not_here("importing")
+    async fn stage_file(&self, file: &Path, target: &StorageRoot, staging: &str) -> AppResult<String> {
+        Self::writable(target)?;
+        if target.availability == Availability::Offline {
+            self.check_available(target).await?;
+        }
+        let to = self.staging_file(target, staging)?;
+        let from = file.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(to.parent().expect("staging files have a folder"))?;
+            copy_new(&from, &to).inspect_err(|_| {
+                let _ = std::fs::remove_file(&to);
+            })
+        })
+        .await
+        .map_err(AppError::internal)?
+        .map_err(|e| AppError::Internal(format!("cannot stage the copy: {e}")))
     }
 
-    async fn publish_staged(&self, _target: &StorageRoot, _staging: &str, _path: &RelativeMediaPath) -> AppResult<()> {
-        Self::not_here("importing")
+    async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>> {
+        let file = self.staging_file(target, staging)?;
+        match tokio::task::spawn_blocking(move || hash_file(&file))
+            .await
+            .map_err(AppError::internal)?
+        {
+            Ok((sha, _)) => Ok(Some(sha)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(AppError::Internal(format!("cannot read the staged copy: {e}"))),
+        }
     }
 
-    async fn discard_staged(&self, _target: &StorageRoot, _staging: &str) -> AppResult<()> {
-        Ok(())
+    async fn publish_staged(&self, target: &StorageRoot, staging: &str, path: &RelativeMediaPath) -> AppResult<()> {
+        Self::writable(target)?;
+        let (client, connection) = self.client(target).await?;
+        let file = self.staging_file(target, staging)?;
+        let (sha, size) = {
+            let file = file.clone();
+            tokio::task::spawn_blocking(move || hash_file(&file))
+                .await
+                .map_err(AppError::internal)?
+                .map_err(|e| AppError::Internal(format!("cannot read the staged copy: {e}")))?
+        };
+        let key = connection.key(path.as_str());
+        match self.upload_new(&client, &connection, &key, &file, size, &sha).await? {
+            Some(etag) => {
+                self.keep_as_cached(target, path, &file, size, &etag).await;
+                Ok(())
+            }
+            None => {
+                // Taken: by this very file when a crash came after the upload
+                // and before the journal noted it, otherwise by another one.
+                match self.head(&client, &connection, path).await? {
+                    Some(head) if head.size == size && head.sha256.as_deref() == Some(sha.as_str()) => {
+                        let _ = tokio::fs::remove_file(&file).await;
+                        Ok(())
+                    }
+                    _ => Err(AppError::Conflict(format!("'{}' already exists", path.as_str()))),
+                }
+            }
+        }
+    }
+
+    async fn discard_staged(&self, target: &StorageRoot, staging: &str) -> AppResult<()> {
+        let file = self.staging_file(target, staging)?;
+        match tokio::fs::remove_file(&file).await {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::Internal(format!("cannot remove the staged copy: {e}"))),
+        }
     }
 
     async fn create_export_dir(&self, _parent: &Path, _name: &str) -> AppResult<PathBuf> {

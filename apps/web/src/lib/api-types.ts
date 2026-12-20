@@ -1446,6 +1446,12 @@ export type S3RootRequest = {
    */
   endpoint?: string | null;
   /**
+   * Managed storage that imports copy into (ADR 0048): the bucket or
+   * prefix must be empty and the key allowed to write and delete. Default:
+   * referenced, only read.
+   */
+  managed?: boolean | null;
+  /**
    * Path-style addressing; defaults to on for other services, off for AWS.
    */
   path_style?: boolean | null;

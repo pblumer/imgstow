@@ -1,6 +1,6 @@
 //! Ports implemented by adapters.
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
@@ -673,6 +673,34 @@ pub trait StorageProvider: Send + Sync {
 
     /// Removes a staged file; a missing file is not an error.
     async fn discard_staged(&self, target: &StorageRoot, staging: &str) -> AppResult<()>;
+
+    /// Like [`Self::stage_copy`], from a local file that another provider
+    /// handed out with [`Self::local_file`] (copies between kinds of
+    /// storage, ADR 0048).
+    async fn stage_file(&self, file: &Path, target: &StorageRoot, staging: &str) -> AppResult<String> {
+        let _ = (file, staging);
+        Err(AppError::Unsupported(format!(
+            "copying into '{}' from another kind of storage is not supported",
+            target.display_name
+        )))
+    }
+
+    /// Checks that a managed root can be written to and returns its free
+    /// bytes, `None` when unknown or unlimited (object storage).
+    async fn writable_space(&self, root: &StorageRoot) -> AppResult<Option<u64>> {
+        let location = Path::new(&root.location);
+        self.probe_writable(location).await?;
+        self.free_space(location).await
+    }
+
+    /// Sets up a new managed root in object storage: its place must be empty
+    /// and writable; the identity marker is written (ADR 0048).
+    async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
+        Err(AppError::Unsupported(format!(
+            "'{}' cannot be set up as managed storage here",
+            root.display_name
+        )))
+    }
 
     // ----- exports (outside storage roots) -------------------------------------
 

@@ -9822,6 +9822,10 @@
             ],
             "description": "`https://host[:port]` of an S3-compatible service; empty for AWS."
           },
+          "managed": {
+            "type": "boolean",
+            "description": "Managed storage that imports copy into (ADR 0048): the bucket or\nprefix must be empty and the key allowed to write and delete. Default:\nreferenced, only read."
+          },
           "path_style": {
             "type": [
               "boolean",

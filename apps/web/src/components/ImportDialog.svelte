@@ -158,9 +158,25 @@
     </form>
   {:else if step === 'source'}
     <form class="form" onsubmit={plan}>
-      <p class="muted">
-        {app.t('import.target', { folder: app.managedFolder?.location ?? '' })}
-      </p>
+      {#if app.managedFolders.length > 1}
+        <label class="target">
+          <span>{app.t('import.targetChoice')}</span>
+          <select
+            id="import-target"
+            value={app.managedFolder?.id}
+            onchange={(e) => (app.importTargetId = e.currentTarget.value)}
+            disabled={busy}
+          >
+            {#each app.managedFolders as folder (folder.id)}
+              <option value={folder.id}>{folder.display_name} — {folder.location}</option>
+            {/each}
+          </select>
+        </label>
+      {:else}
+        <p class="muted">
+          {app.t('import.target', { folder: app.managedFolder?.location ?? '' })}
+        </p>
+      {/if}
       <fieldset disabled={busy}>
         <legend>{app.t('import.mode')}</legend>
         <label class="choice">
@@ -439,6 +455,10 @@
     padding: 0;
     margin-bottom: var(--space-2);
     font-weight: 600;
+  }
+  .target {
+    display: grid;
+    gap: var(--space-1);
   }
   .choice {
     display: grid;

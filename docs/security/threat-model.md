@@ -84,6 +84,7 @@ flowchart LR
 | T-29 | B6 | I, E | A user-supplied S3 endpoint reaches internal services (SSRF), for example the cloud metadata address, or a host name is rebound to such an address after the check | Endpoint policy (ADR 0047): `https://` except for this machine; link-local, unspecified, multicast and broadcast addresses never; private networks refusable with `--s3-public-endpoints-only`, plain HTTP only with `--s3-allow-http`; checked when a root is added and again on every DNS lookup by a filtering resolver; no redirects followed | `endpoint` unit tests, `s3_roots_over_http` (169.254.169.254 refused) | Mitigated |
 | T-30 | B6 | I | S3 keys leak through the API, OpenAPI, logs, audit entries, catalog backups or exports, or are readable by other OS users | Key only in `<data>/secrets/s3-<root>.json` (folder 0700, file 0600, written atomically); never in a response, the catalog or the audit; request type marks it as a password and its debug output is redacted; the dialog clears the field after sending | `secrets` unit test, `s3::tests`, `s3_roots_over_http`, `a_bucket_prefix_is_cataloged_read_only` (catalog without the key), E2E 16 S3 | Mitigated; OS keychain for the desktop open |
 | T-31 | B6 | T | A changed or swapped object is taken for the cataloged original (an ETag is not a content hash) | SHA-256 computed while downloading; cached copies reused only while size and ETag match; downloads conditional on that ETag (`If-Match`) | `downloads_are_hashed_cached_and_checked_for_changes` | Mitigated |
+| T-32 | B6 | T | imgstow replaces or deletes objects in a bucket it does not own, or a crash leaves half-written or duplicate objects | Writes only below managed S3 roots (empty at set-up, identity marker, `Forbidden` elsewhere); uploads conditional (`If-None-Match: *`) with SHA-256 per request, multipart invisible until completed and aborted on failure; own uploads recognised by imgstow's SHA-256 in the metadata; deletes only after size and time match, conditional on the ETag (ADR 0048) | `crates/storage-s3/tests/managed.rs`, `imports_go_into_managed_s3_storage` | Mitigated; residual: services without conditional writes, leftover incomplete multipart uploads after a crash (bucket lifecycle rule recommended) |
 
 ## Residual risks and planned work
 
@@ -93,7 +94,7 @@ flowchart LR
   safe wrapper crate; see CAT-07).
 - Accounts, password hashing, session rotation, TLS, remote access: M5 (new threat
   model section for multi-user and IDOR/BOLA tests).
-- S3 (T-29 to T-31): short-lived credentials and the OS keychain are open; writing into buckets follows in M4 step 2.
+- S3 (T-29 to T-32): short-lived credentials and the OS keychain are open; cleanup of incomplete multipart uploads is left to a bucket lifecycle rule.
 - Cloud tenant isolation: M6.
 
 ## Review

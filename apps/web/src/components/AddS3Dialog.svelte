@@ -10,6 +10,7 @@
   let accessKey = $state('');
   let secretKey = $state('');
   let pathStyle = $state(true);
+  let managed = $state(false);
   let name = $state('');
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -22,6 +23,7 @@
     accessKey = '';
     secretKey = '';
     pathStyle = true;
+    managed = false;
     name = '';
     error = null;
     dialog.open();
@@ -42,6 +44,7 @@
       path_style: custom ? pathStyle : false,
       access_key_id: accessKey.trim(),
       secret_access_key: secretKey,
+      managed,
     });
     busy = false;
     // The secret is not kept in the page once it was sent.
@@ -107,6 +110,13 @@
         <span>{app.t('s3.pathStyle')}</span>
       </label>
     {/if}
+    <div class="field">
+      <label class="check">
+        <input id="s3-managed" type="checkbox" bind:checked={managed} aria-describedby="s3-managed-hint" />
+        <span>{app.t('s3.managed')}</span>
+      </label>
+      <small id="s3-managed-hint">{app.t(managed ? 's3.managedHint' : 's3.referencedHint')}</small>
+    </div>
     {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     <div class="actions">
       <button class="button primary" type="submit" disabled={busy || !ready}>{app.t('s3.submit')}</button>

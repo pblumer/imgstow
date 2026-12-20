@@ -6,12 +6,12 @@
 //! objects are only read. Skips with a notice when libvips/FFmpeg are
 //! missing, unless IMGSTOW_REQUIRE_MEDIA_TOOLS=1.
 
-use imgstow_application::model::{PageStart, TimelineFilter};
+use imgstow_application::model::{AssetChanges, AssetVersion, ImportLayout, PageStart, SidecarState, TimelineFilter};
 use imgstow_application::s3::{S3RootRequest, Secret};
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
-use imgstow_domain::{Availability, JobId, JobStatus, Presence};
+use imgstow_domain::{AccessMode, Availability, CaptureTimeSource, JobId, JobStatus, Presence};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
@@ -116,6 +116,7 @@ async fn a_bucket_prefix_is_cataloged_read_only() {
                 path_style: None,
                 access_key_id: ACCESS_KEY.into(),
                 secret_access_key: Secret::new(SECRET_KEY),
+                managed: false,
             },
         )
         .await
@@ -190,4 +191,195 @@ async fn a_bucket_prefix_is_cataloged_read_only() {
     assert_eq!(roots[0].availability, Availability::Offline);
     let photo = app.get_asset(photo.summary.id).await.unwrap();
     assert_eq!(photo.locations[0].presence, Presence::Present);
+}
+
+async fn s3_app(data: &std::path::Path) -> (App, Arc<S3Storage>) {
+    let s3 = Arc::new(S3Storage::new(S3Options::new(
+        data.join("secrets"),
+        data.join("cache/originals"),
+    )));
+    let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(s3.clone());
+    let app = App::new(
+        Arc::new(SqliteCatalog::open(&data.join("db")).await.unwrap()),
+        Arc::new(storage),
+        Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
+        Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
+        AppConfig {
+            folder_policy: FolderPolicy::AnyLocalFolder,
+            cache_dir: data.join("cache"),
+            thumbnail_concurrency: 2,
+            scan_concurrency: 4,
+            cache_budget_bytes: 0,
+            upload_dir: None,
+        },
+    );
+    (app, s3)
+}
+
+fn managed_request(server: &TestServer, prefix: &str) -> S3RootRequest {
+    S3RootRequest {
+        display_name: None,
+        endpoint: Some(server.endpoint()),
+        region: String::new(),
+        bucket: "family".into(),
+        prefix: prefix.into(),
+        path_style: None,
+        access_key_id: ACCESS_KEY.into(),
+        secret_access_key: Secret::new(SECRET_KEY),
+        managed: true,
+    }
+}
+
+async fn bucket_keys(server: &TestServer, prefix: &str) -> Vec<String> {
+    let out = server
+        .client()
+        .list_objects_v2()
+        .bucket("family")
+        .prefix(prefix)
+        .send()
+        .await
+        .unwrap();
+    let mut keys: Vec<String> = out
+        .contents()
+        .iter()
+        .filter_map(|o| o.key().map(str::to_owned))
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// STO-02, ADR 0048: imports copy into managed S3 storage, verified and
+/// without downloading their own uploads again; marks go into sidecars in
+/// the bucket; purging deletes the object; the source stays untouched.
+#[tokio::test]
+async fn imports_go_into_managed_s3_storage() {
+    if !tools_present() {
+        return;
+    }
+    let server = TestServer::start().await;
+    server.create_bucket("family").await;
+    server
+        .put("family", "shared/theirs.jpg", &fixture("exif-south-west.jpg"))
+        .await;
+    let data = tempfile::tempdir().unwrap();
+    let (app, s3) = s3_app(data.path()).await;
+    let library = app.create_library("Family").await.unwrap().id;
+
+    // Managed storage only starts in an empty place.
+    let refused = app.add_s3_root(library, managed_request(&server, "shared")).await;
+    assert!(matches!(refused, Err(AppError::Conflict(_))), "{refused:?}");
+    let root = app
+        .add_s3_root(library, managed_request(&server, "library"))
+        .await
+        .unwrap();
+    assert_eq!(root.access_mode, AccessMode::ReadWrite);
+
+    let source = data.path().join("card");
+    std::fs::create_dir_all(source.join("DCIM")).unwrap();
+    std::fs::write(source.join("DCIM/photo.jpg"), fixture("exif-full-rot6.jpg")).unwrap();
+    std::fs::write(source.join("DCIM/clip.mp4"), fixture("video-rot90.mp4")).unwrap();
+    let scan_png = source.join("DCIM/scan.png");
+    std::fs::write(&scan_png, fixture("no-exif.png")).unwrap();
+    let may_2019 = std::time::UNIX_EPOCH + Duration::from_secs(1_556_712_000); // 2019-05-01 12:00 UTC
+    std::fs::File::options()
+        .write(true)
+        .open(&scan_png)
+        .unwrap()
+        .set_modified(may_2019)
+        .unwrap();
+    let source_before: Vec<(String, Vec<u8>)> = ["photo.jpg", "clip.mp4", "scan.png"]
+        .iter()
+        .map(|n| (n.to_string(), std::fs::read(source.join("DCIM").join(n)).unwrap()))
+        .collect();
+
+    let import = app
+        .create_import(library, source.to_str().unwrap(), root.id, ImportLayout::YearMonth)
+        .await
+        .unwrap();
+    let planned = wait_job(&app, import.plan_job_id.unwrap()).await;
+    assert_eq!(planned.status, JobStatus::Succeeded, "{planned:?}");
+    let started = app.start_import(import.id).await.unwrap();
+    let copied = wait_job(&app, started.copy_job_id.unwrap()).await;
+    assert_eq!(copied.status, JobStatus::Succeeded, "{copied:?}");
+
+    let keys = bucket_keys(&server, "library/").await;
+    assert_eq!(keys.iter().filter(|k| !k.contains("/.imgstow/")).count(), 3, "{keys:?}");
+    assert!(keys.contains(&"library/.imgstow/root".to_owned()), "{keys:?}");
+    // Metadata and thumbnails read the uploaded files from the cache.
+    assert_eq!(s3.usage().bytes_downloaded.load(Ordering::Relaxed), 0);
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 3);
+    let by_name = |name: &str| page.items.iter().find(|a| a.file_name == name).unwrap().clone();
+    // Without a date in the file: the source's time, not the upload time.
+    let scan = by_name("scan.png");
+    assert_eq!(scan.capture_source, CaptureTimeSource::FileModified);
+    assert!(scan.capture_local.starts_with("2019-05-01"), "{}", scan.capture_local);
+    let photo = app.get_asset(by_name("photo.jpg").id).await.unwrap();
+    assert_eq!(photo.orientation, Some(6));
+    assert!(app.thumbnail(photo.summary.id, true).await.is_ok());
+    for (name, bytes) in &source_before {
+        assert_eq!(&std::fs::read(source.join("DCIM").join(name)).unwrap(), bytes, "{name}");
+    }
+
+    // A rescan finds the same objects unchanged and downloads nothing.
+    let rescan = wait_job(&app, app.start_scan(root.id).await.unwrap().id).await;
+    assert_eq!(
+        (rescan.status, rescan.unchanged, rescan.added),
+        (JobStatus::Succeeded, 3, 0),
+        "{rescan:?}"
+    );
+    assert_eq!(s3.usage().bytes_downloaded.load(Ordering::Relaxed), 0);
+
+    // Marks go into a sidecar object next to the medium.
+    let revision = photo.summary.revision;
+    app.update_assets(
+        library,
+        vec![AssetVersion {
+            id: photo.summary.id,
+            revision,
+        }],
+        AssetChanges {
+            rating: Some(4),
+            ..AssetChanges::default()
+        },
+    )
+    .await
+    .unwrap();
+    app.sync_sidecars(None).await.unwrap();
+    let photo = app.get_asset(photo.summary.id).await.unwrap();
+    assert_eq!(photo.locations[0].sidecar_state, SidecarState::Current);
+    let keys = bucket_keys(&server, "library/").await;
+    let sidecar = keys.iter().find(|k| k.ends_with(".xmp")).expect("a sidecar object");
+    let xmp = server
+        .client()
+        .get_object()
+        .bucket("family")
+        .key(sidecar)
+        .send()
+        .await
+        .unwrap();
+    let xmp = String::from_utf8(xmp.body.collect().await.unwrap().into_bytes().to_vec()).unwrap();
+    assert!(xmp.contains("imgstow:Rating=\"4\""), "{xmp}");
+
+    // Purging with the files deletes the object; the others stay.
+    let object = format!("library/{}", photo.locations[0].relative_path);
+    app.trash_assets(library, vec![photo.summary.id]).await.unwrap();
+    let purged = app.purge_assets(library, vec![photo.summary.id], true).await.unwrap();
+    assert_eq!(purged.files_deleted, 1, "{purged:?}");
+    let keys = bucket_keys(&server, "library/").await;
+    assert!(!keys.contains(&object), "{keys:?}");
+    assert_eq!(
+        keys.iter()
+            .filter(|k| !k.contains("/.imgstow/") && !k.ends_with(".xmp"))
+            .count(),
+        2
+    );
+    // Referenced objects elsewhere in the bucket are untouched.
+    assert_eq!(
+        bucket_keys(&server, "shared/").await,
+        vec!["shared/theirs.jpg".to_owned()]
+    );
 }

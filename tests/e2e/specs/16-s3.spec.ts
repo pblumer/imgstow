@@ -82,3 +82,56 @@ test('a photo from the bucket opens in the viewer', async () => {
   expect(width).toBeGreaterThan(0);
   await page.keyboard.press('Escape');
 });
+
+test('managed S3 storage takes imports from a memory card', async () => {
+  // ADR 0048: an empty folder in the bucket becomes managed storage.
+  await page.getByRole('button', { name: 'Add S3 storage' }).click();
+  await dialog().getByLabel('Endpoint', { exact: true }).fill(s3.endpoint);
+  await dialog().getByLabel('Bucket', { exact: true }).fill('family');
+  await dialog().getByLabel('Folder in the bucket (optional)').fill('imports');
+  await dialog().getByLabel('Access key ID', { exact: true }).fill(S3_ACCESS_KEY);
+  await dialog().getByLabel('Secret access key', { exact: true }).fill(S3_SECRET_KEY);
+  await dialog().getByLabel('Import into this storage (managed)').check();
+  await expect(dialog()).toContainText('The bucket or folder must be empty.');
+  await dialog().getByRole('button', { name: 'Check, add and scan' }).click();
+  await expect(dialog()).toBeHidden();
+
+  await page.getByRole('button', { name: 'Import…' }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import photos and videos' });
+  await expect(importDialog).toContainText(`Copies go to ${s3.endpoint}/family/imports/`);
+  await importDialog.locator('#import-source').fill(server.card);
+  await importDialog.getByRole('button', { name: 'Prepare preview' }).click();
+  // Two of the three card files are already in the library.
+  await importDialog.getByRole('button', { name: 'Import 1 file' }).click({ timeout: 30_000 });
+  await expect(importDialog).toContainText('1 file was imported.', { timeout: 30_000 });
+  await importDialog.getByRole('button', { name: 'Close' }).last().click();
+  await expect(count(page)).toHaveText('11 items');
+  const nav = page.getByRole('navigation', { name: 'Library navigation' });
+  await expect(nav.getByText('family/imports', { exact: true })).toBeVisible();
+});
+
+test('with several managed storages the import asks where to copy to', async () => {
+  await page.getByRole('button', { name: 'Add S3 storage' }).click();
+  await dialog().getByLabel('Endpoint', { exact: true }).fill(s3.endpoint);
+  await dialog().getByLabel('Bucket', { exact: true }).fill('family');
+  await dialog().getByLabel('Folder in the bucket (optional)').fill('archive');
+  await dialog().getByLabel('Access key ID', { exact: true }).fill(S3_ACCESS_KEY);
+  await dialog().getByLabel('Secret access key', { exact: true }).fill(S3_SECRET_KEY);
+  await dialog().getByLabel('Import into this storage (managed)').check();
+  await dialog().getByRole('button', { name: 'Check, add and scan' }).click();
+  await expect(dialog()).toBeHidden();
+
+  await page.getByRole('button', { name: 'Import…' }).click();
+  const importDialog = page.getByRole('dialog', { name: 'Import photos and videos' });
+  const target = importDialog.getByLabel('Copy into');
+  // Both managed storages, not the referenced folder of the bucket.
+  await expect(target.locator('option')).toHaveCount(2);
+  await expect(target.locator('option')).toHaveText([/^family\/imports/, /^family\/archive/]);
+  await target.selectOption({ label: `family/archive — ${s3.endpoint}/family/archive/` });
+  await importDialog.locator('#import-source').fill(server.card);
+  await importDialog.getByRole('button', { name: 'Prepare preview' }).click();
+  // Everything on the card is in the library by now.
+  await expect(importDialog).toContainText(/already in the library/, { timeout: 30_000 });
+  await expect(target).toHaveCount(0);
+  await page.keyboard.press('Escape');
+});
