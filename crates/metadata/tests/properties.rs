@@ -86,6 +86,29 @@ fn visible(tag: &str) -> &str {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
+    /// Time and place in sidecars (ADR 0052): positions are always within
+    /// range and complete, whatever the GPS text says.
+    #[test]
+    fn sidecar_positions_are_valid(
+        lat in prop_oneof!["[0-9]{1,3},[0-9]{1,2}(\\.[0-9]{1,4})?[NSEWX]", "[0-9,.NSEW-]{0,20}", "\\PC{0,30}"],
+        lon in prop_oneof!["[0-9]{1,3},[0-9]{1,2}(,[0-9]{1,2})?[NSEWX]", "-?[0-9]{1,3}\\.[0-9]{1,6}", "\\PC{0,30}"],
+        date in "\\PC{0,30}",
+    ) {
+        let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('\'', "&apos;");
+        let xmp = format!(
+            "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
+             <rdf:Description rdf:about='' xmlns:exif='http://ns.adobe.com/exif/1.0/' xmlns:photoshop='http://ns.adobe.com/photoshop/1.0/' \
+             exif:GPSLatitude='{}' exif:GPSLongitude='{}' photoshop:DateCreated='{}'/></rdf:RDF></x:xmpmeta>",
+            escape(&lat), escape(&lon), escape(&date)
+        );
+        if let Ok(d) = parse_xmp(xmp.as_bytes())
+            && let Some((la, lo)) = d.position
+        {
+            prop_assert!(la.is_finite() && lo.is_finite());
+            prop_assert!((-90.0..=90.0).contains(&la) && (-180.0..=180.0).contains(&lo));
+        }
+    }
+
     #[test]
     fn xmp_and_iptc_never_panic_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..2048)) {
         let _ = parse_xmp(&bytes);

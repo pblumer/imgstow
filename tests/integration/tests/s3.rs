@@ -383,3 +383,101 @@ async fn imports_go_into_managed_s3_storage() {
         vec!["shared/theirs.jpg".to_owned()]
     );
 }
+
+/// A bucket that keeps refusing uploads stops an import, which keeps what it
+/// copied and can be continued; continued later, it finishes without a
+/// second copy of anything (M4 robustness: retry, journal).
+#[tokio::test]
+async fn an_import_stopped_by_a_failing_bucket_continues_without_duplicates() {
+    if !tools_present() {
+        return;
+    }
+    let server = TestServer::start().await;
+    server.create_bucket("family").await;
+    let data = tempfile::tempdir().unwrap();
+    let (app, _s3) = s3_app(data.path()).await;
+    let library = app.create_library("Family").await.unwrap().id;
+    let root = app
+        .add_s3_root(library, managed_request(&server, "library"))
+        .await
+        .unwrap();
+    let source = data.path().join("card");
+    std::fs::create_dir_all(source.join("DCIM")).unwrap();
+    for (name, fixture_name) in [
+        ("a.jpg", "exif-full-rot6.jpg"),
+        ("b.jpg", "exif-south-west.jpg"),
+        ("c.png", "no-exif.png"),
+    ] {
+        std::fs::write(source.join("DCIM").join(name), fixture(fixture_name)).unwrap();
+    }
+    let import = app
+        .create_import(library, source.to_str().unwrap(), root.id, ImportLayout::Flat)
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_job(&app, import.plan_job_id.unwrap()).await.status,
+        JobStatus::Succeeded
+    );
+
+    // The second upload and every one after it is refused.
+    server.fail_next(Some("PutObject"), 1);
+    let started = app.start_import(import.id).await.unwrap();
+    let first = wait_job(&app, started.copy_job_id.unwrap()).await;
+    let after_first = app.get_import(import.id).await.unwrap();
+    // One refusal is retried by the SDK: this run finishes.
+    assert_eq!(first.status, JobStatus::Succeeded, "{first:?}");
+    assert_eq!(after_first.summary.committed, 3);
+
+    // A second import, stopped by a lasting fault.
+    let more = data.path().join("card2");
+    std::fs::create_dir_all(&more).unwrap();
+    for (name, fixture_name) in [("d.jpg", "similar-base.jpg"), ("e.jpg", "similar-other.jpg")] {
+        std::fs::write(more.join(name), fixture(fixture_name)).unwrap();
+    }
+    let second = app
+        .create_import(library, more.to_str().unwrap(), root.id, ImportLayout::Flat)
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_job(&app, second.plan_job_id.unwrap()).await.status,
+        JobStatus::Succeeded
+    );
+    // While the bucket refuses writes, the import does not start.
+    server.fail_next(Some("PutObject"), 1000);
+    let refused = app.start_import(second.id).await;
+    assert!(matches!(refused, Err(AppError::Unavailable(_))), "{refused:?}");
+    assert_eq!(
+        app.get_import(second.id).await.unwrap().status,
+        imgstow_application::model::ImportStatus::Planned
+    );
+    // It fails after the write check and the first upload.
+    server.fail_after(Some("PutObject"), 2, 1000);
+    let started = app.start_import(second.id).await.unwrap();
+    let stopped = wait_job(&app, started.copy_job_id.unwrap()).await;
+    assert_eq!(stopped.status, JobStatus::Failed, "{stopped:?}");
+    let stopped_import = app.get_import(second.id).await.unwrap();
+    assert_eq!(stopped_import.status, imgstow_application::model::ImportStatus::Planned);
+    assert!(
+        stopped_import
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("continued")),
+        "{stopped_import:?}"
+    );
+    assert_eq!(stopped_import.summary.committed, 1, "{stopped_import:?}");
+
+    // The service is back: continuing finishes, nothing is there twice.
+    server.fail_next(None, 0);
+    let continued = app.start_import(second.id).await.unwrap();
+    let done = wait_job(&app, continued.copy_job_id.unwrap()).await;
+    assert_eq!(done.status, JobStatus::Succeeded, "{done:?}");
+    let keys = bucket_keys(&server, "library/").await;
+    let media: Vec<_> = keys.iter().filter(|k| !k.contains("/.imgstow/")).collect();
+    assert_eq!(media.len(), 5, "{keys:?}");
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 5);
+    assert!(page.items.iter().all(|a| a.available), "{:?}", page.items);
+}

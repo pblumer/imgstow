@@ -58,6 +58,20 @@ fn phrases(query: &str) -> Option<Vec<String>> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 512, ..ProptestConfig::default() })]
 
+    /// XMP dates of sidecars (ADR 0052): anything is parsed without panic, and
+    /// an accepted date keeps its wall-clock time and a valid offset.
+    #[test]
+    fn xmp_dates_parse_safely(text in prop_oneof![
+        "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?",
+        "\\PC{0,40}",
+        any::<String>(),
+    ]) {
+        if let Some(t) = imgstow_domain::CaptureTime::from_xmp(&text, imgstow_domain::CaptureTimeSource::XmpSidecar) {
+            prop_assert!(t.local.year() >= 1826);
+            prop_assert!(text.starts_with(&t.local_string()[..16]));
+        }
+    }
+
     #[test]
     fn accepted_paths_stay_below_their_root(text in prop_oneof![path_like(), "\\PC{0,40}", any::<String>()]) {
         if let Ok(path) = RelativeMediaPath::new(text.clone()) {

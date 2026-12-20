@@ -36,7 +36,7 @@ Last update: 2026-12-20 (M3 plan).
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
-| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | In Progress (steps 1–4 of 8 done, see [M4 plan](#m4-plan)) |
+| M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
@@ -309,7 +309,14 @@ later. Order:
    MTP/PTP: no native access in M4; devices are imported from the folder the
    operating system offers (GVfs/KIO, Explorer, Image Capture), as the
    specification's honest fallback; the import dialog says how.
-8. Robustness and M4 exit report.
+8. DONE — Robustness (QA-03, QA-06): the S3 test server injects
+   `503 SlowDown` faults; busy services are retried, lasting faults are
+   unavailable and leave no partial cache files; an import stopped by a
+   failing bucket keeps what it committed and continues without duplicates,
+   and does not start while the bucket refuses writes; extracted Takeout
+   archives do not outlive their import (crash, discard, sweep at start);
+   property tests of XMP dates and positions. M4 exit report:
+   [m4-exit-report.md](m4-exit-report.md).
 
 ## Requirements
 
@@ -389,7 +396,7 @@ later. Order:
 | --- | --- | --- | --- | --- |
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
 | STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
-| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | In Progress (read-only cataloging and managed S3 storage done, ADR 0047, 0048; migration and offline cache next) |
+| STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | Implemented (read-only cataloging and managed S3 storage, ADR 0047, 0048; retry and fault tests; a real authorized bucket open) |
 | STO-03 | Four storage modes, migration, replication, offline cache | M4 | | In Progress (transfers ADR 0049; offline copies, storage filter, measured usage ADR 0050; backups open) |
 
 ### Import (§9)
@@ -453,7 +460,7 @@ later. Order:
 | PERF-05 | Configurable cache and worker limits, cancellation, backpressure, metrics | M1 | Implemented (ADR 0025): worker and cache options, LRU budget, metrics; memory peak on Linux only |
 | QA-01 | Originals never changed: hashes before/after | M0+ | Verified |
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
-| QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress (S3 read contract against an in-process S3 server, ADR 0047) |
+| QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress (FS and S3 contracts against an in-process S3 server with fault injection, ADR 0047; a run against a real bucket open) |
 | QA-04 | Web and desktop E2E with reproducible media | M1 | Implemented: web suite with Playwright (`tests/e2e`, ADR 0019) and desktop smoke test over WebDriver (`tests/desktop`), both in CI |
 | QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
 | QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Implemented: property tests with `proptest` in every `cargo test` run (ADR 0041); coverage-guided fuzzing open |

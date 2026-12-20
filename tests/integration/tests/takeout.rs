@@ -222,3 +222,105 @@ async fn takeout_archives_are_imported_with_their_sidecars() {
     assert_eq!(albums.iter().filter(|a| a.name == "Trip to Rome").count(), 1);
     assert_eq!(albums.iter().find(|a| a.id == rome).unwrap().count, 1);
 }
+
+/// Extracted archives do not outlive their import: a discarded import removes
+/// them, a plan interrupted by a crash is dropped with them at the next start,
+/// and folders of unknown imports are swept then (M4 robustness).
+#[tokio::test]
+async fn extraction_folders_do_not_outlive_their_imports() {
+    use imgstow_application::ports::CatalogRepository;
+    if !tools_present() {
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let downloads = data.path().join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    write_zip(
+        &downloads.join("takeout-001.zip"),
+        &[
+            ("Takeout/Google Photos/2019/no-exif.png", fixture("no-exif.png")),
+            (
+                "Takeout/Google Photos/2019/no-exif.png.json",
+                sidecar("no-exif.png", ""),
+            ),
+        ],
+    );
+    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let make = |catalog: Arc<SqliteCatalog>| {
+        let data = data.path().to_path_buf();
+        async move {
+            App::new(
+                catalog,
+                Arc::new(FilesystemStorage::new()),
+                Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
+                Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
+                AppConfig {
+                    folder_policy: FolderPolicy::AnyLocalFolder,
+                    cache_dir: data.join("cache"),
+                    thumbnail_concurrency: 2,
+                    scan_concurrency: 4,
+                    cache_budget_bytes: 0,
+                    upload_dir: None,
+                },
+            )
+        }
+    };
+    let app = make(catalog.clone()).await;
+    let library = app.create_library("Family").await.unwrap().id;
+    let target = app
+        .add_managed_folder(library, data.path().join("library").to_str().unwrap())
+        .await
+        .unwrap()
+        .id;
+    let imports = data.path().join("imports");
+    let plan = |app: App| {
+        let downloads = downloads.clone();
+        async move {
+            let import = app
+                .create_import(library, downloads.to_str().unwrap(), target, ImportLayout::Flat)
+                .await
+                .unwrap();
+            assert_eq!(wait(&app, import.plan_job_id.unwrap()).await, JobStatus::Succeeded);
+            import.id
+        }
+    };
+
+    // Discarded: removed at once.
+    let discarded = plan(app.clone()).await;
+    assert!(imports.join(discarded.to_string()).is_dir());
+    app.discard_import(discarded).await.unwrap();
+    assert!(!imports.join(discarded.to_string()).exists());
+
+    // A crash while planning (the status says so): dropped at the next start.
+    let crashed = plan(app.clone()).await;
+    catalog
+        .set_import_status(crashed, ImportStatus::Planning, None, None, None)
+        .await
+        .unwrap();
+    // Leftovers of imports the catalog does not know.
+    std::fs::create_dir_all(imports.join("not-an-import/Takeout")).unwrap();
+    std::fs::create_dir_all(imports.join(imgstow_domain::ImportId::new().to_string())).unwrap();
+    // A planned import keeps its extraction for the copy.
+    let kept = plan(app.clone()).await;
+    drop(app);
+
+    let restarted = make(catalog.clone()).await;
+    restarted.recover().await.unwrap();
+    assert_eq!(
+        restarted.get_import(crashed).await.unwrap().status,
+        ImportStatus::Failed
+    );
+    let left: Vec<String> = std::fs::read_dir(&imports)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, [kept.to_string()]);
+    // And the kept import still copies from it.
+    let started = restarted.start_import(kept).await.unwrap();
+    assert_eq!(
+        wait(&restarted, started.copy_job_id.unwrap()).await,
+        JobStatus::Succeeded
+    );
+    assert!(!imports.join(kept.to_string()).exists());
+}
