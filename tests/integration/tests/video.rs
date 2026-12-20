@@ -184,6 +184,22 @@ async fn wait_for(app: &App, asset: imgstow_domain::AssetId, status: VideoPrevie
     }
 }
 
+async fn wait_until(
+    app: &App,
+    asset: imgstow_domain::AssetId,
+    done: impl Fn(&VideoPreviewState) -> bool,
+) -> VideoPreviewState {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let state = app.video_preview(asset).await.unwrap();
+        if done(&state) {
+            return state;
+        }
+        assert!(Instant::now() < deadline, "still {state:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// VID-01.1: videos browsers cannot play get a WebM preview in the cache; a
 /// file that is no video gets a reason instead of a conversion.
 #[tokio::test]
@@ -343,7 +359,11 @@ async fn conversions_queue_cancel_fail_and_retry() {
 
     // The first conversion runs, the others wait.
     app.start_video_preview(mkv, false).await.unwrap();
-    let running = wait_for(&app, mkv, VideoPreviewStatus::Converting).await;
+    // The renderer reports its first progress just after the conversion starts.
+    let running = wait_until(&app, mkv, |s| {
+        s.status == VideoPreviewStatus::Converting && s.progress.is_some()
+    })
+    .await;
     assert_eq!(running.progress, Some(0.25));
     assert_eq!(
         app.start_video_preview(avi, false).await.unwrap().status,
