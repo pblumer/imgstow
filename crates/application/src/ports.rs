@@ -63,6 +63,9 @@ pub trait CatalogRepository: Send + Sync {
     /// Marks present locations below the root that were not seen by `job` as
     /// missing. Only called after a complete scan of a reachable root.
     async fn mark_unseen_missing(&self, root: StorageRootId, job: JobId) -> AppResult<u64>;
+    /// Finds the Live Photo pairs of a library again (ADR 0045); returns how
+    /// many there are.
+    async fn pair_live_photos(&self, library: LibraryId) -> AppResult<u64>;
 
     /// Timeline, newest first, optionally restricted to one folder.
     async fn list_assets(

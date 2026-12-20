@@ -187,3 +187,45 @@ def format_matrix():
 
 format_matrix()
 similar_set()
+
+
+def motion_fixtures():
+    """Live Photo pair and Motion Photo (MED-01.3, ADR 0045).
+
+    `live-photo.jpg` and `live-photo.mov` are the two files of a Live Photo
+    (same name, same folder, a short video). `motion-photo.jpg` is a JPEG with
+    a short MP4 appended and announced in its XMP (Google Motion Photo 1.0).
+    """
+    exif_jpeg("live-photo.jpg", (64, 48), original="2024:06:01 12:00:00", offset="+02:00")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10",
+                    "-f", "lavfi", "-i", "sine=d=2", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-metadata", "com.apple.quicktime.creationdate=2024-06-01T12:00:00+0200",
+                    "-movflags", "use_metadata_tags", "-y", str(OUT / "live-photo.mov")], check=True)
+    clip = OUT / "_motion.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=10", "-t", "1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", str(clip)],
+                   check=True)
+    video = clip.read_bytes()
+    clip.unlink()
+    xmp = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/"'
+        ' xmlns:Container="http://ns.google.com/photos/1.0/container/"'
+        ' xmlns:Item="http://ns.google.com/photos/1.0/container/item/"'
+        ' GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="0">'
+        '<Container:Directory><rdf:Seq>'
+        '<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary"'
+        ' Item:Length="0" Item:Padding="0"/></rdf:li>'
+        '<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto"'
+        f' Item:Length="{len(video)}"/></rdf:li>'
+        '</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>'
+    ).encode()
+    exif_jpeg("_still.jpg", (64, 48), original="2024:06:02 09:30:00", offset="+02:00")
+    still = (OUT / "_still.jpg").read_bytes()
+    (OUT / "_still.jpg").unlink()
+    payload = b"http://ns.adobe.com/xap/1.0/\x00" + xmp
+    app1 = b"\xff\xe1" + (len(payload) + 2).to_bytes(2, "big") + payload
+    (OUT / "motion-photo.jpg").write_bytes(still[:2] + app1 + still[2:] + video)
+
+
+motion_fixtures()

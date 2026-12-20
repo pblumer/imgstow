@@ -622,6 +622,10 @@ function derivativeQuery(edit: string | null | undefined): string {
 export function videoUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/video`;
 }
+/** The short video inside a Motion Photo (ADR 0045). */
+export function motionVideoUrl(asset: string): string {
+  return `${API_BASE}/assets/${encodeURIComponent(asset)}/motion-video`;
+}
 /** The converted preview of a video, once it is ready. */
 export function videoPreviewUrl(asset: string): string {
   return `${API_BASE}/assets/${encodeURIComponent(asset)}/video-preview/file`;

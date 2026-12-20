@@ -127,6 +127,7 @@ use utoipa::{Modify, OpenApi};
         routes::start_video_preview,
         routes::cancel_video_preview,
         routes::video_preview_file,
+        routes::motion_video,
         routes::edit_preview,
     ),
     components(schemas(

@@ -210,6 +210,11 @@ pub(crate) async fn run_scan(
         let _ = inner.catalog.set_root_scanned(root.id, OffsetDateTime::now_utc()).await;
     }
 
+    // Live Photo pairs follow the files (ADR 0045).
+    if let Err(err) = inner.catalog.pair_live_photos(root.library_id).await {
+        tracing::warn!(%err, "Live Photo pairs could not be updated");
+    }
+
     let status = if progress.error_count > 0 || !still_available {
         JobStatus::CompletedWithErrors
     } else {

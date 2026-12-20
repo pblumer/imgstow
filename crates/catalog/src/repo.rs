@@ -46,6 +46,7 @@ macro_rules! asset_select {
             (SELECT CASE WHEN v.edited = 1 THEN v.id || '-' || v.revision END FROM edit_variants v
               WHERE v.asset_id = a.id
               ORDER BY v.updated_at DESC, v.id DESC LIMIT 1) AS edit_key,
+            (SELECT p.id FROM assets p WHERE p.paired_photo_id = a.id LIMIT 1) AS live_video_id,
             ",
             online_copy!(),
             " AS available
@@ -64,6 +65,8 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     } else {
         " AND a.trashed_at IS NULL"
     });
+    // The video of a Live Photo is shown through its photo (ADR 0045).
+    query.push(" AND a.paired_photo_id IS NULL");
     push_kind(query, filter.kind);
     push_marks(query, filter.min_rating, filter.favorite, filter.flag);
     if let Some(tag) = &filter.tag {
@@ -399,6 +402,13 @@ fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
         flag: get_enum(row, "flag", Flag::parse)?,
         revision: get_u64(row, "revision")?.unwrap_or(0),
         edit: get(row, "edit_key")?,
+        motion: if get::<Option<String>>(row, "live_video_id")?.is_some() {
+            Some(MotionKind::Live)
+        } else if get::<Option<i64>>(row, "motion_video_bytes")?.is_some() {
+            Some(MotionKind::Embedded)
+        } else {
+            None
+        },
         trashed_at: get::<Option<String>>(row, "trashed_at")?
             .map(|t| parse_ts("trashed_at", &t))
             .transpose()?,
@@ -464,6 +474,10 @@ fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
 
 #[async_trait]
 impl CatalogRepository for SqliteCatalog {
+    async fn pair_live_photos(&self, library: LibraryId) -> AppResult<u64> {
+        crate::pairs::pair_live_photos(&self.pool, library).await
+    }
+
     fn round_trips(&self) -> u64 {
         self.round_trips.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -674,7 +688,7 @@ impl CatalogRepository for SqliteCatalog {
                     gps_longitude = ?16, video_codec = ?17, audio_codec = ?18,
                     revision = revision + 1, updated_at = ?19,
                     title = ?20, description = ?21, creator = ?22, copyright = ?23, keywords = ?24,
-                    file_rating = ?25
+                    file_rating = ?25, motion_video_bytes = ?26
               WHERE id = ?1",
         )
         .bind(asset.to_string())
@@ -702,6 +716,7 @@ impl CatalogRepository for SqliteCatalog {
         .bind(&d.copyright)
         .bind(keywords_json(&d.keywords))
         .bind(d.rating.map(i64::from))
+        .bind(m.motion_video_bytes.map(count))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -1542,7 +1557,7 @@ impl CatalogRepository for SqliteCatalog {
               WHERE storage_root_id = ?1 AND presence = 'present'
                 AND asset_id NOT IN (SELECT x.id FROM assets x
                   WHERE x.library_id = (SELECT library_id FROM storage_roots WHERE id = ?1)
-                    AND x.trashed_at IS NOT NULL)
+                    AND (x.trashed_at IS NOT NULL OR x.paired_photo_id IS NOT NULL))
               GROUP BY parent_path",
         )
         .bind(root.to_string())
@@ -1631,6 +1646,10 @@ impl CatalogRepository for SqliteCatalog {
             video_codec: get(&row, "video_codec")?,
             audio_codec: get(&row, "audio_codec")?,
             video: None,
+            live_video: get::<Option<String>>(&row, "live_video_id")?
+                .map(|v| v.parse().map_err(|_| corrupt("live_video_id", v)))
+                .transpose()?,
+            motion_video_bytes: get_u64(&row, "motion_video_bytes")?,
             title: get(&row, "title")?,
             description: get(&row, "description")?,
             creator: get(&row, "creator")?,
@@ -2186,9 +2205,9 @@ pub(crate) async fn insert_asset_rows(
            (id, library_id, kind, format, capture_local, capture_offset, capture_source, capture_sort,
             width, height, orientation, duration_ms, camera_make, camera_model, lens_model,
             gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at,
-            title, description, creator, copyright, keywords, file_rating, rating, flag)
+            title, description, creator, copyright, keywords, file_rating, rating, flag, motion_video_bytes)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20,
-                 ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
+                 ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
     )
     .bind(asset.id.to_string())
     .bind(asset.library_id.to_string())
@@ -2218,6 +2237,7 @@ pub(crate) async fn insert_asset_rows(
     .bind(d.rating.map(i64::from))
     .bind(rating)
     .bind(flag)
+    .bind(m.motion_video_bytes.map(count))
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;

@@ -755,3 +755,77 @@ async fn video_exports_report_progress_and_keep_nothing_when_cancelled() {
     assert!(left.is_empty(), "nothing is kept: {left:?}");
     lib.originals_unchanged();
 }
+
+/// MED-01.3 (ADR 0045): a Live Photo's photo and video are one medium, a
+/// Motion Photo's video is taken out of the JPEG into the cache, the video
+/// follows its photo into the trash and back, and the pair dissolves when the
+/// photo is gone. The files are only read.
+#[tokio::test]
+async fn live_and_motion_photos_are_one_medium() {
+    use imgstow_application::model::MotionKind;
+    if !tools_present() {
+        return;
+    }
+    let lib = scanned(&["live-photo.jpg", "live-photo.mov", "motion-photo.jpg", "video-h264.mov"]).await;
+    let app = &lib.app;
+    let names: Vec<&str> = lib.assets.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["live-photo.jpg", "motion-photo.jpg", "video-h264.mov"],
+        "the Live video is left out"
+    );
+    let library = app.get_asset(lib.assets["live-photo.jpg"].id).await.unwrap().library_id;
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    assert_eq!(page.total, Some(3), "the day counts leave it out too");
+    let live = &lib.assets["live-photo.jpg"];
+    assert_eq!(live.motion, Some(MotionKind::Live));
+    assert_eq!(lib.assets["motion-photo.jpg"].motion, Some(MotionKind::Embedded));
+    assert_eq!(lib.assets["video-h264.mov"].motion, None);
+
+    // The Live video is an asset of its own, played like any video.
+    let detail = app.get_asset(live.id).await.unwrap();
+    let video = detail.live_video.expect("paired video");
+    let video_detail = app.get_asset(video).await.unwrap();
+    assert_eq!(video_detail.summary.file_name, "live-photo.mov");
+    assert_eq!(
+        video_detail.video.as_ref().map(|v| v.playback),
+        Some(VideoPlayback::Original)
+    );
+
+    // The Motion Photo's video: an MP4 the browser plays, cached once.
+    let motion = app.motion_video_file(lib.assets["motion-photo.jpg"].id).await.unwrap();
+    assert_eq!(motion.content_type, "video/mp4");
+    assert!(motion.path.starts_with(lib.data.path()), "served from the cache");
+    let bytes = std::fs::read(&motion.path).unwrap();
+    assert_eq!(bytes.len() as u64, motion.size);
+    assert_eq!(&bytes[4..8], b"ftyp");
+    let probed = ffprobe_streams(&motion.path);
+    assert_eq!(probed, [("h264".to_owned(), 64, 48)]);
+    assert!(matches!(
+        app.motion_video_file(live.id).await,
+        Err(AppError::NotFound(_))
+    ));
+
+    // The video goes into the trash with its photo and comes back with it.
+    app.trash_assets(library, vec![live.id]).await.unwrap();
+    assert!(app.get_asset(video).await.unwrap().summary.trashed_at.is_some());
+    app.restore_assets(library, vec![live.id]).await.unwrap();
+    assert!(app.get_asset(video).await.unwrap().summary.trashed_at.is_none());
+    lib.originals_unchanged();
+
+    // Without its photo the video is a video of its own again.
+    std::fs::remove_file(lib.media.path().join("live-photo.jpg")).unwrap();
+    let root = detail.locations[0].storage_root_id;
+    let job = app.start_scan(root).await.unwrap();
+    let job = wait_job(app, job.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+    let page = app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 50)
+        .await
+        .unwrap();
+    assert!(page.items.iter().any(|a| a.id == video), "the video is listed again");
+    assert_eq!(app.get_asset(live.id).await.unwrap().summary.motion, None);
+}

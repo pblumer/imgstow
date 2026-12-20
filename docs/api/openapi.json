@@ -524,6 +524,67 @@
         ]
       }
     },
+    "/api/v1/assets/{asset_id}/motion-video": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "summary": "The short video inside a Motion Photo (MP4, ADR 0045) with byte ranges,\ntaken out of the JPEG into the cache when first asked; the photo is only\nread.",
+        "operationId": "motion_video",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range"
+          },
+          "404": {
+            "description": "Not a Motion Photo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file"
+          },
+          "422": {
+            "description": "The photo no longer holds the video it announces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}/preview": {
       "get": {
         "tags": [
@@ -6833,11 +6894,31 @@
               "library_id": {
                 "$ref": "#/components/schemas/LibraryId"
               },
+              "live_video": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AssetId",
+                    "description": "The video of a Live Photo (ADR 0045), played from the photo."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "locations": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/AssetLocationView"
                 }
+              },
+              "motion_video_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Length of the video inside a Motion Photo.",
+                "minimum": 0
               },
               "orientation": {
                 "type": [
@@ -7055,6 +7136,17 @@
           },
           "kind": {
             "$ref": "#/components/schemas/MediaKind"
+          },
+          "motion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MotionKind",
+                "description": "A photo that moves (ADR 0045): a Live Photo with its video file, or a\nMotion Photo with a video inside the file."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rating": {
             "type": "integer",
@@ -9237,6 +9329,14 @@
             "$ref": "#/components/schemas/ThumbnailMetrics"
           }
         }
+      },
+      "MotionKind": {
+        "type": "string",
+        "description": "How a photo carries its short video (ADR 0045).",
+        "enum": [
+          "live",
+          "embedded"
+        ]
       },
       "OnlineRule": {
         "type": "string",

@@ -211,7 +211,12 @@ export type AssetDetail = AssetSummary & ({
   keywords: string[];
   lens_model?: string | null;
   library_id: LibraryId;
+  live_video?: AssetId | null;
   locations: AssetLocationView[];
+  /**
+   * Length of the video inside a Motion Photo.
+   */
+  motion_video_bytes?: number | null;
   orientation?: number | null;
   /**
    * Tag paths, sorted.
@@ -296,6 +301,7 @@ export type AssetSummary = {
   height?: number | null;
   id: AssetId;
   kind: MediaKind;
+  motion?: MotionKind | null;
   /**
    * Stars 0 (unrated) to 5.
    */
@@ -1233,6 +1239,11 @@ export type MetricsReport = {
   scan_files: Timing;
   thumbnails: ThumbnailMetrics;
 };
+
+/**
+ * How a photo carries its short video (ADR 0045).
+ */
+export type MotionKind = "live" | "embedded";
 
 /**
  * Whether an original can be read now.

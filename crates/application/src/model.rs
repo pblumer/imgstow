@@ -84,6 +84,8 @@ pub struct ExtractedMetadata {
     pub gps: Option<(f64, f64)>,
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
+    /// Length of the video appended to a Motion Photo (ADR 0045).
+    pub motion_video_bytes: Option<u64>,
     /// Title, description, creator, keywords and rating from XMP and IPTC.
     pub descriptive: DescriptiveMetadata,
     /// Non-fatal problems found while reading metadata.
@@ -209,6 +211,19 @@ pub struct AssetSummary {
     /// Thumbnails and previews show the edit; add it to their URL as `e` so a
     /// browser fetches the new picture after a change.
     pub edit: Option<String>,
+    /// A photo that moves (ADR 0045): a Live Photo with its video file, or a
+    /// Motion Photo with a video inside the file.
+    pub motion: Option<MotionKind>,
+}
+
+/// How a photo carries its short video (ADR 0045).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionKind {
+    /// A Live Photo: the video is a file of its own next to the photo.
+    Live,
+    /// A Motion Photo: the video is appended to the JPEG.
+    Embedded,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -271,6 +286,10 @@ pub struct AssetDetail {
     /// How a video is played and which of its codecs cannot be decoded
     /// (videos only).
     pub video: Option<crate::video::VideoInfo>,
+    /// The video of a Live Photo (ADR 0045), played from the photo.
+    pub live_video: Option<AssetId>,
+    /// Length of the video inside a Motion Photo.
+    pub motion_video_bytes: Option<u64>,
     /// Descriptive metadata from the file or its XMP sidecar (read-only here).
     pub title: Option<String>,
     pub description: Option<String>,
