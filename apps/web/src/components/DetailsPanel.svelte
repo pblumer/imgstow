@@ -111,6 +111,17 @@
         <dt>{app.t('details.codecs')}</dt>
         <dd>{[detail.video_codec, detail.audio_codec].filter(Boolean).join(' / ')}</dd>
       {/if}
+      {#if detail.video}
+        <dt>{app.t('details.playback')}</dt>
+        <dd>
+          {app.t(`details.playback.${detail.video.playback}`)}
+          {#if detail.video.missing_decoders.length > 0}
+            <span class="warning" role="note">
+              {app.t('details.missingDecoders', { codecs: detail.video.missing_decoders.join(', ') })}
+            </span>
+          {/if}
+        </dd>
+      {/if}
 
       <dt>{app.t('details.copies')}</dt>
       <dd>
@@ -149,6 +160,10 @@
 </aside>
 
 <style>
+  .warning {
+    display: block;
+    color: var(--warning);
+  }
   .trashed {
     margin: 0 0 var(--space-3);
     padding: var(--space-2) var(--space-3);

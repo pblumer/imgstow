@@ -1623,6 +1623,7 @@ impl CatalogRepository for SqliteCatalog {
             gps_longitude: get(&row, "gps_longitude")?,
             video_codec: get(&row, "video_codec")?,
             audio_codec: get(&row, "audio_codec")?,
+            video: None,
             title: get(&row, "title")?,
             description: get(&row, "description")?,
             creator: get(&row, "creator")?,

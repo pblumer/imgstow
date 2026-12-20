@@ -6,7 +6,7 @@ requirements with stable IDs, dependencies, acceptance criteria and status. Code
 test evidence per requirement: [traceability.md](traceability.md). Session handover
 notes: [HANDOFF.md](HANDOFF.md).
 
-Last update: 2026-12-18 (M1 exit).
+Last update: 2026-12-20 (M3 plan).
 
 ## Status values
 
@@ -35,7 +35,7 @@ Last update: 2026-12-18 (M1 exit).
 | M0 Foundation | media slice and real decode/preview demo on the target platforms as far as runners exist; deviations documented; license inventory; PoC results; tracking | **Gate met on Linux** (2026-12-17): slice verified on Arch Linux locally and in CI; macOS/Windows build and test in CI without media tools; installers and native tool bundles open (see [poc-results.md](poc-results.md)) |
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
-| M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | Planned |
+| M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | In Progress (plan below) |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
@@ -197,6 +197,35 @@ preview/render golden tests, format matrix, real export file. Order:
 M2 exit report: [m2-exit-report.md](m2-exit-report.md) (two gate tests added while
 closing: restart of the server between edits, preview equals export).
 
+### M3 plan (current)
+
+Gate (specification §15): original unchanged, decode/probe/output validated,
+cancel/retry/resource tests. Order:
+
+1. DONE — Video format matrix and playback decision (MED-01.3, VID-01.1, ADR 0042): fixtures
+   for MOV (H.264/AAC), WebM (VP9/Opus), MKV (HEVC/AAC), AVI (MJPEG/PCM), 10-bit H.264
+   and a truncated file; container and codecs read separately, poster frames per
+   container; decoders of the installed FFmpeg detected and missing ones named in the
+   details; each video is played from its original, from a converted preview or not
+   at all; MOV originals are served as MP4.
+2. Converted previews (VID-01.1, VID-01.3): WebM with VP9 and Opus for every video the
+   browser cannot play, made in the background with progress, cancel, time limit,
+   thread and size limits and a checked result, cached with the thumbnails; the
+   viewer falls back to it when the browser fails on an original.
+3. Video edits (VID-01.2, CAT-06): trim start and end, rotate and flip as a versioned
+   recipe with the revisions of M2 (undo/redo, restart); editor with a trim bar,
+   poster frames and a preview of the cut.
+4. Video export and conversion (VID-01.2, VID-01.3): a job with user-chosen container
+   and codecs among those the installed FFmpeg can encode, resolution and quality,
+   audio kept or removed; progress, cancel, retry of failed items, temporary files,
+   output checked with ffprobe (streams, codecs, size, duration); never over an
+   original.
+5. Live Photos and Motion Photos (MED-01.3, LIB-02.5): photo and video pairs grouped
+   as one medium with both originals kept; Motion Photos (video embedded in a JPEG)
+   played from an extracted copy in the cache.
+6. Robustness (VID-01.3): tests for cancel, time limits, retries, resource limits,
+   broken and hostile files with real and fake tools; M3 exit report.
+
 ## Requirements
 
 ### Operating models (§3)
@@ -263,9 +292,9 @@ closing: restart of the server between edits, preview equals export).
 | --- | --- | --- | --- | --- |
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | Done: JPEG, PNG, WebP, TIFF (8/16 bit), HEIC, AVIF, GIF (first frame) verified with fixtures (`docs/formats/support-matrix.md`); unsupported files → placeholder |
 | MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
-| MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4 (H.264, rotation) verified; others untested |
+| MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | In Progress: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); pairs open (M3 step 5) |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
-| VID-01.1 | Video playback with compatible previews | M3 | | Planned |
+| VID-01.1 | Video playback with compatible previews | M3 | | In Progress: originals played when browsers support container and codecs (ADR 0042); converted previews open (M3 step 2) |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Planned |
 | VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts done |
 

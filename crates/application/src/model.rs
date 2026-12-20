@@ -268,6 +268,9 @@ pub struct AssetDetail {
     pub gps_longitude: Option<f64>,
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
+    /// How a video is played and which of its codecs cannot be decoded
+    /// (videos only).
+    pub video: Option<crate::video::VideoInfo>,
     /// Descriptive metadata from the file or its XMP sidecar (read-only here).
     pub title: Option<String>,
     pub description: Option<String>,

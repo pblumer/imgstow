@@ -810,6 +810,11 @@ pub trait ThumbnailRenderer: Send + Sync {
             "this renderer cannot compare pictures".into(),
         ))
     }
+    /// Codec names the installed FFmpeg decodes in software (MED-01.3), `None`
+    /// when unknown.
+    fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        None
+    }
     /// Availability of the external tools this renderer relies on.
     async fn tools(&self) -> Vec<ToolStatus>;
 }

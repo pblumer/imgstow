@@ -6501,6 +6501,17 @@
                 ],
                 "description": "Descriptive metadata from the file or its XMP sidecar (read-only here)."
               },
+              "video": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/VideoInfo",
+                    "description": "How a video is played and which of its codecs cannot be decoded\n(videos only)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "video_codec": {
                 "type": [
                   "string",
@@ -10029,6 +10040,35 @@
             "type": "string"
           }
         }
+      },
+      "VideoInfo": {
+        "type": "object",
+        "description": "Playback facts of a video for the details and the viewer.",
+        "required": [
+          "playback",
+          "missing_decoders"
+        ],
+        "properties": {
+          "missing_decoders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Codecs of this video that the installed FFmpeg cannot decode (video\nfirst). Empty when every codec is decodable or the decoders are unknown."
+          },
+          "playback": {
+            "$ref": "#/components/schemas/VideoPlayback"
+          }
+        }
+      },
+      "VideoPlayback": {
+        "type": "string",
+        "description": "How the viewer plays a video.",
+        "enum": [
+          "original",
+          "converted",
+          "unavailable"
+        ]
       }
     },
     "securitySchemes": {

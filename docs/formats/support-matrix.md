@@ -33,14 +33,25 @@ WebP (ADR 0035), whatever the source format.
 
 ## Videos
 
-| Container | Extensions | Status |
-| --- | --- | --- |
-| MP4 (H.264, AAC) | mp4, m4v | Verified: duration, codecs, capture time, GPS, rotation, poster frame |
-| QuickTime, Matroska, WebM, AVI | mov, mkv, webm, avi | Cataloged; read through ffprobe and ffmpeg, but not covered by a fixture yet (MED-01.3) |
+Container and codecs are read separately (ffprobe). Every video gets a poster
+frame. The details say how a video is played (ADR 0042) and name codecs for
+which the installed FFmpeg has no decoder.
 
-The video codec and the audio codec are shown separately from the container.
+| Container | Codecs in the fixture | Duration, codecs, capture time | Poster frame | Playback | Status |
+| --- | --- | --- | --- | --- | --- |
+| MP4 (mp4, m4v) | H.264 / AAC, also with rotation, GPS and 10-bit H.264 | yes | yes, rotation applied | original | Verified |
+| QuickTime (mov) | H.264 / AAC with Apple creation date and offset | yes | yes | original (served as MP4) | Verified |
+| WebM (webm) | VP9 / Opus | yes | yes | original | Verified |
+| Matroska (mkv) | HEVC / AAC | yes | yes | converted preview | Verified (conversion: M3 step 2) |
+| AVI (avi) | MJPEG / PCM | yes | yes | converted preview | Verified (conversion: M3 step 2) |
+
+Other codecs in these containers are read when the installed FFmpeg decodes
+them; they are not covered by a fixture. A truncated or unreadable video stays
+cataloged with a placeholder and cannot be played.
 
 ## Tests
 
 - `crates/metadata/tests/fixtures.rs`: `format_matrix_reads_size_orientation_and_capture_time`, plus the JPEG, PNG and AVIF tests.
-- `crates/media/tests/render.rs`: `format_matrix_renders_thumbnails_and_edits`, `heif_family_png_and_bracket_names`, `jpeg_orientation_is_applied_exactly_once`, `video_poster_frame_respects_rotation`.
+- `crates/media/tests/render.rs`: `format_matrix_renders_thumbnails_and_edits`, `heif_family_png_and_bracket_names`, `jpeg_orientation_is_applied_exactly_once`, `video_poster_frame_respects_rotation`, `video_format_matrix_renders_poster_frames`.
+- `crates/metadata/tests/fixtures.rs`: `video_format_matrix_reads_container_and_codecs`.
+- `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`.

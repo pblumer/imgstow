@@ -369,8 +369,7 @@ pub(crate) fn enforce_budget(cache_dir: &Path, budget: u64) -> Eviction {
     outcome
 }
 
-/// A video the browser can play as it is (VID-01 playback; other containers
-/// get a converted preview in M3).
+/// A video the browser can play as it is (VID-01.1; ADR 0042).
 pub struct PlayableVideo {
     pub path: PathBuf,
     pub content_type: &'static str,
@@ -378,27 +377,27 @@ pub struct PlayableVideo {
 }
 
 impl App {
-    /// The original of a video in a container browsers play (MP4, MOV, WebM),
-    /// for streaming to the viewer. Other media are refused.
+    /// The original of a video whose container and codecs browsers commonly
+    /// play (see [`crate::video::video_info`]), for streaming to the viewer.
+    /// Other media are refused.
     pub async fn playable_video(&self, asset: AssetId) -> AppResult<PlayableVideo> {
-        use imgstow_domain::MediaFormat;
-        let (root, relative, _, format) = self
+        use crate::video::{VideoPlayback, original_content_type};
+        let detail = self.get_asset(asset).await?;
+        let playback = detail.video.as_ref().map(|v| v.playback);
+        let content_type = original_content_type(detail.summary.format)
+            .filter(|_| playback == Some(VideoPlayback::Original))
+            .ok_or_else(|| {
+                AppError::Unsupported(format!(
+                    "this {} video is played from a converted preview",
+                    detail.summary.format.as_str()
+                ))
+            })?;
+        let (root, relative, _, _) = self
             .inner
             .catalog
             .readable_location(asset)
             .await?
             .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
-        let content_type = match format {
-            MediaFormat::Mp4 => "video/mp4",
-            MediaFormat::Mov => "video/quicktime",
-            MediaFormat::Webm => "video/webm",
-            _ => {
-                return Err(AppError::Unsupported(format!(
-                    "{} files cannot be played in the viewer yet",
-                    format.as_str()
-                )));
-            }
-        };
         let path = self.inner.storage.local_file(&root, &relative).await?;
         let size = tokio::fs::metadata(&path).await.map_err(AppError::internal)?.len();
         Ok(PlayableVideo {
