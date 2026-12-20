@@ -6,16 +6,16 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: milestone M3 (video) complete on Linux, not ready for everyday use.**
+> **Status: milestone M4 (storage and import) complete on Linux, not ready for everyday use.**
 > imgstow can reference and import folders, organize, search and export a library of
 > 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)), edit
 > photos non-destructively and export them (see the [M2 exit report](docs/planning/m2-exit-report.md)),
 > and play, trim and convert videos, Live Photos and Motion Photos included (see the
-> [M3 exit report](docs/planning/m3-exit-report.md)). M4 (storage and import) is in
-> progress: buckets of S3 and S3-compatible services can be cataloged, or used as
-> managed storage that imports copy into; media can be copied or moved between
-> folders and buckets, pinned media stay viewable offline, and Google Takeout
-> exports can be imported with their JSON data and albums.
+> [M3 exit report](docs/planning/m3-exit-report.md)). It also keeps media in
+> S3 and S3-compatible buckets, cataloged or as managed storage, copies or moves them
+> between folders and buckets, keeps pinned media viewable offline, and imports Google
+> Takeout, Apple Photos and its own exports (see the
+> [M4 exit report](docs/planning/m4-exit-report.md)).
 > Multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 

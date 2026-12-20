@@ -330,3 +330,64 @@ async fn a_stopped_service_is_unavailable_not_missing() {
     let err = storage.local_file(&root, &path("a.jpg")).await.unwrap_err();
     assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
 }
+
+/// Transient faults of the service are retried (the SDK's standard retry,
+/// three attempts); lasting faults are `Unavailable`, never "missing", and
+/// leave nothing half-written in the cache (M4 robustness).
+#[tokio::test]
+async fn busy_services_are_retried_and_lasting_faults_are_unavailable() {
+    let s = setup(|_| {}).await;
+    let bytes = b"photo bytes".repeat(1000);
+    put(&s.server, "a.jpg", &bytes).await;
+    let c = connection(&s.server, "");
+    s.storage.connect_s3(&c, &credentials(SECRET)).await.unwrap();
+    let root = root(c);
+
+    // Two refusals in a row: the third attempt succeeds.
+    s.server.fail_next(Some("GetObject"), 2);
+    let (before, _) = s.server.requests();
+    let local = s.storage.local_file(&root, &path("a.jpg")).await.unwrap();
+    assert_eq!(std::fs::read(&local).unwrap(), bytes);
+    let (after, refused) = s.server.requests();
+    assert_eq!(refused, 2);
+    assert!(after - before >= 3, "retried: {} requests", after - before);
+
+    // The listing pages are retried in the same way.
+    s.server.fail_next(Some("ListObjectsV2"), 2);
+    let events = scan(&s.storage, &root).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ScanEvent::File(f) if f.path.as_str() == "a.jpg")),
+        "{events:?}"
+    );
+
+    // A lasting fault: unavailable, and the cache keeps nothing.
+    s.server.fail_next(None, 1000);
+    let err = s.storage.local_file(&root, &path("a.jpg")).await.unwrap_err();
+    assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
+    let err = s.storage.check_available(&root).await.unwrap_err();
+    assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
+    let cached: Vec<_> = walk_files(&s.data.path().join("cache"));
+    assert!(cached.iter().all(|p| !p.ends_with(".part")), "{cached:?}");
+
+    // When the service is back, everything works again.
+    s.server.fail_next(None, 0);
+    let local = s.storage.local_file(&root, &path("a.jpg")).await.unwrap();
+    assert_eq!(std::fs::read(&local).unwrap(), bytes);
+}
+
+fn walk_files(dir: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                stack.push(e.path());
+            } else {
+                out.push(e.path().to_string_lossy().into_owned());
+            }
+        }
+    }
+    out
+}
