@@ -245,6 +245,14 @@ pub trait CatalogRepository: Send + Sync {
         except: Option<ImportId>,
     ) -> AppResult<bool>;
 
+    // ----- Google Takeout imports (ADR 0051) -----------------------------------------
+
+    async fn set_import_media_root(&self, id: ImportId, root: &str) -> AppResult<()>;
+    async fn set_import_trashed(&self, id: ImportId, trashed: u64) -> AppResult<()>;
+    async fn insert_import_takeout(&self, id: ImportId, items: &[crate::takeout::TakeoutItem]) -> AppResult<()>;
+    async fn import_takeout_item(&self, id: ImportId, seq: u64) -> AppResult<Option<crate::takeout::TakeoutItem>>;
+    async fn import_takeout_effects(&self, id: ImportId) -> AppResult<Vec<crate::takeout::TakeoutEffect>>;
+
     // ----- offline copies (ADR 0050) -------------------------------------------------
 
     /// Pins (`pinned`) or unpins media and albums of a library. Ids of other
@@ -781,6 +789,30 @@ pub trait StorageProvider: Send + Sync {
 
     /// Sets up a new managed root in object storage: its place must be empty
     /// and writable; the identity marker is written (ADR 0048).
+    /// Whether a local folder holds a Google Takeout export (IMP-03, ADR 0051).
+    async fn detect_takeout(&self, _folder: &Path) -> AppResult<crate::takeout::TakeoutSource> {
+        Ok(crate::takeout::TakeoutSource::None)
+    }
+
+    /// Extracts Takeout archives into `dest`, an empty folder imgstow made.
+    async fn extract_takeout(
+        &self,
+        _parts: &[PathBuf],
+        _dest: &Path,
+        _limits: crate::takeout::ExtractLimits,
+    ) -> AppResult<crate::takeout::ExtractReport> {
+        Err(AppError::Unsupported(
+            "Google Takeout archives cannot be read here".into(),
+        ))
+    }
+
+    /// The sidecars and albums of an extracted Google Photos folder.
+    async fn takeout_index(&self, _root: &Path) -> AppResult<crate::takeout::TakeoutIndex> {
+        Err(AppError::Unsupported(
+            "Google Takeout folders cannot be read here".into(),
+        ))
+    }
+
     /// Requests and bytes measured for a root since the start (STO-03), for
     /// providers that count them.
     fn usage(&self, _root: &StorageRoot) -> Option<StorageUsage> {

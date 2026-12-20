@@ -1,0 +1,26 @@
+[package]
+name = "imgstow-takeout"
+description = "Google Takeout exports: safe extraction and JSON sidecars (IMP-03, ADR 0051)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+imgstow-domain.workspace = true
+imgstow-application.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zip.workspace = true
+tar.workspace = true
+flate2.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

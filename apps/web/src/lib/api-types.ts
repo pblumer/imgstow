@@ -385,7 +385,7 @@ export type CameraCount = {
   model: string;
 };
 
-export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged";
+export type CaptureTimeSource = "exif_original" | "exif_digitized" | "container_creation" | "file_modified" | "cataloged" | "takeout";
 
 export type Color = {
   black_and_white?: boolean | null;
@@ -912,8 +912,13 @@ export type Import = {
   message?: string | null;
   plan_job_id?: JobId | null;
   source: string;
+  /**
+   * A folder, or a Google Takeout export (ADR 0051).
+   */
+  source_kind: ImportSourceKind;
   status: ImportStatus;
   summary: ImportSummary;
+  takeout?: TakeoutSummary | null;
   target_root_id: StorageRootId;
 };
 
@@ -965,6 +970,11 @@ export type ImportSourceCount = {
   last_imported_at: string;
   source: string;
 };
+
+/**
+ * What an import reads from.
+ */
+export type ImportSourceKind = "folder" | "takeout";
 
 export type ImportStatus = "planning" | "planned" | "copying" | "finished" | "failed" | "discarded";
 
@@ -1782,6 +1792,28 @@ export type SystemInfo = {
 export type TagCount = {
   count: number;
   path: string;
+};
+
+/**
+ * Counts shown in the import preview.
+ */
+export type TakeoutSummary = {
+  albums: number;
+  /**
+   * Media whose sidecar could not be told apart from another one.
+   */
+  ambiguous: number;
+  /**
+   * Archives read (0 for an extracted folder).
+   */
+  archives: number;
+  favorites: number;
+  /**
+   * Media in the Google Photos trash, left out.
+   */
+  trashed: number;
+  with_sidecar: number;
+  without_sidecar: number;
 };
 
 export type ThumbnailMetrics = {

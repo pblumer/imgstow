@@ -253,6 +253,7 @@
         {/each}
       </fieldset>
       <p class="note">{app.t(mode === 'folder' ? 'import.sourceNote' : 'import.uploadNote')}</p>
+      {#if mode === 'folder'}<p class="note">{app.t('import.takeoutHint')}</p>{/if}
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
       <div class="actions">
         <button
@@ -330,6 +331,24 @@
           {/if}
         </div>
       </dl>
+      {#if current.takeout}
+        {@const g = current.takeout}
+        <section class="takeout" aria-label={app.t('import.takeout')}>
+          <p>
+            <strong>{app.t('import.takeout')}</strong>{#if g.archives > 0}
+              · {app.tp('import.takeout.archives', g.archives)}{/if}
+          </p>
+          <p class="muted">
+            {app.t('import.takeout.sidecars', {
+              found: g.with_sidecar,
+              total: g.with_sidecar + g.without_sidecar + g.ambiguous,
+            })} · {app.tp('import.takeout.albums', g.albums)} · {app.tp('import.takeout.favorites', g.favorites)}
+          </p>
+          {#if g.ambiguous > 0}<p class="muted">{app.tp('import.takeout.ambiguous', g.ambiguous)}</p>{/if}
+          {#if g.trashed > 0}<p class="muted">{app.tp('import.takeout.trashed', g.trashed)}</p>{/if}
+          {#if step === 'preview'}<p class="note">{app.t('import.takeout.note')}</p>{/if}
+        </section>
+      {/if}
 
       <div class="filters" role="group" aria-label={app.t('import.filter')}>
         {#each [null, 'copy', 'duplicate', 'error'] as const as f (f ?? 'all')}
@@ -505,6 +524,16 @@
   }
   .problem {
     color: var(--danger);
+  }
+  .takeout {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+  }
+  .takeout p {
+    margin: 0;
   }
   .filters {
     display: flex;

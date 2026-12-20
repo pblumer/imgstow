@@ -6,6 +6,7 @@ members = [
     "crates/catalog",
     "crates/storage",
     "crates/storage-s3",
+    "crates/takeout",
     "crates/metadata",
     "crates/media",
     "crates/api",
@@ -22,6 +23,7 @@ default-members = [
     "crates/catalog",
     "crates/storage",
     "crates/storage-s3",
+    "crates/takeout",
     "crates/metadata",
     "crates/media",
     "crates/api",
@@ -44,6 +46,7 @@ imgstow-application = { path = "crates/application" }
 imgstow-catalog = { path = "crates/catalog" }
 imgstow-storage = { path = "crates/storage" }
 imgstow-storage-s3 = { path = "crates/storage-s3" }
+imgstow-takeout = { path = "crates/takeout" }
 imgstow-metadata = { path = "crates/metadata" }
 imgstow-media = { path = "crates/media" }
 imgstow-api = { path = "crates/api" }
@@ -98,6 +101,12 @@ imagesize = { version = "0.15.0", default-features = false, features = ["jpeg", 
 # XMP packets and sidecars (descriptive metadata, ADR 0021). Already in the tree via
 # plist; MIT. No DTD processing, so no entity expansion from untrusted files.
 quick-xml = { version = "0.42.0", default-features = false }
+# Google Takeout archives (IMP-03, ADR 0051): ZIP with deflate only (through
+# flate2 with zlib-rs, both already in the tree), and tar for .tgz parts. No
+# encryption, bzip2, lzma or zstd: Takeout does not use them.
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = { version = "0.4.47", default-features = false }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros", "serde"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "fs", "process", "sync", "time", "signal", "io-util", "net"] }
 tokio-util = { version = "0.7", features = ["io"] }

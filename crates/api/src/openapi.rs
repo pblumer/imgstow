@@ -12,8 +12,9 @@ use imgstow_application::model::{
 use imgstow_application::model::{
     CameraCount, DuplicateDecision, DuplicateGroup, DuplicatePage, DuplicateResolution, DuplicateSummary, Export,
     ExportKind, ExportStatus, Facets, FormatCount, Import, ImportAction, ImportItem, ImportItemState, ImportLayout,
-    ImportSourceCount, ImportStatus, ImportSummary, LocationRule, OnlineRule, RuleMatch, SimilarGroup, SimilarLevel,
-    SimilarPage, SimilarProgress, SimilarSummary, SmartAlbum, SmartRule, TrashResult, ValueCount,
+    ImportSourceCount, ImportSourceKind, ImportStatus, ImportSummary, LocationRule, OnlineRule, RuleMatch,
+    SimilarGroup, SimilarLevel, SimilarPage, SimilarProgress, SimilarSummary, SmartAlbum, SmartRule, TrashResult,
+    ValueCount,
 };
 use imgstow_application::model::{MapCluster, MapSettings, MapTiles, MapView};
 use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
@@ -157,7 +158,7 @@ use utoipa::{Modify, OpenApi};
         MapCluster, MapView, MapTiles, MapSettings,
         SimilarLevel, SimilarProgress, SimilarSummary, SimilarGroup, SimilarPage, IgnoreSimilarRequest,
         CreateExport, Export, ExportKind, ExportStatus, PhotoExportRequest, PhotoExportItem, PhotoEncoding, PhotoFormat, PreviewApplyExport, ApplyExport, ApplyExportSummary, ApplyMode,
-        CreateImport, Import, ImportSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
+        CreateImport, Import, ImportSummary, ImportSourceKind, imgstow_application::takeout::TakeoutSummary, ImportItem, ImportLayout, ImportStatus, ImportAction, ImportItemState,
         imgstow_application::transfer::Transfer, imgstow_application::transfer::TransferRequest,
         imgstow_application::transfer::TransferSummary, imgstow_application::transfer::TransferMode,
         imgstow_application::transfer::TransferStatus,

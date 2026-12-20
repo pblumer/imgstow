@@ -154,6 +154,23 @@ impl StorageProvider for StorageRouter {
         self.filesystem.free_space(dir).await
     }
 
+    async fn detect_takeout(&self, folder: &Path) -> AppResult<crate::takeout::TakeoutSource> {
+        self.filesystem.detect_takeout(folder).await
+    }
+
+    async fn extract_takeout(
+        &self,
+        parts: &[std::path::PathBuf],
+        dest: &Path,
+        limits: crate::takeout::ExtractLimits,
+    ) -> AppResult<crate::takeout::ExtractReport> {
+        self.filesystem.extract_takeout(parts, dest, limits).await
+    }
+
+    async fn takeout_index(&self, root: &Path) -> AppResult<crate::takeout::TakeoutIndex> {
+        self.filesystem.takeout_index(root).await
+    }
+
     async fn probe_writable(&self, dir: &Path) -> AppResult<()> {
         self.filesystem.probe_writable(dir).await
     }

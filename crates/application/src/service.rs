@@ -156,6 +156,12 @@ impl App {
             Ok(count) => tracing::warn!(count, "recovered interrupted imports"),
             Err(err) => tracing::error!(error = %err, "import recovery failed"),
         }
+        // Extracted Takeout archives of imports that are over (ADR 0051).
+        match self.sweep_extracted().await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "removed extracted Takeout archives"),
+            Err(err) => tracing::warn!(error = %err, "removing extracted Takeout archives failed"),
+        }
         // Transfers: the same for copies to other storage (ADR 0049).
         match self.recover_transfers().await {
             Ok(0) => {}

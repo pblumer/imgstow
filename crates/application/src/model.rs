@@ -1275,6 +1275,17 @@ pub struct Import {
     pub library_id: LibraryId,
     pub target_root_id: StorageRootId,
     pub source: String,
+    /// A folder, or a Google Takeout export (ADR 0051).
+    pub source_kind: ImportSourceKind,
+    /// Counts of a Takeout import.
+    pub takeout: Option<crate::takeout::TakeoutSummary>,
+    /// Folder the media are read from when it is not `source`: the Google
+    /// Photos folder of an export.
+    #[serde(skip)]
+    pub media_root: Option<String>,
+    /// imgstow's folder for extracted archives, removed when the import is over.
+    #[serde(skip)]
+    pub extract_dir: Option<String>,
     pub layout: ImportLayout,
     pub status: ImportStatus,
     pub plan_job_id: Option<JobId>,
@@ -1284,6 +1295,32 @@ pub struct Import {
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
     pub summary: ImportSummary,
+}
+
+/// What an import reads from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportSourceKind {
+    #[default]
+    Folder,
+    /// A Google Takeout export: archives or an extracted folder (ADR 0051).
+    Takeout,
+}
+
+impl ImportSourceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Folder => "folder",
+            Self::Takeout => "takeout",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "folder" => Some(Self::Folder),
+            "takeout" => Some(Self::Takeout),
+            _ => None,
+        }
+    }
 }
 
 /// One file of an import, as planned and as far as it got.
