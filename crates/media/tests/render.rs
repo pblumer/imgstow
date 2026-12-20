@@ -142,6 +142,41 @@ async fn video_poster_frame_respects_rotation() {
     assert_eq!(digest(&source), before);
 }
 
+/// Every video container of the format matrix gets a poster frame, and the
+/// renderer knows the decoders of the installed FFmpeg (MED-01.3).
+#[tokio::test]
+async fn video_format_matrix_renders_poster_frames() {
+    if !have("ffmpeg") || !have("vipsthumbnail") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let r = renderer().await;
+    for (name, format) in [
+        ("video-h264.mov", MediaFormat::Mov),
+        ("video-vp9.webm", MediaFormat::Webm),
+        ("video-hevc.mkv", MediaFormat::Mkv),
+        ("video-mjpeg.avi", MediaFormat::Avi),
+        ("video-h264-10bit.mp4", MediaFormat::Mp4),
+    ] {
+        let source = fixture(name);
+        let before = digest(&source);
+        let out = dir.path().join(format!("{name}.jpg"));
+        r.render(&source, format, 32, &out).await.unwrap();
+        assert_eq!(dimensions(&out), (32, 24), "{name}");
+        assert_eq!(digest(&source), before, "{name}");
+    }
+    let out = dir.path().join("truncated.jpg");
+    assert!(matches!(
+        r.render(&fixture("video-truncated.mov"), MediaFormat::Mov, 32, &out)
+            .await,
+        Err(AppError::Unsupported(_))
+    ));
+    let decoders = r.video_decoders().expect("the decoder list is read");
+    for codec in ["h264", "hevc", "vp9", "mjpeg", "aac", "opus", "pcm_s16le"] {
+        assert!(decoders.contains(codec), "{codec}");
+    }
+}
+
 #[tokio::test]
 async fn broken_content_is_unsupported() {
     if !have("vipsthumbnail") || !have("ffmpeg") {

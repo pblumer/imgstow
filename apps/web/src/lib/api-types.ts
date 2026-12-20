@@ -221,6 +221,7 @@ export type AssetDetail = AssetSummary & ({
    * Descriptive metadata from the file or its XMP sidecar (read-only here).
    */
   title?: string | null;
+  video?: VideoInfo | null;
   video_codec?: string | null;
 });
 
@@ -1758,3 +1759,20 @@ export type ValueCount = {
   count: number;
   value: string;
 };
+
+/**
+ * Playback facts of a video for the details and the viewer.
+ */
+export type VideoInfo = {
+  /**
+   * Codecs of this video that the installed FFmpeg cannot decode (video
+   * first). Empty when every codec is decodable or the decoders are unknown.
+   */
+  missing_decoders: string[];
+  playback: VideoPlayback;
+};
+
+/**
+ * How the viewer plays a video.
+ */
+export type VideoPlayback = "original" | "converted" | "unavailable";

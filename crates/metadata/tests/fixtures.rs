@@ -169,6 +169,62 @@ async fn video_probe() {
     assert!(err.is_err());
 }
 
+/// Video format matrix (MED-01.3): container and codecs are read separately
+/// for every container imgstow catalogs; a truncated file is an error, not a
+/// crash.
+#[tokio::test]
+async fn video_format_matrix_reads_container_and_codecs() {
+    if !have("ffprobe") {
+        return;
+    }
+    let cases = [
+        (
+            "video-h264.mov",
+            MediaFormat::Mov,
+            "h264",
+            "aac",
+            Some("2021-08-14T18:05:00"),
+        ),
+        (
+            "video-vp9.webm",
+            MediaFormat::Webm,
+            "vp9",
+            "opus",
+            Some("2020-03-02T08:00:00"),
+        ),
+        ("video-hevc.mkv", MediaFormat::Mkv, "hevc", "aac", None),
+        ("video-mjpeg.avi", MediaFormat::Avi, "mjpeg", "pcm_s16le", None),
+        ("video-h264-10bit.mp4", MediaFormat::Mp4, "h264", "aac", None),
+    ];
+    for (name, format, video, audio, time) in cases {
+        let m = reader().read(&fixture(name), format).await.unwrap();
+        assert_eq!((m.width, m.height), (Some(64), Some(48)), "{name}");
+        assert!(
+            m.duration_ms.is_some_and(|d| (900..=1100).contains(&d)),
+            "{name}: {:?}",
+            m.duration_ms
+        );
+        assert_eq!(
+            (m.video_codec.as_deref(), m.audio_codec.as_deref()),
+            (Some(video), Some(audio)),
+            "{name}"
+        );
+        assert_eq!(m.capture_time.map(|t| t.local_string()).as_deref(), time, "{name}");
+    }
+    // The Apple creation date keeps its local offset.
+    let mov = reader()
+        .read(&fixture("video-h264.mov"), MediaFormat::Mov)
+        .await
+        .unwrap();
+    assert_eq!(mov.capture_time.unwrap().offset_string(), Some("+02:00".into()));
+    assert!(
+        reader()
+            .read(&fixture("video-truncated.mov"), MediaFormat::Mov)
+            .await
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn missing_tool_is_reported_not_fatal() {
     let tools = MetadataTools {

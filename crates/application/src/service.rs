@@ -890,11 +890,21 @@ impl App {
     }
 
     pub async fn get_asset(&self, id: AssetId) -> AppResult<AssetDetail> {
-        self.inner
+        let mut detail = self
+            .inner
             .catalog
             .get_asset(id)
             .await?
-            .ok_or_else(|| AppError::NotFound(format!("asset {id}")))
+            .ok_or_else(|| AppError::NotFound(format!("asset {id}")))?;
+        if detail.summary.kind == imgstow_domain::MediaKind::Video {
+            detail.video = Some(crate::video::video_info(
+                detail.summary.format,
+                detail.video_codec.as_deref(),
+                detail.audio_codec.as_deref(),
+                self.inner.renderer.video_decoders().as_ref(),
+            ));
+        }
+        Ok(detail)
     }
 
     pub async fn media_tools(&self) -> Vec<ToolStatus> {

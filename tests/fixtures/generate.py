@@ -69,6 +69,28 @@ subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x4
 subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(plain), "-c", "copy",
                 "-map_metadata", "0", "-y", str(OUT / "video-rot90.mp4")], check=True)
 plain.unlink()
+
+# Video format matrix (MED-01.3): one second of test pattern and tone per
+# container and codec pair. Container and codec are independent; the names say
+# both.
+SRC = ["-f", "lavfi", "-i", "testsrc=size=64x48:rate=10", "-f", "lavfi", "-i", "sine=d=1", "-t", "1"]
+
+
+def video(name, *codec_args):
+    subprocess.run(["ffmpeg", "-v", "error", *SRC, *codec_args, "-y", str(OUT / name)], check=True)
+
+
+video("video-h264.mov", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+      "-metadata", "com.apple.quicktime.creationdate=2021-08-14T18:05:00+0200",
+      "-movflags", "use_metadata_tags")
+video("video-vp9.webm", "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-b:v", "0", "-crf", "45",
+      "-c:a", "libopus", "-metadata", "creation_time=2020-03-02T08:00:00Z")
+video("video-hevc.mkv", "-c:v", "libx265", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
+      "-c:a", "aac")
+video("video-mjpeg.avi", "-c:v", "mjpeg", "-q:v", "20", "-c:a", "pcm_s16le", "-ar", "8000")
+video("video-h264-10bit.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-c:a", "aac")
+h264 = (OUT / "video-h264.mov").read_bytes()
+(OUT / "video-truncated.mov").write_bytes(h264[: len(h264) // 3])
 print("fixtures written to", OUT)
 
 # Descriptive metadata (LIB-04.1) written by exiftool, a widely used writer, so the

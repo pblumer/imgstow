@@ -73,6 +73,8 @@ impl RenderTools {
 pub struct MediaRenderer {
     tools: RenderTools,
     generator: String,
+    /// Codecs the installed FFmpeg decodes in software; `None` when unknown.
+    decoders: Option<std::collections::BTreeSet<String>>,
 }
 
 impl MediaRenderer {
@@ -88,7 +90,16 @@ impl MediaRenderer {
             .and_then(|v| v.split_whitespace().nth(2).map(|v| format!("ffmpeg-{v}")))
             .unwrap_or_else(|| "ffmpeg-missing".into());
         let generator = format!("imgstow-media-1;{vips};{ffmpeg}");
-        Self { tools, generator }
+        let args: Vec<OsString> = vec!["-hide_banner".into(), "-decoders".into()];
+        let decoders = process::run(&tools.ffmpeg, &args, Duration::from_secs(10))
+            .await
+            .ok()
+            .and_then(|out| probe::parse_ffmpeg_decoders(&String::from_utf8_lossy(&out.stdout)));
+        Self {
+            tools,
+            generator,
+            decoders,
+        }
     }
 
     /// Refuses images beyond the decode limits before any pixel is decoded:
@@ -378,6 +389,10 @@ impl ThumbnailRenderer for MediaRenderer {
         let image = ppm::Image::from_ppm(&bytes, 72)
             .map_err(|reason| AppError::Unsupported(format!("the picture cannot be compared: {reason}")))?;
         dhash(&image).ok_or_else(|| AppError::Unsupported("the picture cannot be compared".into()))
+    }
+
+    fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        self.decoders.clone()
     }
 
     async fn tools(&self) -> Vec<ToolStatus> {

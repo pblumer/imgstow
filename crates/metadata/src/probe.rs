@@ -194,6 +194,54 @@ pub fn parse_ffprobe(json: &str) -> Result<VideoProbe, String> {
     })
 }
 
+/// Suffixes of FFmpeg decoders that wrap hardware which may be absent; they
+/// do not count as a decoder for a codec.
+const HARDWARE_DECODERS: &[&str] = &[
+    "_cuvid",
+    "_qsv",
+    "_amf",
+    "_v4l2m2m",
+    "_mediacodec",
+    "_rkmpp",
+    "_mmal",
+    "_vaapi",
+    "_vdpau",
+    "_videotoolbox",
+    "_d3d11va",
+    "_dxva2",
+    "_vulkan",
+    "_nvdec",
+    "_oh",
+];
+
+/// Codec names with a software decoder, from `ffmpeg -hide_banner -decoders`.
+/// A line names the decoder and, when it differs, the codec in a trailing
+/// `(codec x)`. Returns `None` when the output has no decoder list.
+pub fn parse_ffmpeg_decoders(output: &str) -> Option<std::collections::BTreeSet<String>> {
+    let mut lines = output.lines().skip_while(|l| l.trim() != "------");
+    lines.next()?;
+    let mut codecs = std::collections::BTreeSet::new();
+    for line in lines {
+        let mut parts = line.split_whitespace();
+        let (Some(flags), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if flags.len() != 6 || !matches!(flags.as_bytes()[0], b'V' | b'A') {
+            continue;
+        }
+        if HARDWARE_DECODERS.iter().any(|h| name.ends_with(h)) {
+            continue;
+        }
+        let codec = line
+            .trim_end()
+            .strip_suffix(')')
+            .and_then(|l| l.rsplit_once("(codec "))
+            .map_or(name, |(_, c)| c);
+        codecs.insert(codec.to_owned());
+    }
+    (!codecs.is_empty()).then_some(codecs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +316,17 @@ mod tests {
             r#"{"streams": [{"codec_type": "video", "codec_name": "mjpeg", "width": 0, "height": 0}], "format": {}}"#;
         assert!(parse_ffprobe(zero).is_err());
         assert!(parse_ffprobe("not json").is_err());
+    }
+
+    #[test]
+    fn decoder_list_names_codecs_without_hardware_wrappers() {
+        let out = "Decoders:\n V..... = Video\n ------\n VFS..D h264                 H.264 / AVC\n \
+                   V..... libdav1d             dav1d AV1 decoder by VideoLAN (codec av1)\n \
+                   V..... hevc_cuvid           Nvidia CUVID HEVC decoder (codec hevc)\n \
+                   A....D aac                  AAC (Advanced Audio Coding)\n \
+                   S..... ass                  ASS (Advanced SSA) subtitle\n";
+        let codecs = parse_ffmpeg_decoders(out).unwrap();
+        assert_eq!(codecs.into_iter().collect::<Vec<_>>(), ["aac", "av1", "h264"]);
+        assert_eq!(parse_ffmpeg_decoders("ffmpeg: unknown option"), None);
     }
 }

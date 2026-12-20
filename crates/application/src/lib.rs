@@ -28,6 +28,7 @@ pub mod smart;
 pub mod thumbnails;
 pub mod trash;
 pub mod upload;
+pub mod video;
 pub mod watch;
 
 pub use error::{AppError, AppResult};
