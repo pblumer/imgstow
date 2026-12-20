@@ -441,9 +441,11 @@ async fn conversions_queue_cancel_fail_and_retry() {
             "video-mjpeg.avi"
         ]
     );
+    // Conversions leave no temporary files (thumbnails may still be rendering
+    // in the background; theirs are `.tmp.jpg`).
     let leftovers: Vec<_> = walk(&lib.data.path().join("cache"))
         .into_iter()
-        .filter(|p| p.to_string_lossy().contains(".tmp."))
+        .filter(|p| p.to_string_lossy().ends_with(".tmp.webm"))
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
     lib.originals_unchanged();
