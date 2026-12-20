@@ -22,6 +22,7 @@ use imgstow_application::model::ToolStatus;
 use imgstow_application::photo_export::{PhotoEncoding, PhotoFormat};
 use imgstow_application::ports::ThumbnailRenderer;
 use imgstow_application::video::{VideoPreviewRequest, conversion_time_limit, progress_from_line};
+use imgstow_application::video_export::{VideoFormat, VideoJob, VideoQuality, export_time_limit};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{MediaFormat, MediaKind};
 use imgstow_metadata::limits;
@@ -80,6 +81,8 @@ pub struct MediaRenderer {
     generator: String,
     /// Codecs the installed FFmpeg decodes in software; `None` when unknown.
     decoders: Option<std::collections::BTreeSet<String>>,
+    /// Encoders of the installed FFmpeg; `None` when unknown.
+    encoders: Option<std::collections::BTreeSet<String>>,
 }
 
 impl MediaRenderer {
@@ -100,10 +103,16 @@ impl MediaRenderer {
             .await
             .ok()
             .and_then(|out| probe::parse_ffmpeg_decoders(&String::from_utf8_lossy(&out.stdout)));
+        let args: Vec<OsString> = vec!["-hide_banner".into(), "-encoders".into()];
+        let encoders = process::run(&tools.ffmpeg, &args, Duration::from_secs(10))
+            .await
+            .ok()
+            .and_then(|out| probe::parse_ffmpeg_encoders(&String::from_utf8_lossy(&out.stdout)));
         Self {
             tools,
             generator,
             decoders,
+            encoders,
         }
     }
 
@@ -428,6 +437,129 @@ impl MediaRenderer {
     }
 }
 
+/// Largest longer edge when an export keeps the size (only rounds to even
+/// sizes, which the encoders need).
+const KEEP_SIZE_EDGE: u32 = 16_384;
+
+impl MediaRenderer {
+    /// FFmpeg arguments of an exported video: the clip (accurate seek and
+    /// duration), the recipe's turns and flips after the display rotation,
+    /// shrunk to the size asked for (never enlarged, even sizes), 8-bit 4:2:0,
+    /// the chosen codecs at a constant quality, the first sound track unless
+    /// it is left out, no metadata of the original.
+    fn export_args(file: &Path, job: &VideoJob, output: &Path, threads: usize) -> Vec<OsString> {
+        let mut input = OsString::from("file:");
+        input.push(file.as_os_str());
+        let v = &job.recipe.video;
+        let edge = job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE);
+        let mut filters: Vec<String> = video_geometry_filters(&job.recipe.geometry)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        filters.push(format!(
+            "scale=w=min({edge}\\,iw):h=min({edge}\\,ih):force_original_aspect_ratio=decrease:force_divisible_by=2"
+        ));
+        filters.push("format=yuv420p".into());
+        let filter = filters.join(",");
+        let threads = threads.to_string();
+        let max_pixels = limits::MAX_VIDEO_PIXELS.to_string();
+        let seconds = |ms: u64| format!("{}.{:03}", ms / 1000, ms % 1000);
+        let mut args: Vec<OsString> = Vec::new();
+        let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
+        push(&[
+            "-nostdin",
+            "-v",
+            "error",
+            "-nostats",
+            "-progress",
+            "pipe:1",
+            "-threads",
+            &threads,
+        ]);
+        push(&["-max_pixels", &max_pixels]);
+        if v.trim_start_ms > 0 {
+            push(&["-ss", &seconds(v.trim_start_ms)]);
+        }
+        push(&["-i"]);
+        args.push(input);
+        let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
+        if let Some(end) = v.trim_end_ms {
+            push(&["-t", &seconds(end.saturating_sub(v.trim_start_ms))]);
+        }
+        push(&["-map", "0:v:0", "-sn", "-dn", "-map_metadata", "-1", "-vf", &filter]);
+        let (crf, bitrate) = match (job.encoding.format, job.encoding.quality) {
+            (VideoFormat::Mp4H264, VideoQuality::High) => ("18", "192k"),
+            (VideoFormat::Mp4H264, VideoQuality::Medium) => ("23", "160k"),
+            (VideoFormat::Mp4H264, VideoQuality::Small) => ("28", "128k"),
+            (VideoFormat::WebmVp9, VideoQuality::High) => ("24", "160k"),
+            (VideoFormat::WebmVp9, VideoQuality::Medium) => ("32", "128k"),
+            (VideoFormat::WebmVp9, VideoQuality::Small) => ("40", "96k"),
+            (VideoFormat::WebmAv1, VideoQuality::High) => ("26", "160k"),
+            (VideoFormat::WebmAv1, VideoQuality::Medium) => ("34", "128k"),
+            (VideoFormat::WebmAv1, VideoQuality::Small) => ("42", "96k"),
+        };
+        let (video_encoder, audio_encoder) = job.encoding.format.encoders();
+        push(&["-c:v", video_encoder, "-crf", crf]);
+        match job.encoding.format {
+            VideoFormat::Mp4H264 => push(&["-preset", "medium", "-profile:v", "high", "-movflags", "+faststart"]),
+            VideoFormat::WebmVp9 => push(&["-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"]),
+            VideoFormat::WebmAv1 => push(&["-preset", "8"]),
+        }
+        if job.with_audio() {
+            push(&["-map", "0:a:0?", "-c:a", audio_encoder, "-b:a", bitrate, "-ac", "2"]);
+        } else {
+            push(&["-an"]);
+        }
+        let container = match job.encoding.format {
+            VideoFormat::Mp4H264 => "mp4",
+            VideoFormat::WebmVp9 | VideoFormat::WebmAv1 => "webm",
+        };
+        push(&["-f", container, "-y"]);
+        args.push(output.as_os_str().to_owned());
+        args
+    }
+
+    /// Checks an exported video with ffprobe: the chosen codecs, a sound
+    /// track exactly when wanted, at most the size asked for, and the clip's
+    /// length within 0.3 s or 3 %.
+    async fn check_export(&self, output: &Path, job: &VideoJob) -> AppResult<()> {
+        let args: Vec<OsString> = vec![
+            "-v".into(),
+            "error".into(),
+            "-print_format".into(),
+            "json".into(),
+            "-show_format".into(),
+            "-show_streams".into(),
+            output.as_os_str().to_owned(),
+        ];
+        let out = process::run(&self.tools.ffprobe, &args, self.tools.timeout).await?;
+        let bad = |what: String| AppError::Unsupported(format!("the exported video is not valid: {what}"));
+        let probe = probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout)).map_err(bad)?;
+        let (video, audio) = job.encoding.format.codecs();
+        if probe.video_codec.as_deref() != Some(video) {
+            return Err(bad(format!("{:?} instead of {video}", probe.video_codec)));
+        }
+        let wanted_audio = job.with_audio().then_some(audio);
+        if probe.audio_codec.as_deref() != wanted_audio {
+            return Err(bad(format!(
+                "sound {:?} instead of {wanted_audio:?}",
+                probe.audio_codec
+            )));
+        }
+        let limit = job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE);
+        if !probe.width.zip(probe.height).is_some_and(|(w, h)| w.max(h) <= limit) {
+            return Err(bad("unexpected size".into()));
+        }
+        if let (Some(expected), Some(actual)) = (job.clip_ms(), probe.duration_ms) {
+            let tolerance = 300.max(expected * 3 / 100);
+            if expected.abs_diff(actual) > tolerance {
+                return Err(bad(format!("{actual} ms instead of {expected} ms")));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl ThumbnailRenderer for MediaRenderer {
     fn generator(&self) -> String {
@@ -556,6 +688,30 @@ impl ThumbnailRenderer for MediaRenderer {
         })
         .await?;
         self.check_preview(output, request).await
+    }
+
+    async fn export_video(
+        &self,
+        file: &Path,
+        job: &VideoJob,
+        output: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
+        let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 8));
+        let args = Self::export_args(file, job, output, threads);
+        let clip = job.clip_ms();
+        process::run_cancellable(&self.tools.ffmpeg, &args, export_time_limit(clip), cancel, |line| {
+            if let Some(p) = progress_from_line(line, clip) {
+                progress(p);
+            }
+        })
+        .await?;
+        self.check_export(output, job).await
+    }
+
+    fn video_encoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        self.encoders.clone()
     }
 
     fn video_decoders(&self) -> Option<std::collections::BTreeSet<String>> {

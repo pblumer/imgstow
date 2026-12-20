@@ -979,6 +979,8 @@ pub enum ExportKind {
     Metadata,
     /// Rendered photos with their edits applied (EDIT-01).
     Photos,
+    /// Converted videos with their edits applied (VID-01.2).
+    Videos,
 }
 
 impl ExportKind {
@@ -986,12 +988,14 @@ impl ExportKind {
         match self {
             Self::Metadata => "metadata",
             Self::Photos => "photos",
+            Self::Videos => "videos",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "metadata" => Some(Self::Metadata),
             "photos" => Some(Self::Photos),
+            "videos" => Some(Self::Videos),
             _ => None,
         }
     }
@@ -1349,6 +1353,9 @@ pub enum JobKind {
     PhotoExport,
     /// An edit preset applied to many photos (ADR 0037).
     ApplyPreset,
+    /// Export of converted videos with their edits (ADR 0044); progress
+    /// counts thousandths of videos.
+    VideoExport,
 }
 
 impl JobKind {
@@ -1362,6 +1369,7 @@ impl JobKind {
             Self::Integrity => "integrity",
             Self::PhotoExport => "photo_export",
             Self::ApplyPreset => "apply_preset",
+            Self::VideoExport => "video_export",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1374,6 +1382,7 @@ impl JobKind {
             "integrity" => Some(Self::Integrity),
             "photo_export" => Some(Self::PhotoExport),
             "apply_preset" => Some(Self::ApplyPreset),
+            "video_export" => Some(Self::VideoExport),
             _ => None,
         }
     }

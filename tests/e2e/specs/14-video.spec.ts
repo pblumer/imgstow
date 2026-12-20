@@ -1,8 +1,11 @@
 // Videos (M3, ADR 0042): container and codecs decide how a video plays. A MOV
 // with H.264 plays from the original, an MKV with HEVC is converted on the
 // server into a WebM preview that the browser really plays, and a broken
-// file says why it cannot be played. Files in the folder stay untouched.
-import { cpSync, mkdirSync } from 'node:fs';
+// file says why it cannot be played. Edits are saved as recipes, and an
+// export converts the videos with their edits into a new folder (ADR 0044).
+// Files in the folder stay untouched.
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
@@ -146,6 +149,86 @@ test('a video is trimmed, turned and muted as a saved edit with undo', async () 
   await expect(viewer().locator('video')).toHaveAttribute('data-edited', 'true');
   await expect(viewer().locator('video')).toHaveAttribute('style', /rotate\(90deg\)/);
   await close();
+});
+
+const exportDialog = () => page.getByRole('dialog', { name: /^Export \d+ videos?$/ });
+
+/** Codec, width and height of each stream, and the duration in seconds. */
+function probe(file: string): { streams: { codec_name: string; width?: number; height?: number }[]; duration: number } {
+  const out = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height:format=duration', '-of', 'json', file]);
+  const info = JSON.parse(out.toString());
+  return { streams: info.streams, duration: Number(info.format.duration) };
+}
+
+/** The one export folder created in `parent` since the last call. */
+function newest(parent: string): string {
+  const folders = readdirSync(parent).filter((n) => n.startsWith('imgstow-videos-')).sort();
+  return join(parent, folders[folders.length - 1]!);
+}
+
+test('the editor exports the edited clip as a new file', async () => {
+  await open(/^video-h264\.mov/);
+  await viewer().getByRole('button', { name: 'Edit' }).click();
+  await expect(editor()).toBeVisible();
+  await editor().getByRole('button', { name: 'Export…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export 1 video' })).toBeVisible();
+  await exportDialog().getByLabel('Format').selectOption('webm_vp9');
+  await expect(exportDialog()).toContainText('Free of licence fees');
+  // A library folder is refused.
+  await exportDialog().locator('#video-export-parent').fill(join(server.media, 'Clips'));
+  await exportDialog().getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(exportDialog().getByRole('alert')).toBeVisible();
+
+  const parent = join(server.root, 'videos');
+  mkdirSync(parent);
+  await exportDialog().locator('#video-export-parent').fill(parent);
+  await exportDialog().getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(exportDialog().getByRole('status')).toContainText('1 video exported', { timeout: 60_000 });
+
+  const folder = newest(parent);
+  expect(readdirSync(folder)).toEqual(['video-h264.webm']);
+  // The clip 0.3–0.8 s, turned to portrait, without sound.
+  const info = probe(join(folder, 'video-h264.webm'));
+  expect(info.streams).toEqual([{ codec_name: 'vp9', width: 48, height: 64 }]);
+  expect(info.duration).toBeGreaterThan(0.35);
+  expect(info.duration).toBeLessThan(0.7);
+  await page.keyboard.press('Escape');
+  await expect(exportDialog()).toBeHidden();
+  await editor().getByRole('button', { name: 'Close editor' }).click();
+  await close();
+});
+
+test('the grid exports the selected videos and lists the ones it could not convert', async () => {
+  await grid().getByRole('option').first().click();
+  await page.keyboard.press('Control+a');
+  await page.getByRole('button', { name: 'Export videos…' }).click();
+  // Eleven media, four of them videos.
+  await expect(page.getByRole('dialog', { name: 'Export 4 videos' })).toBeVisible();
+  const formats = await exportDialog().getByLabel('Format').locator('option').evaluateAll((o) => o.map((e) => (e as HTMLOptionElement).value));
+  expect(formats).toContain('webm_vp9');
+  await exportDialog().getByLabel('Size').selectOption('480');
+  await exportDialog().getByLabel('Quality').selectOption('small');
+  await exportDialog().getByRole('button', { name: 'Export', exact: true }).click();
+  const result = exportDialog().getByRole('status').filter({ hasText: 'exported' });
+  await expect(result).toContainText('3 videos exported', { timeout: 90_000 });
+  await expect(result).toContainText('1 medium not exported');
+
+  const folder = newest(join(server.root, 'videos'));
+  const files = readdirSync(folder).sort();
+  expect(files.map((f) => f.replace(/\.[^.]+$/, ''))).toEqual(['video-h264', 'video-hevc', 'video-rot90']);
+  // Never enlarged: the small fixtures keep their size.
+  const hevc = probe(join(folder, files[1]!));
+  expect(hevc.streams[0]).toMatchObject({ width: 64, height: 48 });
+  // Only the failed video is tried again, with the same settings; it fails again.
+  await exportDialog().getByRole('button', { name: 'Try again: 1 video' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export 1 video' })).toBeVisible();
+  await expect(result).toContainText('0 videos exported', { timeout: 30_000 });
+  await expect(result).toContainText('1 medium not exported');
+  // The broken file is listed with its reason.
+  await page.keyboard.press('Escape');
+  await page.getByRole('contentinfo').getByRole('button', { name: /^Show problems/ }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: 'video-truncated.mov' })).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('originals are untouched', () => {

@@ -1862,6 +1862,7 @@ dependencies = [
  "imgstow-application",
  "imgstow-domain",
  "imgstow-metadata",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",

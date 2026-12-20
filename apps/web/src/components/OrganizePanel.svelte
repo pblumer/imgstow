@@ -210,6 +210,11 @@
       <button class="button small" type="button" onclick={() => app.exportPhotos()}>
         <Icon name="export" size={14} />{app.t('photoExport.open')}
       </button>
+      {#if app.targetsVideos}
+        <button class="button small" type="button" onclick={() => app.exportVideos()}>
+          <Icon name="export" size={14} />{app.t('videoExport.open')}
+        </button>
+      {/if}
       <button class="button small" type="button" onclick={() => app.choosePreset()}>
         {app.t('presets.applyMany')}
       </button>

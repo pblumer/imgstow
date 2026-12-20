@@ -285,6 +285,29 @@ impl ThumbnailRenderer for GatedRenderer {
         self.running.fetch_sub(1, SeqCst);
         outcome
     }
+    fn video_encoders(&self) -> Option<std::collections::BTreeSet<String>> {
+        self.real.video_encoders()
+    }
+    /// Writes a part of the file, reports half way and waits for a release
+    /// or a cancel.
+    async fn export_video(
+        &self,
+        _file: &Path,
+        _job: &imgstow_application::video_export::VideoJob,
+        output: &Path,
+        progress: &(dyn Fn(f32) + Send + Sync),
+        cancel: &CancellationToken,
+    ) -> AppResult<()> {
+        tokio::fs::write(output, b"partial").await.map_err(AppError::internal)?;
+        progress(0.5);
+        tokio::select! {
+            permit = self.release.acquire() => {
+                permit.unwrap().forget();
+                Ok(())
+            }
+            () = cancel.cancelled() => Err(AppError::Unavailable("ffmpeg was cancelled".into())),
+        }
+    }
     async fn tools(&self) -> Vec<imgstow_application::model::ToolStatus> {
         self.real.tools().await
     }
@@ -515,5 +538,220 @@ async fn video_edits_are_versioned_recipes() {
     );
     let plain = app.thumbnail(video, true).await.unwrap();
     assert_ne!(plain, thumb, "the unedited poster is kept apart");
+    lib.originals_unchanged();
+}
+
+async fn wait_job(app: &App, job: imgstow_domain::JobId) -> imgstow_application::model::Job {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let j = app.get_job(job).await.unwrap();
+        if j.status.is_terminal() {
+            return j;
+        }
+        assert!(Instant::now() < deadline, "job did not finish");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn ffprobe_streams(file: &Path) -> Vec<(String, u64, u64)> {
+    let out = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name,width,height",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(file)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| {
+            let mut parts = l.split(',');
+            let codec = parts.next().unwrap_or_default().to_owned();
+            let w = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            let h = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            (codec, w, h)
+        })
+        .collect()
+}
+
+/// VID-01.2 and VID-01.3: an export job converts each video with its edit
+/// into the chosen format, checks every file, lists the ones it could not
+/// convert and leaves the originals untouched; photos are left out.
+#[tokio::test]
+async fn video_exports_convert_with_the_edit_and_list_failures() {
+    use imgstow_application::video_export::{
+        VideoEncoding, VideoExportItem, VideoExportRequest, VideoFormat, VideoQuality,
+    };
+    use imgstow_domain::EditRecipe;
+    if !tools_present() {
+        return;
+    }
+    let lib = scanned(&[
+        "video-hevc.mkv",
+        "video-mjpeg.avi",
+        "video-truncated.mov",
+        "exif-full-rot6.jpg",
+    ])
+    .await;
+    let app = &lib.app;
+    let formats = app.video_formats();
+    assert!(
+        formats.iter().any(|f| f.format == VideoFormat::WebmVp9 && f.available),
+        "{formats:?}"
+    );
+    let mkv = lib.assets["video-hevc.mkv"].id;
+    let mut recipe = EditRecipe::default();
+    recipe.video.trim_start_ms = 250;
+    recipe.video.trim_end_ms = Some(750);
+    recipe.video.mute = true;
+    recipe.geometry.quarter_turns = 3;
+    app.create_edit_variant(mkv, "Clip", Some(&recipe)).await.unwrap();
+
+    let out = tempfile::tempdir().unwrap();
+    let library = app.get_asset(mkv).await.unwrap().library_id;
+    let items: Vec<VideoExportItem> = [
+        "video-hevc.mkv",
+        "video-mjpeg.avi",
+        "video-truncated.mov",
+        "exif-full-rot6.jpg",
+    ]
+    .iter()
+    .map(|n| VideoExportItem {
+        asset: lib.assets[*n].id,
+        variant: None,
+    })
+    .collect();
+    let export = app
+        .start_video_export(
+            library,
+            VideoExportRequest {
+                parent: out.path().to_str().unwrap().to_owned(),
+                items,
+                encoding: VideoEncoding {
+                    format: VideoFormat::WebmVp9,
+                    quality: VideoQuality::Small,
+                    max_edge: None,
+                    keep_audio: true,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let job = wait_job(app, export.job_id).await;
+    assert_eq!(job.status, JobStatus::CompletedWithErrors, "{job:?}");
+    assert_eq!((job.added, job.warning_count), (2, 2), "{job:?}");
+    assert_eq!(job.processed, job.discovered, "progress reaches the end");
+    let issues = app.job_issues(job.id, 10).await.unwrap();
+    let reasons: Vec<&str> = issues.iter().map(|i| i.message.as_str()).collect();
+    assert!(reasons.iter().any(|r| r.contains("video-truncated.mov")), "{reasons:?}");
+    assert!(reasons.iter().any(|r| r.contains("is a photo")), "{reasons:?}");
+
+    let export = app.get_export(export.id).await.unwrap();
+    let folder = out.path().join(&export.folder);
+    let mut names: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["video-hevc.webm", "video-mjpeg.webm"]);
+    // The edit is applied: turned, no sound; the unedited AVI keeps its sound.
+    assert_eq!(
+        ffprobe_streams(&folder.join("video-hevc.webm")),
+        [("vp9".to_owned(), 48, 64)]
+    );
+    let avi = ffprobe_streams(&folder.join("video-mjpeg.webm"));
+    assert_eq!(avi.len(), 2, "{avi:?}");
+    assert_eq!(avi[1].0, "opus");
+    lib.originals_unchanged();
+}
+
+/// VID-01.3: a running video export reports progress within a video and,
+/// when cancelled, stops the conversion and keeps nothing.
+#[tokio::test]
+async fn video_exports_report_progress_and_keep_nothing_when_cancelled() {
+    use imgstow_application::model::ExportStatus;
+    use imgstow_application::video_export::{
+        PROGRESS_PER_VIDEO, VideoEncoding, VideoExportItem, VideoExportRequest, VideoFormat, VideoQuality,
+    };
+    if !tools_present() {
+        return;
+    }
+    let gated = Arc::new(GatedRenderer {
+        real: MediaRenderer::detect(RenderTools::discover(None)).await,
+        release: tokio::sync::Semaphore::new(0),
+        running: Default::default(),
+        most_at_once: Default::default(),
+        calls: Default::default(),
+    });
+    let lib = scanned_with(&["video-hevc.mkv", "video-mjpeg.avi"], gated.clone()).await;
+    let app = &lib.app;
+    let mkv = lib.assets["video-hevc.mkv"].id;
+    let library = app.get_asset(mkv).await.unwrap().library_id;
+    let out = tempfile::tempdir().unwrap();
+    let export = app
+        .start_video_export(
+            library,
+            VideoExportRequest {
+                parent: out.path().to_str().unwrap().to_owned(),
+                items: ["video-hevc.mkv", "video-mjpeg.avi"]
+                    .iter()
+                    .map(|n| VideoExportItem {
+                        asset: lib.assets[*n].id,
+                        variant: None,
+                    })
+                    .collect(),
+                encoding: VideoEncoding {
+                    format: VideoFormat::WebmVp9,
+                    quality: VideoQuality::Medium,
+                    max_edge: None,
+                    keep_audio: true,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    // Half of the first video: a quarter of the whole export.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let job = app.get_job(export.job_id).await.unwrap();
+        assert_eq!(job.discovered, 2 * PROGRESS_PER_VIDEO);
+        if job.processed == PROGRESS_PER_VIDEO / 2 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no progress within the video: {job:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // A second export of the library waits for this one.
+    let busy = app
+        .start_video_export(
+            library,
+            VideoExportRequest {
+                parent: out.path().to_str().unwrap().to_owned(),
+                items: vec![VideoExportItem {
+                    asset: mkv,
+                    variant: None,
+                }],
+                encoding: VideoEncoding {
+                    format: VideoFormat::WebmVp9,
+                    quality: VideoQuality::Medium,
+                    max_edge: None,
+                    keep_audio: true,
+                },
+            },
+        )
+        .await;
+    assert!(matches!(busy, Err(AppError::Conflict(_))), "{busy:?}");
+
+    app.cancel_job(export.job_id).await.unwrap();
+    let job = wait_job(app, export.job_id).await;
+    assert_eq!(job.status, JobStatus::Cancelled, "{job:?}");
+    assert_eq!(job.warning_count, 0, "a cancel is not a failure");
+    assert_eq!(app.get_export(export.id).await.unwrap().status, ExportStatus::Cancelled);
+    let left: Vec<_> = std::fs::read_dir(out.path()).unwrap().collect();
+    assert!(left.is_empty(), "nothing is kept: {left:?}");
     lib.originals_unchanged();
 }

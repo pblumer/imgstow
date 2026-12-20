@@ -242,6 +242,23 @@ pub fn parse_ffmpeg_decoders(output: &str) -> Option<std::collections::BTreeSet<
     (!codecs.is_empty()).then_some(codecs)
 }
 
+/// Encoder names from `ffmpeg -hide_banner -encoders` (for example
+/// `libx264`, `libvpx-vp9`, `aac`). Returns `None` when the output has no
+/// encoder list.
+pub fn parse_ffmpeg_encoders(output: &str) -> Option<std::collections::BTreeSet<String>> {
+    let mut lines = output.lines().skip_while(|l| l.trim() != "------");
+    lines.next()?;
+    let names: std::collections::BTreeSet<String> = lines
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let flags = parts.next()?;
+            let name = parts.next()?;
+            (flags.len() == 6 && matches!(flags.as_bytes()[0], b'V' | b'A')).then(|| name.to_owned())
+        })
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,5 +345,15 @@ mod tests {
         let codecs = parse_ffmpeg_decoders(out).unwrap();
         assert_eq!(codecs.into_iter().collect::<Vec<_>>(), ["aac", "av1", "h264"]);
         assert_eq!(parse_ffmpeg_decoders("ffmpeg: unknown option"), None);
+    }
+
+    #[test]
+    fn encoder_list_names_encoders() {
+        let out = "Encoders:\n V..... = Video\n ------\n V....D libx264              libx264 H.264 (codec h264)\n \
+                   A....D aac                  AAC (Advanced Audio Coding)\n \
+                   S..... ass                  ASS subtitle\n";
+        let names = parse_ffmpeg_encoders(out).unwrap();
+        assert_eq!(names.into_iter().collect::<Vec<_>>(), ["aac", "libx264"]);
+        assert_eq!(parse_ffmpeg_encoders(""), None);
     }
 }

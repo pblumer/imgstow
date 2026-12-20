@@ -48,6 +48,8 @@ use utoipa::{Modify, OpenApi};
         routes::discard_import,
         routes::create_export,
         routes::create_photo_export,
+        routes::create_video_export,
+        routes::video_formats,
         routes::list_exports,
         routes::preview_apply_export,
         routes::apply_export,

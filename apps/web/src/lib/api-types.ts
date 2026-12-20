@@ -753,7 +753,7 @@ export type ExportId = string;
 /**
  * What an export contains.
  */
-export type ExportKind = "metadata" | "photos";
+export type ExportKind = "metadata" | "photos" | "videos";
 
 export type ExportStatus = "running" | "finished" | "failed" | "cancelled";
 
@@ -1064,7 +1064,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset" | "video_export";
 
 /**
  * Lifecycle state of a durable job.
@@ -1783,6 +1783,64 @@ export type VideoEdit = {
 };
 
 /**
+ * How a video is encoded.
+ */
+export type VideoEncoding = {
+  format: VideoFormat;
+  /**
+   * Keep the sound (default true); a recipe that removes it wins.
+   */
+  keep_audio?: boolean | null;
+  /**
+   * Longer edge in pixels after turning; `None` keeps the size. Videos are
+   * never enlarged.
+   */
+  max_edge?: number | null;
+  quality: VideoQuality;
+};
+
+/**
+ * One video to export, with the variant to apply.
+ */
+export type VideoExportItem = {
+  asset: AssetId;
+  variant?: EditVariantId | null;
+};
+
+/**
+ * What to export and how.
+ */
+export type VideoExportRequest = {
+  encoding: VideoEncoding;
+  items: VideoExportItem[];
+  /**
+   * Absolute path of an existing folder outside the library folders; the
+   * videos are written into a new folder inside it.
+   */
+  parent: string;
+};
+
+/**
+ * Container and codecs of an exported video.
+ */
+export type VideoFormat = "mp4_h264" | "webm_vp9" | "webm_av1";
+
+/**
+ * An export format and whether the installed FFmpeg can make it.
+ */
+export type VideoFormatOption = {
+  audio_codec: string;
+  available: boolean;
+  extension: string;
+  format: VideoFormat;
+  /**
+   * Encoders that are missing, when not available.
+   */
+  missing_encoders: string[];
+  video_codec: string;
+};
+
+/**
  * Playback facts of a video for the details and the viewer.
  */
 export type VideoInfo = {
@@ -1815,3 +1873,8 @@ export type VideoPreviewState = {
  * Where a converted preview stands.
  */
 export type VideoPreviewStatus = "missing" | "queued" | "converting" | "ready" | "failed";
+
+/**
+ * Quality of an exported video: a constant-quality level per codec.
+ */
+export type VideoQuality = "high" | "medium" | "small";

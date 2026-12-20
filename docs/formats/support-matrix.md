@@ -49,11 +49,18 @@ Other codecs in these containers are read when the installed FFmpeg decodes
 them; they are not covered by a fixture. A truncated or unreadable video stays
 cataloged with a placeholder and cannot be played.
 
+Every decodable video can be exported with its edit (ADR 0044) as MP4
+(H.264/AAC), WebM (VP9/Opus) or WebM (AV1/Opus), each offered only when the
+installed FFmpeg has the encoders (`libx264`/`aac`, `libvpx-vp9`/`libopus`,
+`libsvtav1`/`libopus`). The export matrix is verified for every available
+format from the MKV fixture and from the AVI fixture (muted, shrunk); a video
+that cannot be decoded is listed as not exported.
+
 ## Tests
 
 - `crates/metadata/tests/fixtures.rs`: `format_matrix_reads_size_orientation_and_capture_time`, plus the JPEG, PNG and AVIF tests.
 - `crates/media/tests/render.rs`: `format_matrix_renders_thumbnails_and_edits`, `heif_family_png_and_bracket_names`, `jpeg_orientation_is_applied_exactly_once`, `video_poster_frame_respects_rotation`, `video_format_matrix_renders_poster_frames`.
 - `crates/metadata/tests/fixtures.rs`: `video_format_matrix_reads_container_and_codecs`.
-- `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`, `converted_previews_play_what_browsers_cannot`, `conversions_queue_cancel_fail_and_retry`.
-- `crates/media/tests/render.rs`: `converted_previews_are_vp9_webm_and_can_be_cancelled`.
-- E2E `tests/e2e/specs/14-video.spec.ts`: MOV from the original, MKV converted and played in Chromium.
+- `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`, `converted_previews_play_what_browsers_cannot`, `conversions_queue_cancel_fail_and_retry`, `video_exports_convert_with_the_edit_and_list_failures`, `video_exports_report_progress_and_keep_nothing_when_cancelled`.
+- `crates/media/tests/render.rs`: `converted_previews_are_vp9_webm_and_can_be_cancelled`, `video_exports_apply_the_recipe_in_every_available_format`.
+- E2E `tests/e2e/specs/14-video.spec.ts`: MOV from the original, MKV converted and played in Chromium, export from the editor and the grid.

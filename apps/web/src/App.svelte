@@ -27,6 +27,7 @@
   import MapView from './components/MapView.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import PhotoExportDialog from './components/PhotoExportDialog.svelte';
+  import VideoExportDialog from './components/VideoExportDialog.svelte';
   import ApplyPresetDialog from './components/ApplyPresetDialog.svelte';
   import ApplyExportDialog from './components/ApplyExportDialog.svelte';
   import ScanRulesDialog from './components/ScanRulesDialog.svelte';
@@ -147,6 +148,7 @@
   <ExportDialog bind:this={exportDialog} onApply={() => applyExportDialog?.open()} />
   <ApplyExportDialog bind:this={applyExportDialog} />
   <PhotoExportDialog />
+  <VideoExportDialog />
   <ApplyPresetDialog />
   <ScanRulesDialog bind:this={rulesDialog} />
   <SettingsDialog bind:this={settings} />

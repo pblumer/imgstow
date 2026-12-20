@@ -5589,6 +5589,100 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/video-exports": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Starts an export of videos converted with their edits (trim, turns, flips,\nsound) into a chosen container and codecs, into a new folder outside the\nlibrary folders. Every file is checked with ffprobe. Originals are only\nread and never replaced.",
+        "operationId": "create_video_export",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid settings, not a folder, or inside a library folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the configured media roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An export of this library is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The installed FFmpeg cannot make the chosen format",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": [
@@ -6175,6 +6269,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/video-formats": {
+      "get": {
+        "tags": [
+          "exports"
+        ],
+        "summary": "Video export formats (container and codecs) and whether the installed\nFFmpeg can make them (VID-01.2, ADR 0044).",
+        "operationId": "video_formats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VideoFormatOption"
+                  }
                 }
               }
             }
@@ -7886,7 +8008,8 @@
         "description": "What an export contains.",
         "enum": [
           "metadata",
-          "photos"
+          "photos",
+          "videos"
         ]
       },
       "ExportStatus": {
@@ -8719,7 +8842,8 @@
           "apply_export",
           "integrity",
           "photo_export",
-          "apply_preset"
+          "apply_preset",
+          "video_export"
         ]
       },
       "JobStatus": {
@@ -10312,6 +10436,130 @@
         },
         "additionalProperties": false
       },
+      "VideoEncoding": {
+        "type": "object",
+        "description": "How a video is encoded.",
+        "required": [
+          "format",
+          "quality"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/VideoFormat"
+          },
+          "keep_audio": {
+            "type": "boolean",
+            "description": "Keep the sound (default true); a recipe that removes it wins."
+          },
+          "max_edge": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longer edge in pixels after turning; `None` keeps the size. Videos are\nnever enlarged.",
+            "minimum": 0
+          },
+          "quality": {
+            "$ref": "#/components/schemas/VideoQuality"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoExportItem": {
+        "type": "object",
+        "description": "One video to export, with the variant to apply.",
+        "required": [
+          "asset"
+        ],
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "variant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditVariantId",
+                "description": "The edit variant to apply; when absent, the most recently changed\nvariant (the unedited video when it has none)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoExportRequest": {
+        "type": "object",
+        "description": "What to export and how.",
+        "required": [
+          "parent",
+          "items",
+          "encoding"
+        ],
+        "properties": {
+          "encoding": {
+            "$ref": "#/components/schemas/VideoEncoding"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoExportItem"
+            }
+          },
+          "parent": {
+            "type": "string",
+            "description": "Absolute path of an existing folder outside the library folders; the\nvideos are written into a new folder inside it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoFormat": {
+        "type": "string",
+        "description": "Container and codecs of an exported video.",
+        "enum": [
+          "mp4_h264",
+          "webm_vp9",
+          "webm_av1"
+        ]
+      },
+      "VideoFormatOption": {
+        "type": "object",
+        "description": "An export format and whether the installed FFmpeg can make it.",
+        "required": [
+          "format",
+          "extension",
+          "video_codec",
+          "audio_codec",
+          "available",
+          "missing_encoders"
+        ],
+        "properties": {
+          "audio_codec": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/VideoFormat"
+          },
+          "missing_encoders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Encoders that are missing, when not available."
+          },
+          "video_codec": {
+            "type": "string"
+          }
+        }
+      },
       "VideoInfo": {
         "type": "object",
         "description": "Playback facts of a video for the details and the viewer.",
@@ -10376,6 +10624,15 @@
           "converting",
           "ready",
           "failed"
+        ]
+      },
+      "VideoQuality": {
+        "type": "string",
+        "description": "Quality of an exported video: a constant-quality level per codec.",
+        "enum": [
+          "high",
+          "medium",
+          "small"
         ]
       }
     },
