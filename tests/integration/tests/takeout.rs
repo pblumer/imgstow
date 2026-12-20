@@ -17,10 +17,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn tools_present() -> bool {
-    let ok = ["vipsthumbnail", "vipsheader", "exiftool"].iter().all(|t| {
-        let arg = if *t == "exiftool" { "-ver" } else { "--version" };
+    let ok = ["vipsthumbnail", "vipsheader"].iter().all(|t| {
         std::process::Command::new(t)
-            .arg(arg)
+            .arg("--version")
             .output()
             .is_ok_and(|o| o.status.success())
     });
@@ -29,7 +28,7 @@ fn tools_present() -> bool {
             std::env::var("IMGSTOW_REQUIRE_MEDIA_TOOLS").as_deref() != Ok("1"),
             "media tools are required but missing"
         );
-        eprintln!("skipping: media tools are not installed");
+        eprintln!("skipping: libvips tools are not installed");
     }
     ok
 }
