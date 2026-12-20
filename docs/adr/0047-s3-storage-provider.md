@@ -71,7 +71,10 @@ cloud metadata address.
   The test server is only built with the `test-server` feature (tests and the
   E2E example program) and never in a release. A real, authorized AWS bucket
   is not used for now (owner decision, 2026-12-20); the tests are written so
-  that one can be added.
+  that one can be added. `s3s` depends on `chrono`, which RustSec marks as
+  unmaintained (RUSTSEC-2026-0543, no vulnerability). Because the test server
+  is never shipped, `deny.toml` ignores that advisory with this reason; it is
+  removed when `s3s` drops `chrono` or the test server is replaced.
 
 ## Alternatives considered
 
