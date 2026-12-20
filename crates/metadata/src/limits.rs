@@ -19,6 +19,26 @@ pub const MAX_IMAGE_BYTES: u64 = 2 << 30;
 /// Largest video frame FFmpeg may decode (8192 × 8192).
 pub const MAX_VIDEO_PIXELS: u64 = 8192 * 8192;
 
+/// Demuxers FFmpeg may use for a cataloged video: MP4/MOV, Matroska/WebM and
+/// AVI (FFmpeg matches each name against its demuxers' name lists).
+pub const VIDEO_DEMUXERS: &str = "mov,matroska,avi";
+
+/// The input arguments (`-i` included) with which FFmpeg or ffprobe opens an
+/// untrusted video: through the `file:` protocol only, so a name starting
+/// with `-` or containing `:` is never an option or a URL and no playlist can
+/// make FFmpeg open other files or the network, and only with the demuxers of
+/// [`VIDEO_DEMUXERS`], so a file named `.mp4` whose content is a playlist, an
+/// image or anything else is refused before it is parsed (VID-01.3, T-16).
+pub fn ffmpeg_input(file: &Path) -> Vec<std::ffi::OsString> {
+    let mut input = std::ffi::OsString::from("file:");
+    input.push(file.as_os_str());
+    ["-protocol_whitelist", "file", "-format_whitelist", VIDEO_DEMUXERS, "-i"]
+        .into_iter()
+        .map(std::ffi::OsString::from)
+        .chain([input])
+        .collect()
+}
+
 /// Environment for a libvips subprocess reading a file of `format`. Each
 /// process uses at most two worker threads. Loaders that libvips marks as
 /// untrusted (ImageMagick, SVG, JPEG 2000, PPM, CSV, …) are refused, so a

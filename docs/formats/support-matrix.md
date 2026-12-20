@@ -47,7 +47,11 @@ which the installed FFmpeg has no decoder.
 
 Other codecs in these containers are read when the installed FFmpeg decodes
 them; they are not covered by a fixture. A truncated or unreadable video stays
-cataloged with a placeholder and cannot be played.
+cataloged with a placeholder and cannot be played. Other containers are not
+read, even under a video extension: FFmpeg opens videos only as local files
+with the MP4/MOV, Matroska/WebM and AVI demuxers (ADR 0046). A file named
+`.mp4` that is a playlist, a concat list, a photo, text or noise is cataloged
+and refused, and so is a video whose frames exceed 8192 × 8192 pixels.
 
 Every decodable video can be exported with its edit (ADR 0044) as MP4
 (H.264/AAC), WebM (VP9/Opus) or WebM (AV1/Opus), each offered only when the
@@ -72,4 +76,5 @@ that cannot be decoded is listed as not exported.
 - `tests/integration/tests/video.rs`: `the_format_matrix_is_played_from_originals_or_marked_for_conversion`, `converted_previews_play_what_browsers_cannot`, `conversions_queue_cancel_fail_and_retry`, `video_exports_convert_with_the_edit_and_list_failures`, `video_exports_report_progress_and_keep_nothing_when_cancelled`.
 - `crates/media/tests/render.rs`: `converted_previews_are_vp9_webm_and_can_be_cancelled`, `video_exports_apply_the_recipe_in_every_available_format`.
 - E2E `tests/e2e/specs/14-video.spec.ts`: MOV from the original, MKV converted and played in Chromium, export from the editor and the grid.
+- `crates/media/tests/robustness.rs` and `tests/integration/tests/video_robustness.rs`: hostile files and fake tools (ADR 0046).
 - `crates/metadata/src/motion.rs` unit tests, `tests/integration/tests/video.rs`: `live_and_motion_photos_are_one_medium`; E2E `tests/e2e/specs/15-motion.spec.ts`.

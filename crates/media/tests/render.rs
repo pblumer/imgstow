@@ -399,6 +399,7 @@ async fn missing_tools_are_unavailable_not_content_failures() {
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
         max_image_bytes: imgstow_metadata::limits::MAX_IMAGE_BYTES,
+        max_conversion_time: None,
     })
     .await;
     assert!(r.generator().contains("vips-missing") && r.generator().contains("ffmpeg-missing"));
@@ -461,6 +462,7 @@ async fn decompression_bombs_and_huge_files_are_refused_before_decoding() {
         timeout: std::time::Duration::from_secs(5),
         max_image_pixels: imgstow_metadata::limits::MAX_IMAGE_PIXELS,
         max_image_bytes: imgstow_metadata::limits::MAX_IMAGE_BYTES,
+        max_conversion_time: None,
     };
     let dir = tempfile::tempdir().unwrap();
     let bomb = dir.path().join("bomb.png");

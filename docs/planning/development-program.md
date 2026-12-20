@@ -35,7 +35,7 @@ Last update: 2026-12-20 (M3 plan).
 | M0 Foundation | media slice and real decode/preview demo on the target platforms as far as runners exist; deviations documented; license inventory; PoC results; tracking | **Gate met on Linux** (2026-12-17): slice verified on Arch Linux locally and in CI; macOS/Windows build and test in CI without media tools; installers and native tool bundles open (see [poc-results.md](poc-results.md)) |
 | M1 Library | 100k catalog test, existing folder unchanged, idempotent re-import, offline drive safe, start/search benchmark, E2E | **Gate met on Linux** (2026-12-18): every criterion has evidence, see [m1-exit-report.md](m1-exit-report.md); open items listed there |
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
-| M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | In Progress (plan below) |
+| M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | Planned |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
@@ -197,7 +197,7 @@ preview/render golden tests, format matrix, real export file. Order:
 M2 exit report: [m2-exit-report.md](m2-exit-report.md) (two gate tests added while
 closing: restart of the server between edits, preview equals export).
 
-### M3 plan (current)
+### M3 plan (done)
 
 Gate (specification §15): original unchanged, decode/probe/output validated,
 cancel/retry/resource tests. Order:
@@ -229,8 +229,14 @@ cancel/retry/resource tests. Order:
    trash), pairs found again after each scan and import; Motion Photos read
    from their XMP and checked for an MP4 at the announced place, the video
    copied into the cache on first play; «Live» badge, «Play motion» (`m`).
-6. Robustness (VID-01.3): tests for cancel, time limits, retries, resource limits,
-   broken and hostile files with real and fake tools; M3 exit report.
+6. DONE — Robustness (VID-01.3, ADR 0046): FFmpeg and ffprobe open videos only
+   as local files with the demuxers of the cataloged containers; hostile files
+   (empty, noise, text, a photo, playlists and concat lists naming other files,
+   frames beyond the pixel limit, names that look like options or URLs) with the
+   real tools; fake tools that hang, crash, flood their output, lie about
+   success or report nonsense progress; an export stuck in FFmpeg stopped at its
+   time limit and retried. M3 exit report:
+   [m3-exit-report.md](m3-exit-report.md).
 
 ## Requirements
 
@@ -302,7 +308,7 @@ cancel/retry/resource tests. Order:
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Verified: originals played when browsers support container and codecs, converted WebM/VP9 previews otherwise or when the browser fails (ADR 0042) |
 | VID-01.2 | Trim, rotate, convert, export | M3 | | Verified: trim, turn, flip and mute as versioned recipes with editor and live preview (ADR 0043); export into MP4/H.264, WebM/VP9 or WebM/AV1 as offered by the installed FFmpeg, with size, quality and sound (ADR 0044) |
-| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | In Progress: probe/poster with argument lists and timeouts; preview conversion with progress, cancel, proportional time limit, thread/pixel/size limits, one at a time, ffprobe check, retry (ADR 0042); export conversion with progress, cancel (nothing kept), thirty-fold time limit, thread and pixel limits, ffprobe check of codecs, sound, size and duration, retry of failed videos (ADR 0044); robustness suite open (M3 step 6) |
+| VID-01.3 | ffmpeg/ffprobe via argument lists, cancel, timeout, resource limits, verified output | M0–M3 | | Verified: probe/poster with argument lists and timeouts; preview conversion with progress, cancel, proportional time limit, thread/pixel/size limits, one at a time, ffprobe check, retry (ADR 0042); export conversion with progress, cancel (nothing kept), thirty-fold time limit, thread and pixel limits, ffprobe check of codecs, sound, size and duration, retry of failed videos (ADR 0044); every FFmpeg/ffprobe input guarded (local file, allowed demuxers only, ADR 0046); robustness suite with hostile files and fake tools (M3 step 6) |
 
 ### Storage (§8)
 
