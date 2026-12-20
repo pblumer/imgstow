@@ -1057,6 +1057,13 @@ impl CatalogRepository for SqliteCatalog {
         crate::edits::list(&self.pool, asset).await
     }
 
+    async fn edit_variant(
+        &self,
+        variant: imgstow_domain::EditVariantId,
+    ) -> AppResult<Option<imgstow_application::edit::EditVariant>> {
+        crate::edits::by_id(&self.pool, variant).await
+    }
+
     async fn create_edit_variant(
         &self,
         asset: AssetId,

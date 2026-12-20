@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { autoTone, flip, neutralRecipe, normalize, presetFileName, rotate, SLIDERS, withLook, withSlider } from './recipe';
+import {
+  autoTone,
+  clipRange,
+  flip,
+  formatClipTime,
+  neutralRecipe,
+  neutralVideoRecipe,
+  normalize,
+  normalizeVideo,
+  presetFileName,
+  rotate,
+  SLIDERS,
+  videoTransform,
+  withLook,
+  withSlider,
+  withTrim,
+} from './recipe';
 
 describe('recipes in the editor', () => {
   it('fill every section from a sparse server recipe', () => {
@@ -71,5 +87,41 @@ describe('presets', () => {
   it('get safe file names', () => {
     expect(presetFileName('Warm & soft')).toBe('Warm-soft.imgstow-preset.json');
     expect(presetFileName('«»')).toBe('preset.imgstow-preset.json');
+  });
+});
+
+describe('video recipes', () => {
+  it('read the video part and default it', () => {
+    const r = normalizeVideo({ version: 1, video: { trim_start_ms: 500, trim_end_ms: null, mute: true } });
+    expect(r.video).toEqual({ trim_start_ms: 500, trim_end_ms: null, mute: true });
+    expect(normalizeVideo(null)).toEqual(neutralVideoRecipe());
+  });
+
+  it('keep trims inside the video and at least 100 ms long', () => {
+    let r = withTrim(neutralVideoRecipe(), 'start', 2500, 10_000);
+    expect(r.video.trim_start_ms).toBe(2500);
+    r = withTrim(r, 'end', 2550, 10_000);
+    expect(r.video.trim_end_ms).toBe(2600);
+    r = withTrim(r, 'start', 9000, 10_000);
+    expect(r.video.trim_start_ms).toBe(2500);
+    r = withTrim(r, 'end', 12_000, 10_000);
+    expect(r.video.trim_end_ms).toBeNull();
+    r = withTrim(r, 'start', -5, 10_000);
+    expect(r.video.trim_start_ms).toBe(0);
+    expect(clipRange(withTrim(r, 'end', 4000, 10_000), 10_000)).toEqual({ start: 0, end: 4 });
+  });
+
+  it('show turns and flips as CSS, flips after the turn', () => {
+    const r = neutralVideoRecipe();
+    expect(videoTransform(r)).toBe('none');
+    r.geometry.quarter_turns = 1;
+    r.geometry.flip_horizontal = true;
+    expect(videoTransform(r)).toBe('scaleX(-1) rotate(90deg)');
+  });
+
+  it('format clip times', () => {
+    expect(formatClipTime(0)).toBe('0:00.0');
+    expect(formatClipTime(61_250)).toBe('1:01.2');
+    expect(formatClipTime(3_723_400)).toBe('1:02:03.4');
   });
 });

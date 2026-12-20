@@ -15,6 +15,7 @@
   import StatusBar from './components/StatusBar.svelte';
   import Viewer from './components/Viewer.svelte';
   import Editor from './components/Editor.svelte';
+  import VideoEditor from './components/VideoEditor.svelte';
   import TopBar from './components/TopBar.svelte';
   import ViewHeader from './components/ViewHeader.svelte';
   import AlbumDialog from './components/AlbumDialog.svelte';
@@ -134,6 +135,7 @@
     <StatusBar onIssues={(job) => void issues?.open(job)} onHistory={() => void history?.open()} />
     <Viewer />
     <Editor />
+    <VideoEditor />
   </div>
   <AddFolderDialog bind:this={addFolder} />
   <AlbumDialog bind:this={albumDialog} />

@@ -255,6 +255,8 @@ pub trait CatalogRepository: Send + Sync {
 
     // Edit variants (EDIT-01, CAT-06, ADR 0034).
     async fn edit_variants(&self, asset: AssetId) -> AppResult<Vec<crate::edit::EditVariant>>;
+    async fn edit_variant(&self, variant: imgstow_domain::EditVariantId)
+    -> AppResult<Option<crate::edit::EditVariant>>;
     /// Fails with a conflict when the name is taken or `max_variants` exist.
     async fn create_edit_variant(
         &self,

@@ -12,6 +12,9 @@
 //! * `crop`: normalised coordinates (0 … 1) of the frame after rotation,
 //!   flips and straightening, so it stays valid at any resolution.
 //! * curve points: input and output 0 … 1 on the display (sRGB) scale.
+//! * `video`: trim times in milliseconds of the original's timeline (VID-01.2).
+//!   Videos use only `video`, quarter turns and flips; the other parts are for
+//!   photos and stay neutral for videos (checked where the medium is known).
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -20,6 +23,8 @@ use utoipa::ToSchema;
 pub const RECIPE_VERSION: u32 = 1;
 /// Most points in one curve.
 pub const MAX_CURVE_POINTS: usize = 16;
+/// Shortest clip a trim may leave, in milliseconds.
+pub const MIN_CLIP_MS: u64 = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +41,9 @@ pub struct EditRecipe {
     pub curves: Curves,
     #[serde(default)]
     pub detail: Detail,
+    /// Video edits; absent (and not written) for photos.
+    #[serde(default, skip_serializing_if = "VideoEdit::is_neutral")]
+    pub video: VideoEdit,
 }
 
 impl Default for EditRecipe {
@@ -47,7 +55,26 @@ impl Default for EditRecipe {
             color: Color::default(),
             curves: Curves::default(),
             detail: Detail::default(),
+            video: VideoEdit::default(),
         }
+    }
+}
+
+/// Edits that only videos have (VID-01.2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct VideoEdit {
+    /// The clip starts here (milliseconds from the start of the original).
+    pub trim_start_ms: u64,
+    /// The clip ends here; `None` keeps the end of the original.
+    pub trim_end_ms: Option<u64>,
+    /// Leave the sound out.
+    pub mute: bool,
+}
+
+impl VideoEdit {
+    pub fn is_neutral(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -139,6 +166,8 @@ pub enum RecipeError {
     Crop,
     #[error("curve {0}: at most {MAX_CURVE_POINTS} points with increasing x between 0 and 1")]
     Curve(&'static str),
+    #[error("the trimmed clip must end at least {MIN_CLIP_MS} ms after it starts")]
+    Trim,
 }
 
 impl EditRecipe {
@@ -198,13 +227,33 @@ impl EditRecipe {
                 return Err(RecipeError::Curve(name));
             }
         }
+        let v = &self.video;
+        if v.trim_end_ms
+            .is_some_and(|end| end < v.trim_start_ms.saturating_add(MIN_CLIP_MS))
+        {
+            return Err(RecipeError::Trim);
+        }
         Ok(())
+    }
+
+    /// True when only the parts a video can use are set: trim, sound, quarter
+    /// turns and flips.
+    pub fn fits_video(&self) -> bool {
+        let neutral = Self::default();
+        let g = &self.geometry;
+        g.straighten == 0.0
+            && g.crop.is_none()
+            && self.light == neutral.light
+            && self.color == neutral.color
+            && self.detail == neutral.detail
+            && self.curves == neutral.curves
     }
 
     /// True when the recipe changes nothing (the "edited" criterion).
     pub fn is_identity(&self) -> bool {
         let neutral = Self::default();
         self.geometry == neutral.geometry
+            && self.video.is_neutral()
             && self.light == neutral.light
             && self.color == neutral.color
             && self.detail == neutral.detail
@@ -285,5 +334,30 @@ mod tests {
         assert!(r.is_identity());
         r.color.black_and_white = true;
         assert!(!r.is_identity());
+    }
+
+    #[test]
+    fn video_edits_are_checked_and_not_written_for_photos() {
+        let photo = serde_json::to_string(&EditRecipe::default()).unwrap();
+        assert!(!photo.contains("video"), "{photo}");
+        let mut r = EditRecipe::default();
+        r.video.trim_start_ms = 500;
+        assert!(!r.is_identity());
+        r.validate().unwrap();
+        r.video.trim_end_ms = Some(550);
+        assert_eq!(r.validate(), Err(RecipeError::Trim));
+        r.video.trim_end_ms = Some(600);
+        r.validate().unwrap();
+        let back: EditRecipe = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
+        assert_eq!(back, r);
+        assert!(r.fits_video());
+        r.geometry.quarter_turns = 1;
+        r.geometry.flip_horizontal = true;
+        assert!(r.fits_video());
+        r.light.exposure = 0.5;
+        assert!(!r.fits_video());
+        let muted: EditRecipe = serde_json::from_str(r#"{"version":1,"video":{"mute":true}}"#).unwrap();
+        assert!(!muted.is_identity());
+        assert!(serde_json::from_str::<EditRecipe>(r#"{"version":1,"video":{"speed":2}}"#).is_err());
     }
 }

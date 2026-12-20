@@ -1123,11 +1123,10 @@ export class AppState {
     this.viewer = null;
   }
 
-  /** The photo open in the editor (EDIT-01), above the viewer. */
+  /** The medium open in the editor (EDIT-01; videos VID-01.2), above the viewer. */
   editor = $state.raw<AssetSummary | null>(null);
 
   openEditor(asset: AssetSummary): void {
-    if (asset.kind === 'video') return;
     this.editor = asset;
   }
 

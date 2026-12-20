@@ -12,7 +12,7 @@ pub mod path;
 pub mod search;
 pub mod time;
 
-pub use edit::{EditRecipe, RECIPE_VERSION, RecipeError};
+pub use edit::{EditRecipe, MIN_CLIP_MS, RECIPE_VERSION, RecipeError, VideoEdit};
 pub use filter::{FilterError, ScanFilter};
 pub use ids::{
     AlbumId, AssetId, EditPresetId, EditVariantId, ExportId, ImportId, JobId, LibraryId, LocationId, SmartAlbumId,

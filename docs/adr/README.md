@@ -49,6 +49,7 @@ corrections are fine.
 | [0040](0040-map-view-and-tile-consent.md) | Map view with an offline outline and tiles only after consent | Accepted |
 | [0041](0041-property-tests-for-untrusted-parsers.md) | Property tests for parsers of untrusted input | Accepted |
 | [0042](0042-video-playback-and-converted-previews.md) | Video playback from originals or converted previews | Accepted |
+| [0043](0043-video-edits-in-the-recipe.md) | Video edits as part of the edit recipe | Accepted |
 
 Template:
 

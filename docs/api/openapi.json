@@ -7649,6 +7649,10 @@
             "format": "int32",
             "description": "Format version; see [`RECIPE_VERSION`].",
             "minimum": 0
+          },
+          "video": {
+            "$ref": "#/components/schemas/VideoEdit",
+            "description": "Video edits; absent (and not written) for photos."
           }
         },
         "additionalProperties": false
@@ -10278,6 +10282,35 @@
             "type": "string"
           }
         }
+      },
+      "VideoEdit": {
+        "type": "object",
+        "description": "Edits that only videos have (VID-01.2).",
+        "properties": {
+          "mute": {
+            "type": "boolean",
+            "description": "Leave the sound out.",
+            "default": false
+          },
+          "trim_end_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The clip ends here; `None` keeps the end of the original.",
+            "default": null,
+            "minimum": 0
+          },
+          "trim_start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The clip starts here (milliseconds from the start of the original).",
+            "default": 0,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "VideoInfo": {
         "type": "object",

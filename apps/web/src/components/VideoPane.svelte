@@ -3,18 +3,91 @@
   // browser supports its container and codecs; otherwise, or when the browser
   // fails on it, a converted preview is made on the server (progress, cancel,
   // retry) and played. A video that cannot be decoded shows its poster and
-  // the reason.
+  // the reason. An edited video (VID-01.2) plays its clip only, turned,
+  // flipped and muted as its recipe says.
   import { previewUrl, videoPreviewUrl, videoUrl } from '../lib/api';
   import type { AssetSummary, VideoPreviewState } from '../lib/api-types';
+  import { clipRange, normalizeVideo, videoTransform, type VideoRecipe } from '../lib/recipe';
   import { app } from '../lib/state.svelte';
 
   type Props = {
     asset: AssetSummary;
     label: string;
-    autoplay: boolean;
-    onended: () => void;
+    autoplay?: boolean;
+    onended?: () => void;
+    /** The edit to show; when absent, the medium's own shown edit is loaded. */
+    recipe?: VideoRecipe | null;
+    /** The playing element, for the editor's controls. */
+    element?: HTMLVideoElement | null;
   };
-  let { asset, label, autoplay, onended }: Props = $props();
+  let {
+    asset,
+    label,
+    autoplay = false,
+    onended = () => {},
+    recipe = undefined,
+    element = $bindable(null),
+  }: Props = $props();
+
+  /** The edit shown when none is passed: the most recently changed edited variant. */
+  let ownRecipe = $state.raw<VideoRecipe | null>(null);
+  $effect(() => {
+    const id = asset.id;
+    const token = asset.edit;
+    ownRecipe = null;
+    if (recipe !== undefined || !token) return;
+    let alive = true;
+    void app.api
+      .editVariants(id)
+      .then((variants) => {
+        const shown = variants
+          .filter((v) => v.edited)
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id))[0];
+        if (alive) ownRecipe = shown ? normalizeVideo(shown.recipe) : null;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
+  const edit = $derived(recipe === undefined ? ownRecipe : recipe);
+  let duration = $state(0);
+  const clip = $derived(edit && duration ? clipRange(edit, duration * 1000) : null);
+  const sideways = $derived(!!edit && edit.geometry.quarter_turns % 2 === 1);
+  let boxW = $state(0);
+  let boxH = $state(0);
+  let videoW = $state(0);
+  let videoH = $state(0);
+  /** A video turned sideways is shrunk only when it would not fit its box. */
+  const fit = $derived.by(() => {
+    if (!sideways || !boxW || !boxH || !videoW || !videoH) return 1;
+    return Math.min(1, boxW / videoH, boxH / videoW);
+  });
+  const transform = $derived(edit ? `${videoTransform(edit)}${fit !== 1 ? ` scale(${fit})` : ''}` : 'none');
+
+  /**
+   * Stops at the clip's end. `timeupdate` comes only every quarter second or
+   * so, too coarse for short clips; every frame is checked while playing.
+   */
+  function watchClipEnd(video: HTMLVideoElement) {
+    const check = () => {
+      if (video.paused || !clip) return;
+      // A clip ending with the video ends by itself (`ended`).
+      if (clip.end < video.duration - 0.05 && video.currentTime >= clip.end) {
+        video.pause();
+        video.currentTime = clip.end;
+        onended();
+        return;
+      }
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  }
+
+  function keepInClip(video: HTMLVideoElement) {
+    if (!clip) return;
+    if (video.currentTime < clip.start - 0.01 || video.currentTime >= clip.end - 0.01) video.currentTime = clip.start;
+  }
 
   const POLL_MS = 700;
 
@@ -104,16 +177,31 @@
   }
 </script>
 
+<div class="box" bind:clientWidth={boxW} bind:clientHeight={boxH}></div>
 {#if mode.kind === 'original' || mode.kind === 'converted'}
   {#key mode.kind}
-    <!-- svelte-ignore a11y_media_has_caption -->
     <video
+      bind:this={element}
+      bind:clientWidth={videoW}
+      bind:clientHeight={videoH}
       src={mode.kind === 'original' ? videoUrl(asset.id) : videoPreviewUrl(asset.id)}
       poster={previewUrl(asset.id)}
       controls
       {autoplay}
+      muted={edit?.video.mute ?? false}
+      style:transform
       aria-label={label}
       data-playback={mode.kind}
+      data-edited={edit ? 'true' : undefined}
+      data-clip={clip ? `${clip.start}-${clip.end}` : undefined}
+      onloadedmetadata={(e) => {
+        duration = e.currentTarget.duration;
+        keepInClip(e.currentTarget);
+      }}
+      onplay={(e) => {
+        keepInClip(e.currentTarget);
+        watchClipEnd(e.currentTarget);
+      }}
       {onended}
       onerror={() => {
         // The browser cannot play the original after all: convert it.
@@ -149,6 +237,14 @@
 {/if}
 
 <style>
+  .box {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  video {
+    transition: transform 0.15s ease-out;
+  }
   video,
   .poster {
     max-width: 100%;
