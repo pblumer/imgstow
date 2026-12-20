@@ -155,6 +155,14 @@
           {/each}
         </ul>
       </dd>
+      <dt>{app.t('offline.details')}</dt>
+      <dd>
+        {detail.offline.stored
+          ? app.t('offline.stored')
+          : detail.offline.pinned
+            ? app.t('offline.waiting')
+            : app.t('offline.no')}
+      </dd>
     </dl>
   {/if}
 </aside>

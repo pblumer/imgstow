@@ -295,10 +295,11 @@ impl App {
             Ok(recipe) => recipe,
             Err(reason) => return Ok(Err(format!("'{name}': {reason}"))),
         };
-        let Some((root, relative, _, format)) = self.inner.catalog.readable_location(item.asset).await? else {
+        let Some(original) = self.readable(item.asset).await? else {
             return Ok(Err(format!("'{name}' has no reachable copy")));
         };
-        let source = match self.inner.storage.local_file(&root, &relative).await {
+        let format = original.format;
+        let source = match self.original_file(item.asset, &original).await {
             Ok(path) => path,
             Err(err) => return Ok(Err(format!("'{name}' cannot be read ({err})"))),
         };

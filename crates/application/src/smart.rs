@@ -31,9 +31,10 @@ pub enum LocationRule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OnlineRule {
-    /// At least one present copy on a storage root that is not offline.
+    /// At least one present copy on a storage root that is not offline, or
+    /// an offline copy (ADR 0050).
     Online,
-    /// No such copy: every copy is on an offline root or missing.
+    /// Neither: every copy is on an offline root or missing.
     Offline,
 }
 

@@ -310,6 +310,8 @@ pub struct AssetDetail {
     pub tags: Vec<String>,
     /// Albums containing this medium.
     pub albums: Vec<AlbumId>,
+    /// Whether it is kept offline (ADR 0050).
+    pub offline: crate::offline::OfflineState,
 }
 
 /// Restricts a timeline to one folder of a storage root.
@@ -395,6 +397,22 @@ pub struct TimelineFilter {
     pub search: Option<SearchTerms>,
     /// Only media with a GPS position in this area (map view, LIB-02.6).
     pub area: Option<GeoArea>,
+    /// Only media on this kind of storage (STO-03, ADR 0050).
+    pub storage: Option<StorageFilter>,
+}
+
+/// Where media are kept, for the storage filter of the timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageFilter {
+    /// A present copy in a folder (local disk, external drive, NAS mount).
+    Local,
+    /// A present copy in object storage (S3).
+    Remote,
+    /// The original is in the offline store.
+    OfflineCopy,
+    /// No copy can be read now and there is no offline copy.
+    Unreachable,
 }
 
 impl TimelineFilter {
@@ -411,6 +429,7 @@ impl TimelineFilter {
             && self.rule.is_none()
             && !self.trash
             && self.search.is_none()
+            && self.storage.is_none()
             && self.area.is_none()
     }
 }
@@ -1384,6 +1403,8 @@ pub enum JobKind {
     VideoExport,
     /// Media copied or moved to other storage (ADR 0049).
     Transfer,
+    /// Originals of pinned media copied into the offline store (ADR 0050).
+    OfflineSync,
 }
 
 impl JobKind {
@@ -1399,6 +1420,7 @@ impl JobKind {
             Self::ApplyPreset => "apply_preset",
             Self::VideoExport => "video_export",
             Self::Transfer => "transfer",
+            Self::OfflineSync => "offline_sync",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
@@ -1413,6 +1435,7 @@ impl JobKind {
             "apply_preset" => Some(Self::ApplyPreset),
             "video_export" => Some(Self::VideoExport),
             "transfer" => Some(Self::Transfer),
+            "offline_sync" => Some(Self::OfflineSync),
             _ => None,
         }
     }

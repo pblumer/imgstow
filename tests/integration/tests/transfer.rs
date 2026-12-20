@@ -271,6 +271,32 @@ async fn copies_to_s3_keep_the_asset_and_its_sidecar() {
     let local = e.storage.local_file(&root, &path).await.unwrap();
     assert_eq!(std::fs::read(local).unwrap(), b"photo a");
 
+    // From the bucket into a managed folder (the folder copy is offline, so
+    // the bucket is the source): downloaded, checked, placed.
+    let managed_dir = e.data.path().join("managed");
+    let managed = e
+        .app
+        .add_managed_folder(e.library, managed_dir.to_str().unwrap())
+        .await
+        .unwrap()
+        .id;
+    let back = e
+        .run(TransferRequest {
+            assets: vec![ids["a.jpg"]],
+            from_root: None,
+            target: managed,
+            mode: TransferMode::Copy,
+        })
+        .await;
+    assert_eq!(
+        (back.summary.committed, back.summary.failed),
+        (1, 0),
+        "{:?}",
+        back.summary
+    );
+    assert_eq!(std::fs::read(managed_dir.join("2024/a.jpg")).unwrap(), b"photo a");
+    assert_eq!(e.app.get_asset(ids["a.jpg"]).await.unwrap().locations.len(), 3);
+
     // Wrong requests.
     let refused = e
         .app

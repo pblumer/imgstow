@@ -181,18 +181,17 @@ impl App {
     /// which moves hashes of flat areas by several bits. Takes a render slot
     /// like a thumbnail, so the background work never crowds out the grid.
     async fn photo_hash(&self, asset: AssetId) -> AppResult<u64> {
-        let (root, relative, _, format) = self
-            .inner
-            .catalog
-            .readable_location(asset)
+        let original = self
+            .readable(asset)
             .await?
             .ok_or_else(|| AppError::Unavailable("no reachable copy of this photo".into()))?;
-        let file = self.inner.storage.local_file(&root, &relative).await?;
+        let format = original.format;
+        let file = self.original_file(asset, &original).await?;
         let scratch = self
             .inner
             .config
             .cache_dir
-            .join(root.library_id.to_string())
+            .join(original.library.to_string())
             .join("similar");
         let _permit = self
             .inner

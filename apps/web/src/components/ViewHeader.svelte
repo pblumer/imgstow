@@ -2,7 +2,7 @@
   // Title of the current view: "All media" or the folder breadcrumb, plus the
   // subfolder switch for folder views.
   import { app } from '../lib/state.svelte';
-  import type { KindFilter, TimelineOrder } from '../lib/api-types';
+  import type { KindFilter, StorageFilter, TimelineOrder } from '../lib/api-types';
   import { MARK_FILTERS, type MarkFilter } from '../lib/organize';
   import { GROUP_BY, type GroupBy } from '../lib/timeline';
   import { crumbs } from '../lib/tree';
@@ -32,6 +32,11 @@
       : '',
   );
   const album = $derived(app.view.kind === 'album' ? app.album(app.view.album) : undefined);
+  const STORAGE_FILTERS: StorageFilter[] = ['local', 'remote', 'offline_copy', 'unreachable'];
+  const albumOffline = $derived(!!album && !!app.offline?.pinned_albums.includes(album.id));
+  $effect(() => {
+    if (album && app.offline === null) void app.loadOffline();
+  });
   const albumFolders = $derived(album ? albumPath(app.albums, album.id).slice(0, -1) : []);
 
   const folderId = $derived(app.view.kind === 'folder' ? app.view.folder : null);
@@ -56,6 +61,17 @@
     >
       <Icon name="more" size={16} />
     </button>
+    {#if album.kind === 'album'}
+      <button
+        class="button quiet small"
+        type="button"
+        aria-pressed={albumOffline}
+        title={app.t('offline.albumHint')}
+        onclick={() => void app.pinOffline(!albumOffline, [album.id])}
+      >
+        <Icon name="cloud" size={14} />{app.t('offline.album')}
+      </button>
+    {/if}
   {:else if smart}
     <h1>{smart.name}</h1>
     <button
@@ -145,6 +161,22 @@
         <option value="all">{app.t('view.kindAll')}</option>
         <option value="photos">{app.t('view.kindPhotos')}</option>
         <option value="videos">{app.t('view.kindVideos')}</option>
+      </select>
+    </label>
+    <label>
+      <span class="visually-hidden">{app.t('view.storage')}</span>
+      <select
+        aria-label={app.t('view.storage')}
+        value={app.storage ?? 'all'}
+        onchange={(e) => {
+          const v = e.currentTarget.value;
+          void app.setStorage(v === 'all' ? null : (v as StorageFilter));
+        }}
+      >
+        <option value="all">{app.t('view.storageAll')}</option>
+        {#each STORAGE_FILTERS as s (s)}
+          <option value={s}>{app.t(`view.storage.${s}`)}</option>
+        {/each}
       </select>
     </label>
     <label>

@@ -6,6 +6,7 @@
 
 pub mod edits;
 pub mod error;
+pub mod offline;
 pub mod openapi;
 pub mod presets;
 pub mod routes;
@@ -185,6 +186,10 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/transfers/{transfer_id}", get(transfers::get_transfer))
         .route("/transfers/{transfer_id}/start", post(transfers::start_transfer))
         .route("/transfers/{transfer_id}/discard", post(transfers::discard_transfer))
+        .route("/libraries/{library_id}/offline", get(offline::offline_status))
+        .route("/libraries/{library_id}/offline/pins", post(offline::pin_offline))
+        .route("/libraries/{library_id}/offline/sync", post(offline::sync_offline))
+        .route("/libraries/{library_id}/storage-usage", get(offline::storage_usage))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))
         .route("/jobs/{job_id}/cancel", post(routes::cancel_job))

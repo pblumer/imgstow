@@ -52,6 +52,10 @@ use utoipa::{Modify, OpenApi};
         crate::transfers::get_transfer,
         crate::transfers::start_transfer,
         crate::transfers::discard_transfer,
+        crate::offline::offline_status,
+        crate::offline::pin_offline,
+        crate::offline::sync_offline,
+        crate::offline::storage_usage,
         routes::create_export,
         routes::create_photo_export,
         routes::create_video_export,
@@ -157,6 +161,9 @@ use utoipa::{Modify, OpenApi};
         imgstow_application::transfer::Transfer, imgstow_application::transfer::TransferRequest,
         imgstow_application::transfer::TransferSummary, imgstow_application::transfer::TransferMode,
         imgstow_application::transfer::TransferStatus,
+        imgstow_application::offline::OfflinePinRequest, imgstow_application::offline::OfflineStatus,
+        imgstow_application::offline::OfflineState, imgstow_application::offline::RootUsage,
+        imgstow_application::ports::StorageUsage, imgstow_application::model::StorageFilter,
     )),
     modifiers(&SessionCookie),
     tags(
@@ -169,6 +176,7 @@ use utoipa::{Modify, OpenApi};
         (name = "edits", description = "Edit variants of photos with undo and redo, and edit presets (EDIT-01)"),
         (name = "imports", description = "Imports into managed folders (plan, copy, journal)"),
         (name = "transfers", description = "Copies and moves of media to other storage (plan, copy, journal)"),
+        (name = "offline", description = "Offline copies of pinned media and measured storage usage"),
         (name = "exports", description = "Metadata exports (JSON, CSV, XMP sidecars, manifest)"),
     )
 )]

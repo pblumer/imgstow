@@ -7,9 +7,11 @@ use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, ExportId, ImportId, JobId, JobStatus, LibraryId, LocationId,
     MediaFormat, RelativeMediaPath, SmartAlbumId, StorageRootId, TransferId,
 };
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
+use utoipa::ToSchema;
 
 /// Relational catalog: the authoritative view of libraries, assets and jobs.
 #[async_trait]
@@ -242,6 +244,31 @@ pub trait CatalogRepository: Send + Sync {
         path: &RelativeMediaPath,
         except: Option<ImportId>,
     ) -> AppResult<bool>;
+
+    // ----- offline copies (ADR 0050) -------------------------------------------------
+
+    /// Pins (`pinned`) or unpins media and albums of a library. Ids of other
+    /// libraries are ignored; albums must be albums, not album folders.
+    async fn set_offline_pins(
+        &self,
+        library: LibraryId,
+        assets: &[AssetId],
+        albums: &[AlbumId],
+        pinned: bool,
+    ) -> AppResult<()>;
+    /// Pinned media not in the trash, of one library or of all: pinned
+    /// directly, in a pinned album, or the video of such a Live Photo.
+    async fn offline_wanted(&self, library: Option<LibraryId>) -> AppResult<Vec<crate::offline::OfflineWanted>>;
+    async fn pinned_albums(&self, library: LibraryId) -> AppResult<Vec<AlbumId>>;
+    async fn libraries_with_pins(&self) -> AppResult<Vec<LibraryId>>;
+    async fn offline_state(&self, asset: AssetId) -> AppResult<crate::offline::OfflineState>;
+    /// Library, SHA-256 and format of an asset whose original is in the
+    /// offline store.
+    async fn offline_original(&self, asset: AssetId) -> AppResult<Option<(LibraryId, String, MediaFormat)>>;
+    async fn record_offline_copy(&self, sha256: &str, size_bytes: u64) -> AppResult<()>;
+    async fn forget_offline_copy(&self, sha256: &str) -> AppResult<()>;
+    /// SHA-256 of every original in the offline store.
+    async fn offline_copies(&self) -> AppResult<Vec<String>>;
 
     // ----- transfers (ADR 0049) ------------------------------------------------------
 
@@ -754,6 +781,12 @@ pub trait StorageProvider: Send + Sync {
 
     /// Sets up a new managed root in object storage: its place must be empty
     /// and writable; the identity marker is written (ADR 0048).
+    /// Requests and bytes measured for a root since the start (STO-03), for
+    /// providers that count them.
+    fn usage(&self, _root: &StorageRoot) -> Option<StorageUsage> {
+        None
+    }
+
     async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
         Err(AppError::Unsupported(format!(
             "'{}' cannot be set up as managed storage here",
@@ -966,4 +999,12 @@ pub trait ThumbnailRenderer: Send + Sync {
     }
     /// Availability of the external tools this renderer relies on.
     async fn tools(&self) -> Vec<ToolStatus>;
+}
+
+/// Requests to a storage and bytes moved, measured since the start.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct StorageUsage {
+    pub requests: u64,
+    pub bytes_downloaded: u64,
+    pub bytes_uploaded: u64,
 }

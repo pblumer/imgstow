@@ -2991,6 +2991,15 @@
             }
           },
           {
+            "name": "storage",
+            "in": "query",
+            "description": "Only media on this kind of storage, or with an offline copy (ADR 0050).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StorageFilter"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next_cursor` of the previous page.",
@@ -4528,6 +4537,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "storage",
+            "in": "query",
+            "description": "Only media on this kind of storage, or with an offline copy (ADR 0050).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StorageFilter"
+            }
           }
         ],
         "responses": {
@@ -4546,6 +4564,158 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/offline": {
+      "get": {
+        "tags": [
+          "offline"
+        ],
+        "summary": "What is kept offline in a library and how much of it is stored.",
+        "operationId": "offline_status",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/offline/pins": {
+      "post": {
+        "tags": [
+          "offline"
+        ],
+        "summary": "Pins or unpins media and albums for offline use; the offline store is\nbrought up to date in the background (job `offline_sync`).",
+        "operationId": "pin_offline",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflinePinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing chosen, or too many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/offline/sync": {
+      "post": {
+        "tags": [
+          "offline"
+        ],
+        "summary": "Brings the offline store up to date now, for example after the storage of\npinned media is reachable again.",
+        "operationId": "sync_offline",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineStatus"
                 }
               }
             }
@@ -5132,6 +5302,53 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/storage-usage": {
+      "get": {
+        "tags": [
+          "offline"
+        ],
+        "summary": "Requests and bytes measured per storage root since the start (object\nstorage only).",
+        "operationId": "storage_usage",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RootUsage"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/tags": {
       "get": {
         "tags": [
@@ -5321,6 +5538,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "storage",
+            "in": "query",
+            "description": "Only media on this kind of storage, or with an offline copy (ADR 0050).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StorageFilter"
             }
           }
         ],
@@ -7186,7 +7412,8 @@
               "keywords",
               "locations",
               "tags",
-              "albums"
+              "albums",
+              "offline"
             ],
             "properties": {
               "albums": {
@@ -7294,6 +7521,10 @@
                 "format": "int64",
                 "description": "Length of the video inside a Motion Photo.",
                 "minimum": 0
+              },
+              "offline": {
+                "$ref": "#/components/schemas/OfflineState",
+                "description": "Whether it is kept offline (ADR 0050)."
               },
               "orientation": {
                 "type": [
@@ -9311,7 +9542,8 @@
           "photo_export",
           "apply_preset",
           "video_export",
-          "transfer"
+          "transfer",
+          "offline_sync"
         ]
       },
       "JobStatus": {
@@ -9714,6 +9946,133 @@
           "embedded"
         ]
       },
+      "OfflinePinRequest": {
+        "type": "object",
+        "description": "Pins or unpins media and albums for offline use.",
+        "required": [
+          "pinned"
+        ],
+        "properties": {
+          "albums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumId"
+            },
+            "description": "Albums: every medium in them, also media added later."
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "`true` to keep them offline, `false` to stop."
+          }
+        }
+      },
+      "OfflineState": {
+        "type": "object",
+        "description": "Whether a medium is kept offline.",
+        "required": [
+          "pinned",
+          "stored"
+        ],
+        "properties": {
+          "pinned": {
+            "type": "boolean",
+            "description": "Pinned itself, or in a pinned album (or the video of a pinned Live Photo)."
+          },
+          "stored": {
+            "type": "boolean",
+            "description": "Its original is in the offline store."
+          }
+        }
+      },
+      "OfflineStatus": {
+        "type": "object",
+        "description": "What is kept offline in a library, and how much of it is stored.",
+        "required": [
+          "pinned_media",
+          "pinned_albums",
+          "stored_media",
+          "stored_bytes",
+          "on_this_disk",
+          "waiting_media",
+          "waiting_bytes",
+          "unreachable_media"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free space on the disk of the offline store, where known.",
+            "minimum": 0
+          },
+          "last_sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Job",
+                "description": "The last sync of this library."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on_this_disk": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pinned media already on the disk of the offline store (no copy needed).",
+            "minimum": 0
+          },
+          "pinned_albums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlbumId"
+            },
+            "description": "Pinned albums."
+          },
+          "pinned_media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pinned media, directly or through a pinned album (with Live Photo videos).",
+            "minimum": 0
+          },
+          "stored_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "stored_media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pinned media with a copy in the offline store.",
+            "minimum": 0
+          },
+          "unreachable_media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, media without a reachable copy right now.",
+            "minimum": 0
+          },
+          "waiting_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "waiting_media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pinned media still to be stored.",
+            "minimum": 0
+          }
+        }
+      },
       "OnlineRule": {
         "type": "string",
         "description": "Whether an original can be read now.",
@@ -10021,6 +10380,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "RootUsage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StorageUsage"
+          },
+          {
+            "type": "object",
+            "required": [
+              "root_id",
+              "display_name"
+            ],
+            "properties": {
+              "display_name": {
+                "type": "string"
+              },
+              "root_id": {
+                "$ref": "#/components/schemas/StorageRootId"
+              }
+            }
+          }
+        ],
+        "description": "Requests and bytes measured for one storage root since the start."
       },
       "RuleMatch": {
         "type": "object",
@@ -10520,6 +10902,16 @@
         },
         "additionalProperties": false
       },
+      "StorageFilter": {
+        "type": "string",
+        "description": "Where media are kept, for the storage filter of the timeline.",
+        "enum": [
+          "local",
+          "remote",
+          "offline_copy",
+          "unreachable"
+        ]
+      },
       "StorageRoot": {
         "type": "object",
         "required": [
@@ -10596,6 +10988,32 @@
         "type": "string",
         "format": "uuid",
         "description": "Identifier of a storage root (a referenced folder, later a bucket prefix)."
+      },
+      "StorageUsage": {
+        "type": "object",
+        "description": "Requests to a storage and bytes moved, measured since the start.",
+        "required": [
+          "requests",
+          "bytes_downloaded",
+          "bytes_uploaded"
+        ],
+        "properties": {
+          "bytes_downloaded": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "bytes_uploaded": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "SystemInfo": {
         "type": "object",
@@ -11435,6 +11853,10 @@
     {
       "name": "transfers",
       "description": "Copies and moves of media to other storage (plan, copy, journal)"
+    },
+    {
+      "name": "offline",
+      "description": "Offline copies of pinned media and measured storage usage"
     },
     {
       "name": "exports",

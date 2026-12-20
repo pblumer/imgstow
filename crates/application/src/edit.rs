@@ -128,15 +128,12 @@ impl App {
             )));
         }
         let inner = &self.inner;
-        let (root, relative, _, format) = inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let original = self.require_readable(asset).await?;
+        let format = original.format;
         if format.kind() == MediaKind::Video {
             return Err(AppError::Unsupported("videos cannot be edited yet".into()));
         }
-        let source = inner.storage.local_file(&root, &relative).await?;
+        let source = self.original_file(asset, &original).await?;
         let dir = inner.config.cache_dir.join("edit-previews");
         tokio::fs::create_dir_all(&dir).await.map_err(AppError::internal)?;
         let output = dir.join(format!("{}.jpg", JobId::new()));

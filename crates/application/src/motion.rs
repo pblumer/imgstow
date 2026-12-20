@@ -23,18 +23,14 @@ impl App {
         if length > MAX_MOTION_VIDEO_BYTES {
             return Err(AppError::Unsupported("the video inside the photo is too large".into()));
         }
-        let (root, relative, sha256, _) = self
-            .inner
-            .catalog
-            .readable_location(asset)
-            .await?
-            .ok_or_else(|| AppError::Unavailable("no reachable copy of this asset".into()))?;
+        let original = self.require_readable(asset).await?;
+        let sha256 = original.sha256.clone();
         if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(AppError::internal("catalog contains an invalid content hash"));
         }
-        let output = self.cache_file(root.library_id, &sha256, &format!("{sha256}-motion.mp4"));
+        let output = self.cache_file(original.library, &sha256, &format!("{sha256}-motion.mp4"));
         if tokio::fs::metadata(&output).await.ok().map(|m| m.len()) != Some(length) {
-            let source = self.inner.storage.local_file(&root, &relative).await?;
+            let source = self.original_file(asset, &original).await?;
             let target = output.clone();
             tokio::task::spawn_blocking(move || extract(&source, length, &target))
                 .await

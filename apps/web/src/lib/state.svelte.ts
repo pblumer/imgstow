@@ -3,6 +3,9 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, mergeJobs, upsertJob, type TimelineQuery } from './api';
 import type {
+  OfflineStatus,
+  RootUsage,
+  StorageFilter,
   AssetDetail,
   AssetSummary,
   PhotoExportItem,
@@ -123,6 +126,8 @@ export class AppState {
   kind = $state<KindFilter | null>(null);
   /** Minimum stars (0 = any) and mark filter; per session like the kind filter. */
   minRating = $state(0);
+  /** Storage filter of the timeline (ADR 0050). */
+  storage = $state<StorageFilter | null>(null);
   mark = $state<MarkFilter>('all');
   /** Text in the search field, and the search the timeline shows (debounced). */
   searchInput = $state('');
@@ -459,6 +464,7 @@ export class AppState {
 
   async openLibrary(id: string): Promise<void> {
     this.libraryId = id;
+    this.offline = null;
     this.view = { kind: 'all' };
     this.trees = {};
     this.resetTimeline();
@@ -542,6 +548,61 @@ export class AppState {
   async integrityReport(job: string): Promise<IntegrityReport | null> {
     try {
       return await this.api.integrityReport(job);
+    } catch {
+      return null;
+    }
+  }
+
+  // ----- offline copies (ADR 0050) ---------------------------------------------
+
+  /** What is kept offline in the current library; loaded on demand. */
+  offline = $state.raw<OfflineStatus | null>(null);
+
+  async loadOffline(): Promise<OfflineStatus | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const status = await this.api.offlineStatus(library);
+      if (library === this.libraryId) this.offline = status;
+      return status;
+    } catch (err) {
+      this.error = this.describeError(err);
+      return null;
+    }
+  }
+
+  /** Keeps the selection (or the given albums) offline, or stops it. */
+  async pinOffline(pinned: boolean, albums: string[] = []): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    const assets = albums.length > 0 ? [] : this.targets().map((t) => t.id);
+    if (assets.length === 0 && albums.length === 0) return;
+    try {
+      this.offline = await this.api.pinOffline(library, { assets, albums, pinned });
+      this.followJobs();
+      const focused = this.detail?.id;
+      if (focused) await this.refreshDetail(focused);
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  async syncOffline(): Promise<void> {
+    const library = this.libraryId;
+    if (!library) return;
+    try {
+      this.offline = await this.api.syncOffline(library);
+      this.followJobs();
+    } catch (err) {
+      this.error = this.describeError(err);
+    }
+  }
+
+  async loadStorageUsage(): Promise<RootUsage[] | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      return await this.api.storageUsage(library);
     } catch {
       return null;
     }
@@ -635,12 +696,13 @@ export class AppState {
       trash: view.kind === 'trash',
       search: this.search || null,
       area: view.kind === 'place' ? view.area : null,
+      storage: this.storage,
     };
   }
 
   /** True when any filter or a search narrows the current view. */
   get filtering(): boolean {
-    return this.kind !== null || this.minRating > 0 || this.mark !== 'all' || this.search !== '';
+    return this.kind !== null || this.minRating > 0 || this.mark !== 'all' || this.search !== '' || this.storage !== null;
   }
 
   /** Typing in the search field: the timeline follows after a short pause. */
@@ -668,6 +730,13 @@ export class AppState {
     await this.reloadAssets();
   }
 
+  async setStorage(value: StorageFilter | null): Promise<void> {
+    if (value === this.storage) return;
+    this.storage = value;
+    this.resetTimeline();
+    await this.reloadAssets();
+  }
+
   async setMark(value: MarkFilter): Promise<void> {
     if (value === this.mark) return;
     this.mark = value;
@@ -685,6 +754,7 @@ export class AppState {
 
   async clearFilters(): Promise<void> {
     this.kind = null;
+    this.storage = null;
     this.minRating = 0;
     this.mark = 'all';
     this.searchInput = '';

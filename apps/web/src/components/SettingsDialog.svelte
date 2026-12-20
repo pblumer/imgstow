@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isActive } from '../lib/api';
-  import type { IntegrityReport, MetricsReport, Timing } from '../lib/api-types';
+  import type { IntegrityReport, MetricsReport, RootUsage, Timing } from '../lib/api-types';
   import { formatBytes, formatMs } from '../lib/format';
   import { app } from '../lib/state.svelte';
   import { LOCALES, type Locale } from '../lib/messages';
@@ -34,6 +34,20 @@
       count: num.format(t.count),
     });
   }
+
+  let usage = $state<RootUsage[] | null | undefined>(undefined);
+  const offlineSync = $derived(app.jobs.find((j) => j.kind === 'offline_sync'));
+  const offlineKey = $derived(offlineSync && !isActive(offlineSync) ? `${offlineSync.id}:${offlineSync.status}` : null);
+
+  async function loadOffline() {
+    const [, u] = await Promise.all([app.loadOffline(), app.loadStorageUsage()]);
+    usage = u;
+  }
+
+  // A sync finished: show the new state.
+  $effect(() => {
+    if (offlineKey && usage !== undefined) void loadOffline();
+  });
 
   let verifyContent = $state(false);
   let report = $state<IntegrityReport | null | undefined>(undefined);
@@ -148,6 +162,52 @@
         <dd>{metrics.memory_peak_bytes == null ? app.t('perf.none') : formatBytes(app.locale, metrics.memory_peak_bytes)}</dd>
       </dl>
       <button class="button quiet small" type="button" onclick={() => void loadMetrics()}>{app.t('perf.refresh')}</button>
+    {/if}
+  </details>
+  <details
+    class="perf"
+    aria-label={app.t('offline.title')}
+    ontoggle={(e) => {
+      if (e.currentTarget.open) void loadOffline();
+    }}
+  >
+    <summary>{app.t('offline.title')}</summary>
+    <p class="lead">{app.t('offline.lead')}</p>
+    {#if app.offline}
+      {@const o = app.offline}
+      <ul class="offline" role="status">
+        <li>{app.t('offline.pinned', { count: num.format(o.pinned_media) })}</li>
+        <li>{app.t('offline.storedValue', { count: num.format(o.stored_media), bytes: formatBytes(app.locale, o.stored_bytes) })}</li>
+        {#if o.on_this_disk > 0}<li>{app.t('offline.onDisk', { count: num.format(o.on_this_disk) })}</li>{/if}
+        {#if o.waiting_media > 0}
+          <li>{app.t('offline.waitingValue', { count: num.format(o.waiting_media), bytes: formatBytes(app.locale, o.waiting_bytes) })}</li>
+        {/if}
+        {#if o.unreachable_media > 0}<li>{app.t('offline.unreachable', { count: num.format(o.unreachable_media) })}</li>{/if}
+        {#if o.free_bytes != null}<li>{app.t('offline.free', { bytes: formatBytes(app.locale, o.free_bytes) })}</li>{/if}
+      </ul>
+      <button
+        class="button small"
+        type="button"
+        disabled={!!offlineSync && isActive(offlineSync)}
+        onclick={() => void app.syncOffline()}>{app.t('offline.sync')}</button
+      >
+    {/if}
+    <h3>{app.t('offline.usage')}</h3>
+    {#if usage && usage.length > 0}
+      <dl>
+        {#each usage as u (u.root_id)}
+          <dt>{u.display_name}</dt>
+          <dd>
+            {app.t('offline.usageValue', {
+              requests: num.format(u.requests),
+              down: formatBytes(app.locale, u.bytes_downloaded),
+              up: formatBytes(app.locale, u.bytes_uploaded),
+            })}
+          </dd>
+        {/each}
+      </dl>
+    {:else if usage}
+      <p class="lead">{app.t('offline.usageNone')}</p>
     {/if}
   </details>
   <details class="perf" aria-label={app.t('integrity.title')}>

@@ -177,3 +177,42 @@ test('a whole folder is copied, and what is there already is left out', async ()
   await transfer.getByRole('button', { name: 'Close' }).last().click();
   await expect(count(page)).toHaveText('11 items');
 });
+
+test('a photo from the bucket is kept offline and found with the storage filter', async () => {
+  // ADR 0050: pinned media are copied to this computer and checked.
+  const grid = page.locator('[role="listbox"][aria-multiselectable="true"]');
+  await grid.getByRole('option', { name: /^boat\.mp4/ }).first().click();
+  const details = page.getByRole('complementary', { name: 'Details' });
+  await expect(details).toContainText('Not kept offline');
+  await details.getByRole('button', { name: 'Keep offline' }).click();
+  await expect(details).toContainText('Kept offline, stored on this computer', { timeout: 30_000 });
+  await expect(details.getByRole('button', { name: 'Stop keeping offline' })).toBeVisible();
+
+  const storage = page.getByRole('combobox', { name: 'Storage' });
+  await storage.selectOption({ label: 'Kept offline' });
+  // Offline copies go by content: the same video imported from the card
+  // earlier is readable offline too.
+  await expect(count(page)).toHaveText('2 items');
+  await expect(grid.getByRole('option', { name: /^lake\.jpg/ })).toHaveCount(0);
+  await storage.selectOption({ label: 'In buckets' });
+  await expect(grid.getByRole('option', { name: /^boat\.mp4/ }).first()).toBeVisible();
+  await storage.selectOption({ label: 'All storage' });
+  await expect(count(page)).toHaveText('11 items');
+
+  // The settings show what is stored and the measured traffic per bucket.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const offline = settings.getByRole('group', { name: 'Offline copies and storage' });
+  await offline.locator('summary').click();
+  await expect(offline.getByRole('status')).toContainText('Pinned: 1 media');
+  await expect(offline.getByRole('status')).toContainText('Stored: 1');
+  await expect(offline).toContainText('requests');
+  await expect(offline).toContainText('downloaded');
+  await page.keyboard.press('Escape');
+
+  // Stop: the copy goes, the medium stays.
+  await grid.getByRole('option', { name: /^boat\.mp4/ }).first().click();
+  await details.getByRole('button', { name: 'Stop keeping offline' }).click();
+  await expect(details).toContainText('Not kept offline');
+  await expect(count(page)).toHaveText('11 items');
+});

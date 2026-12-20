@@ -888,6 +888,8 @@ pub struct TimelineQuery {
     /// Only media with a GPS position in this area: `south,west,north,east`
     /// in degrees (`west` greater than `east` crosses the 180° meridian).
     pub area: Option<String>,
+    /// Only media on this kind of storage, or with an offline copy (ADR 0050).
+    pub storage: Option<imgstow_application::model::StorageFilter>,
 }
 
 impl TimelineQuery {
@@ -929,6 +931,7 @@ impl TimelineQuery {
         Ok(TimelineFilter {
             area,
             search,
+            storage: self.storage,
             folder,
             kind: self.kind,
             order: self.order.unwrap_or_default(),

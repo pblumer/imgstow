@@ -17,6 +17,7 @@ pub mod map;
 pub mod metrics;
 pub mod model;
 pub mod motion;
+pub mod offline;
 pub mod photo_export;
 pub mod ports;
 pub mod preset;

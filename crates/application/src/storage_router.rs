@@ -194,6 +194,10 @@ impl StorageProvider for StorageRouter {
         self.root(root)?.prepare_managed_root(root).await
     }
 
+    fn usage(&self, root: &StorageRoot) -> Option<crate::ports::StorageUsage> {
+        self.root(root).ok()?.usage(root)
+    }
+
     async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>> {
         self.root(target)?.staged_sha256(target, staging).await
     }
