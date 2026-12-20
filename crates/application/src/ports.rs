@@ -5,7 +5,7 @@ use crate::model::*;
 use async_trait::async_trait;
 use imgstow_domain::{
     AccessMode, AlbumId, AlbumName, AssetId, Availability, ExportId, ImportId, JobId, JobStatus, LibraryId, LocationId,
-    MediaFormat, RelativeMediaPath, SmartAlbumId, StorageRootId,
+    MediaFormat, RelativeMediaPath, SmartAlbumId, StorageRootId, TransferId,
 };
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -234,13 +234,72 @@ pub trait CatalogRepository: Send + Sync {
     /// An asset of the library with this content, if any (duplicate check).
     async fn asset_with_content(&self, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>>;
     /// Whether a path is taken in a storage root: by a cataloged file (same
-    /// collision key) or reserved by an unfinished import item of another import.
+    /// collision key), or reserved by an unfinished import item of another
+    /// import or by an unfinished transfer.
     async fn target_taken(
         &self,
         root: StorageRootId,
         path: &RelativeMediaPath,
         except: Option<ImportId>,
     ) -> AppResult<bool>;
+
+    // ----- transfers (ADR 0049) ------------------------------------------------------
+
+    /// One source per selected medium that is not in the trash: the readable
+    /// copy to transfer (present, root not offline, not on the target; local
+    /// folders first) and whether the target holds a copy already. Selected
+    /// Live Photos bring their video along.
+    async fn transfer_sources(
+        &self,
+        library: LibraryId,
+        target: StorageRootId,
+        assets: Option<&[AssetId]>,
+        from_root: Option<StorageRootId>,
+    ) -> AppResult<Vec<crate::transfer::TransferSource>>;
+    /// Stores a planned transfer with its items in one transaction.
+    async fn insert_transfer(
+        &self,
+        transfer: &crate::transfer::Transfer,
+        items: &[crate::transfer::TransferItem],
+    ) -> AppResult<()>;
+    async fn get_transfer(&self, id: TransferId) -> AppResult<Option<crate::transfer::Transfer>>;
+    /// Newest first.
+    async fn list_transfers(&self, library: LibraryId, limit: u32) -> AppResult<Vec<crate::transfer::Transfer>>;
+    async fn transfers_with_status(
+        &self,
+        status: crate::transfer::TransferStatus,
+    ) -> AppResult<Vec<crate::transfer::Transfer>>;
+    /// Sets the status; `job` is kept unless given.
+    async fn set_transfer_status(
+        &self,
+        id: TransferId,
+        status: crate::transfer::TransferStatus,
+        job: Option<JobId>,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    /// Items still to work on, by `seq` after `after`: planned, staged and
+    /// published ones, and for a move committed ones (source not cleaned yet).
+    async fn pending_transfer_items(
+        &self,
+        id: TransferId,
+        after: Option<u64>,
+        limit: u32,
+    ) -> AppResult<Vec<crate::transfer::TransferItem>>;
+    async fn set_transfer_item_state(
+        &self,
+        id: TransferId,
+        seq: u64,
+        state: crate::transfer::TransferItemState,
+        message: Option<&str>,
+    ) -> AppResult<()>;
+    async fn retarget_transfer_item(&self, id: TransferId, seq: u64, target: &RelativeMediaPath) -> AppResult<()>;
+    /// Adds the published copy as a location of the item's asset (verified
+    /// now) and marks the item committed, in one transaction.
+    async fn commit_transfer_item(&self, id: TransferId, seq: u64, location: &NewLocation, job: JobId)
+    -> AppResult<()>;
+    /// Removes the moved source's location and marks the item cleaned, in one
+    /// transaction.
+    async fn clean_transfer_item(&self, id: TransferId, seq: u64, source: LocationId) -> AppResult<()>;
 
     /// Smart albums of a library, sorted by name.
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>>;

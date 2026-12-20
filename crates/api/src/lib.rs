@@ -10,6 +10,7 @@ pub mod openapi;
 pub mod presets;
 pub mod routes;
 pub mod security;
+pub mod transfers;
 pub mod uploads;
 mod web;
 
@@ -177,6 +178,13 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/imports/{import_id}/items", get(routes::import_items))
         .route("/imports/{import_id}/start", post(routes::start_import))
         .route("/imports/{import_id}/discard", post(routes::discard_import))
+        .route(
+            "/libraries/{library_id}/transfers",
+            get(transfers::list_transfers).post(transfers::create_transfer),
+        )
+        .route("/transfers/{transfer_id}", get(transfers::get_transfer))
+        .route("/transfers/{transfer_id}/start", post(transfers::start_transfer))
+        .route("/transfers/{transfer_id}/discard", post(transfers::discard_transfer))
         .route("/folders/{folder_id}/tree", get(routes::folder_tree))
         .route("/jobs/{job_id}", get(routes::get_job))
         .route("/jobs/{job_id}/cancel", post(routes::cancel_job))

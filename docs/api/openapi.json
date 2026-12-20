@@ -5362,6 +5362,125 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/transfers": {
+      "get": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Recent transfers of a library, newest first (discarded ones are left out).",
+        "operationId": "list_transfers",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Transfer"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Plans copying or moving media to a managed folder or managed S3 storage.\nNothing is copied yet; the summary says how many media and bytes, and how\nmany are on the target already or have no readable copy.",
+        "operationId": "create_transfer",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No selection, or the target is not managed storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The target is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/trash": {
       "post": {
         "tags": [
@@ -6166,6 +6285,167 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MetricsReport"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}": {
+      "get": {
+        "tags": [
+          "transfers"
+        ],
+        "operationId": "get_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TransferId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/discard": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Drops a transfer that is not copying. Copies made so far stay.",
+        "operationId": "discard_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TransferId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The transfer is copying or over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/start": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Starts a planned transfer, or continues a cancelled or interrupted one.",
+        "operationId": "start_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TransferId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not planned, the target is busy or too small",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The target is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -9030,7 +9310,8 @@
           "integrity",
           "photo_export",
           "apply_preset",
-          "video_export"
+          "video_export",
+          "transfer"
         ]
       },
       "JobStatus": {
@@ -10490,6 +10771,182 @@
           }
         }
       },
+      "Transfer": {
+        "type": "object",
+        "required": [
+          "id",
+          "library_id",
+          "target_root_id",
+          "mode",
+          "status",
+          "created_at",
+          "summary"
+        ],
+        "properties": {
+          "copy_job_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TransferId"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TransferMode"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TransferStatus"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TransferSummary"
+          },
+          "target_root_id": {
+            "$ref": "#/components/schemas/StorageRootId"
+          }
+        }
+      },
+      "TransferId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a transfer: media copied or moved to other storage (ADR 0049)."
+      },
+      "TransferMode": {
+        "type": "string",
+        "description": "Whether the source is kept.",
+        "enum": [
+          "copy",
+          "move"
+        ]
+      },
+      "TransferRequest": {
+        "type": "object",
+        "description": "What to transfer where.",
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetId"
+            },
+            "description": "Selected media (Live Photo videos follow their photo). Leave empty with\n`from_root`."
+          },
+          "from_root": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageRootId",
+                "description": "Every medium with a copy in this storage root."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TransferMode"
+          },
+          "target": {
+            "$ref": "#/components/schemas/StorageRootId",
+            "description": "A managed folder or managed S3 storage."
+          }
+        }
+      },
+      "TransferStatus": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "copying",
+          "finished",
+          "discarded"
+        ]
+      },
+      "TransferSummary": {
+        "type": "object",
+        "description": "Counts of a transfer.",
+        "required": [
+          "media",
+          "bytes",
+          "committed",
+          "cleaned",
+          "kept",
+          "skipped",
+          "failed",
+          "already_there",
+          "unavailable"
+        ],
+        "properties": {
+          "already_there": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Selected media on the target already (not copied again).",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "cleaned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Moved: source deleted.",
+            "minimum": 0
+          },
+          "committed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Copies in the catalog (moved ones included).",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Moved, but the source was kept.",
+            "minimum": 0
+          },
+          "media": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Media to copy and their size.",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unavailable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Selected media without a readable copy (offline or missing).",
+            "minimum": 0
+          }
+        }
+      },
       "TrashRequest": {
         "type": "object",
         "required": [
@@ -10974,6 +11431,10 @@
     {
       "name": "imports",
       "description": "Imports into managed folders (plan, copy, journal)"
+    },
+    {
+      "name": "transfers",
+      "description": "Copies and moves of media to other storage (plan, copy, journal)"
     },
     {
       "name": "exports",

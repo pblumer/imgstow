@@ -20,6 +20,7 @@ mod presets;
 mod repo;
 mod similar;
 mod smart;
+mod transfers;
 mod trash;
 
 use imgstow_application::{AppError, AppResult};

@@ -1070,7 +1070,7 @@ export type JobItemIssue = {
   severity: IssueSeverity;
 };
 
-export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset" | "video_export";
+export type JobKind = "scan" | "import_plan" | "import" | "export" | "apply_export" | "integrity" | "photo_export" | "apply_preset" | "video_export" | "transfer";
 
 /**
  * Lifecycle state of a durable job.
@@ -1747,6 +1747,80 @@ export type ToolStatus = {
   detail?: string | null;
   name: string;
   version?: string | null;
+};
+
+export type Transfer = {
+  copy_job_id?: JobId | null;
+  created_at: string;
+  id: TransferId;
+  library_id: LibraryId;
+  message?: string | null;
+  mode: TransferMode;
+  status: TransferStatus;
+  summary: TransferSummary;
+  target_root_id: StorageRootId;
+};
+
+/**
+ * Identifier of a transfer: media copied or moved to other storage (ADR 0049).
+ */
+export type TransferId = string;
+
+/**
+ * Whether the source is kept.
+ */
+export type TransferMode = "copy" | "move";
+
+/**
+ * What to transfer where.
+ */
+export type TransferRequest = {
+  /**
+   * Selected media (Live Photo videos follow their photo). Leave empty with
+   * `from_root`.
+   */
+  assets?: AssetId[] | null;
+  from_root?: StorageRootId | null;
+  mode?: TransferMode | null;
+  /**
+   * A managed folder or managed S3 storage.
+   */
+  target: StorageRootId;
+};
+
+export type TransferStatus = "planned" | "copying" | "finished" | "discarded";
+
+/**
+ * Counts of a transfer.
+ */
+export type TransferSummary = {
+  /**
+   * Selected media on the target already (not copied again).
+   */
+  already_there: number;
+  bytes: number;
+  /**
+   * Moved: source deleted.
+   */
+  cleaned: number;
+  /**
+   * Copies in the catalog (moved ones included).
+   */
+  committed: number;
+  failed: number;
+  /**
+   * Moved, but the source was kept.
+   */
+  kept: number;
+  /**
+   * Media to copy and their size.
+   */
+  media: number;
+  skipped: number;
+  /**
+   * Selected media without a readable copy (offline or missing).
+   */
+  unavailable: number;
 };
 
 export type TrashRequest = {

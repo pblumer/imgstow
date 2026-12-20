@@ -73,6 +73,10 @@ id_type!(SmartAlbumId, "Identifier of a smart album (a saved rule).");
 id_type!(ImportId, "Identifier of an import (plan and copy of a source folder).");
 id_type!(UploadId, "Identifier of a browser upload (files staged for an import).");
 id_type!(ExportId, "Identifier of a metadata export.");
+id_type!(
+    TransferId,
+    "Identifier of a transfer: media copied or moved to other storage (ADR 0049)."
+);
 id_type!(EditVariantId, "Identifier of an edit variant of an asset.");
 id_type!(EditPresetId, "Identifier of an edit preset.");
 

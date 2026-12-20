@@ -282,6 +282,12 @@
       <Icon name="export" size={16} />
       {app.t('export.open')}
     </button>
+    {#if app.managedFolders.length > 0}
+      <button class="button quiet add" type="button" onclick={() => app.transfer(true)}>
+        <Icon name="cloud" size={16} />
+        {app.t('transfer.openAll')}
+      </button>
+    {/if}
   </section>
   {#if missingTools.length > 0}
     <section class="tools" role="status">

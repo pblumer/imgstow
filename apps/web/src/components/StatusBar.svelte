@@ -17,6 +17,7 @@
     if (job.kind === 'apply_export') return describeApply(job);
     if (job.kind === 'apply_preset') return describeApplyPreset(job);
     if (job.kind === 'integrity') return describeIntegrity(job);
+    if (job.kind === 'transfer') return describeTransfer(job, folder);
     if (job.kind !== 'scan') return describeImport(job, folder);
     switch (job.status) {
       case 'running':
@@ -97,6 +98,17 @@
     return job.message ?? app.t(`job.${job.status}`);
   }
 
+  function describeTransfer(job: Job, folder: string): string {
+    if (job.status === 'running' || job.status === 'queued') {
+      return app.t('status.transfer.running', { folder, processed: job.processed, discovered: job.discovered });
+    }
+    if (job.status === 'succeeded' || job.status === 'completed_with_errors') {
+      const done = app.t('status.transfer.done', { folder, added: job.added });
+      return job.error_count > 0 ? `${done} · ${app.t('status.showIssues', { count: job.error_count })}` : done;
+    }
+    return job.message ?? app.t(`job.${job.status}`);
+  }
+
   /** Plan and copy jobs of an import; outcomes other than success use the job texts. */
   function describeImport(job: Job, folder: string): string {
     const plan = job.kind === 'import_plan';
@@ -153,7 +165,9 @@
                   ? app.t('common.cancel')
                 : job.kind === 'integrity'
                   ? app.t('status.integrity.cancel')
-                  : app.t('status.import.cancel')}
+                  : job.kind === 'transfer'
+                    ? app.t('status.transfer.cancel')
+                    : app.t('status.import.cancel')}
         </button>
       {/if}
     </div>

@@ -218,6 +218,11 @@
       <button class="button small" type="button" onclick={() => app.choosePreset()}>
         {app.t('presets.applyMany')}
       </button>
+      {#if app.managedFolders.length > 0}
+        <button class="button small" type="button" onclick={() => app.transfer()}>
+          <Icon name="cloud" size={14} />{app.t('transfer.open')}
+        </button>
+      {/if}
       <button class="button quiet small" type="button" onclick={() => app.askTrash()}>
         <Icon name="trash" size={14} />{app.t('trash.move')}
       </button>
