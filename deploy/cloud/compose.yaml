@@ -1,0 +1,117 @@
+# The cloud profile (DEP-04, ADR 0064 to 0067) as a local test environment:
+# the server in cloud mode, PostgreSQL with the operator database and a
+# database per tenant, the repository's S3 test server as provided storage,
+# and Caddy serving every tenant host over HTTPS.
+#
+#   cp example.env .env    # and fill in
+#   docker compose up -d --build
+#   ./tenant.sh anna anna.cloud.localhost:8443
+#
+# Nothing here is a real hosting setup: no real domains, no paid resources,
+# no published images. See docs/operations/cloud.md.
+name: imgstow-cloud
+
+services:
+  imgstow:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: ${IMGSTOW_IMAGE:-imgstow-server:local}
+    restart: unless-stopped
+    command: ["cloud"]
+    environment:
+      IMGSTOW_DATA_DIR: /data
+      IMGSTOW_BIND: 0.0.0.0:8787
+      # Only Caddy (fixed address below) may name the client.
+      IMGSTOW_TRUSTED_PROXIES: 172.30.88.2
+      # Caddy asks here before it gets a certificate for a host (ADR 0067);
+      # not routed through Caddy.
+      IMGSTOW_TLS_ASK_BIND: 0.0.0.0:8788
+      IMGSTOW_OPERATOR_DATABASE_URL: postgres://imgstow_operator:${IMGSTOW_OPERATOR_PASSWORD:?set IMGSTOW_OPERATOR_PASSWORD in .env}@postgres:5432/imgstow_operator
+    volumes:
+      # A folder per tenant: thumbnails, uploads, credentials, media, backups.
+      - imgstow-data:/data
+    networks:
+      imgstow:
+        ipv4_address: 172.30.88.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      s3:
+        condition: service_started
+
+  postgres:
+    # postgres:17-alpine (pg_dump and pg_restore in the server image are 17)
+    image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${IMGSTOW_POSTGRES_PASSWORD:?set IMGSTOW_POSTGRES_PASSWORD in .env}
+      IMGSTOW_OPERATOR_PASSWORD: ${IMGSTOW_OPERATOR_PASSWORD}
+      POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Creates the operator role and database on the first start.
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/imgstow-operator.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      imgstow:
+        ipv4_address: 172.30.88.4
+    # No published port.
+
+  s3:
+    # The repository's S3 test server (target s3-test), never published.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: s3-test
+    image: ${IMGSTOW_S3_IMAGE:-imgstow-s3-test:local}
+    restart: unless-stopped
+    environment:
+      S3_TEST_BIND: 0.0.0.0:9000
+      S3_TEST_BUCKETS: provided
+    volumes:
+      - s3-data:/data
+      # Keys of the tenants, one line each (written by tenant.sh).
+      - s3-keys:/keys
+    networks:
+      imgstow:
+        ipv4_address: 172.30.88.5
+    # No published port: only the server reaches the storage.
+
+  caddy:
+    # caddy:2.11-alpine
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment:
+      IMGSTOW_TLS: ${IMGSTOW_TLS:-internal}
+      IMGSTOW_ACME_EMAIL: ${IMGSTOW_ACME_EMAIL:-}
+    ports:
+      - "${IMGSTOW_HTTPS_ADDRESS:-127.0.0.1}:${IMGSTOW_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls:/etc/caddy/tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      imgstow:
+        ipv4_address: 172.30.88.2
+    depends_on:
+      - imgstow
+
+networks:
+  imgstow:
+    ipam:
+      config:
+        - subnet: 172.30.88.0/24
+
+volumes:
+  imgstow-data:
+  postgres-data:
+  s3-data:
+  s3-keys:
+  caddy-data:
+  caddy-config:

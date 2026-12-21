@@ -1,0 +1,5 @@
+# Certificates from Caddy's own local authority: for the local test
+# environment, where browsers and curl must be told to trust it.
+tls internal {
+	on_demand
+}

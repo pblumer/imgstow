@@ -13,9 +13,11 @@
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::primitives::ByteStream;
+use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 
 /// Requests counted and faults injected by the test server.
@@ -26,8 +28,47 @@ struct Faults {
     operation: Arc<Mutex<Option<String>>>,
     requests: Arc<AtomicU64>,
     refused: Arc<AtomicU64>,
-    /// Access key -> the only prefix it reaches.
-    prefixes: Arc<std::collections::HashMap<String, String>>,
+    keys: KeyStore,
+}
+
+/// A key the server accepts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestKey {
+    pub secret: String,
+    /// The only prefix the key reaches; `None`: everything.
+    pub prefix: Option<String>,
+}
+
+/// The keys the server accepts, by access key; they can be replaced while
+/// it runs.
+#[derive(Clone, Default)]
+pub struct KeyStore(Arc<RwLock<HashMap<String, TestKey>>>);
+
+impl KeyStore {
+    pub fn replace(&self, keys: HashMap<String, TestKey>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
+    pub fn insert(&self, access: &str, key: TestKey) {
+        self.0
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(access.to_owned(), key);
+    }
+
+    fn get(&self, access: &str) -> Option<TestKey> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).get(access).cloned()
+    }
+}
+
+#[async_trait::async_trait]
+impl s3s::auth::S3Auth for KeyStore {
+    async fn get_secret_key(&self, access_key: &str) -> s3s::S3Result<s3s::auth::SecretKey> {
+        match self.get(access_key) {
+            Some(key) => Ok(key.secret.into()),
+            None => Err(s3s::s3_error!(InvalidAccessKeyId, "unknown access key")),
+        }
+    }
 }
 
 /// The value of a query parameter, percent-decoded.
@@ -89,8 +130,9 @@ impl s3s::access::S3Access for Faults {
         let Some(credentials) = cx.credentials() else {
             return Err(s3s::s3_error!(AccessDenied, "Signature is required"));
         };
-        if let Some(prefix) = self.prefixes.get(&credentials.access_key)
-            && !Self::within(prefix, cx)
+        let key = self.keys.get(&credentials.access_key);
+        if let Some(prefix) = key.and_then(|k| k.prefix)
+            && !Self::within(&prefix, cx)
         {
             return Err(s3s::s3_error!(AccessDenied, "this key reaches only its own prefix"));
         }
@@ -119,12 +161,20 @@ impl s3s::access::S3Access for Faults {
 pub const ACCESS_KEY: &str = "test-access-key";
 pub const SECRET_KEY: &str = "test-secret-key-1234567890";
 
+/// How to start a server that is not a throw-away one.
+pub struct ServerOptions {
+    pub bind: SocketAddr,
+    /// Where the buckets are kept; `None`: a temporary folder.
+    pub dir: Option<PathBuf>,
+    pub keys: KeyStore,
+}
+
 /// A running test server; stops when dropped.
 pub struct TestServer {
     pub addr: SocketAddr,
     faults: Faults,
     stop: CancellationToken,
-    _dir: tempfile::TempDir,
+    _dir: Option<tempfile::TempDir>,
 }
 
 impl Drop for TestServer {
@@ -141,25 +191,54 @@ impl TestServer {
     /// Starts with further keys `(access key, secret key, prefix)`, each
     /// limited to its prefix; the test key reaches everything.
     pub async fn start_with_keys(keys: &[(&str, &str, &str)]) -> Self {
-        use hyper_util::rt::{TokioExecutor, TokioIo};
-        let dir = tempfile::tempdir().expect("temporary folder");
-        let fs = s3s_fs::FileSystem::new(dir.path()).expect("s3s-fs");
-        let mut builder = s3s::service::S3ServiceBuilder::new(fs);
-        let mut auth = s3s::auth::SimpleAuth::from_single(ACCESS_KEY, SECRET_KEY);
-        let mut prefixes = std::collections::HashMap::new();
+        let store = KeyStore::default();
+        store.insert(
+            ACCESS_KEY,
+            TestKey {
+                secret: SECRET_KEY.into(),
+                prefix: None,
+            },
+        );
         for (access, secret, prefix) in keys {
-            auth.register((*access).to_owned(), (*secret).into());
-            prefixes.insert((*access).to_owned(), (*prefix).to_owned());
+            store.insert(
+                access,
+                TestKey {
+                    secret: (*secret).into(),
+                    prefix: Some((*prefix).into()),
+                },
+            );
         }
-        builder.set_auth(auth);
+        Self::start_with(ServerOptions {
+            bind: ([127, 0, 0, 1], 0).into(),
+            dir: None,
+            keys: store,
+        })
+        .await
+        .expect("test server")
+    }
+
+    /// Starts with the given address, folder and keys.
+    pub async fn start_with(options: ServerOptions) -> std::io::Result<Self> {
+        use hyper_util::rt::{TokioExecutor, TokioIo};
+        let (temporary, root) = match options.dir {
+            Some(dir) => (None, dir),
+            None => {
+                let dir = tempfile::tempdir()?;
+                let root = dir.path().to_path_buf();
+                (Some(dir), root)
+            }
+        };
+        let fs = s3s_fs::FileSystem::new(&root).map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+        let mut builder = s3s::service::S3ServiceBuilder::new(fs);
+        builder.set_auth(options.keys.clone());
         let faults = Faults {
-            prefixes: Arc::new(prefixes),
+            keys: options.keys,
             ..Faults::default()
         };
         builder.set_access(faults.clone());
         let service = builder.build();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");
-        let addr = listener.local_addr().expect("address");
+        let listener = tokio::net::TcpListener::bind(options.bind).await?;
+        let addr = listener.local_addr()?;
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         tokio::spawn(async move {
@@ -184,12 +263,12 @@ impl TestServer {
                 });
             }
         });
-        Self {
+        Ok(Self {
             addr,
             faults,
             stop,
-            _dir: dir,
-        }
+            _dir: temporary,
+        })
     }
 
     /// Answers the next `count` requests with `503 SlowDown`; with
@@ -221,11 +300,16 @@ impl TestServer {
 
     /// A plain SDK client with the test key, to set up buckets and objects.
     pub fn client(&self) -> Client {
+        self.client_as(ACCESS_KEY, SECRET_KEY)
+    }
+
+    /// A plain SDK client with the given key.
+    pub fn client_as(&self, access: &str, secret: &str) -> Client {
         use aws_smithy_http_client::tls;
         let config = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new("us-east-1"))
-            .credentials_provider(Credentials::new(ACCESS_KEY, SECRET_KEY, None, None, "test"))
+            .credentials_provider(Credentials::new(access, secret, None, None, "test"))
             .endpoint_url(self.endpoint())
             .force_path_style(true)
             .http_client(

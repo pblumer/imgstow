@@ -95,6 +95,8 @@ What this needs and how it behaves:
 
 No tenant can see another, and the operator has no way into a tenant's data through imgstow.
 
+A complete local test environment, made of the server, PostgreSQL, S3 test storage and Caddy, is in `deploy/cloud`. The operator handbook is [cloud.md](cloud.md).
+
 Prepare once:
 - A PostgreSQL 16 server or newer, with `pg_trgm` and `unaccent`.
 - An operator role with `CREATEDB` and `CREATEROLE`, but not a superuser.
@@ -111,8 +113,9 @@ imgstow-server tenant list
 imgstow-server tenant disable familie-muster   # not served within 15 s; data kept
 imgstow-server tenant enable familie-muster
 
-# Serve every active tenant behind the reverse proxy that terminates TLS:
-imgstow-server cloud --bind 0.0.0.0:8787 --trusted-proxy 10.0.0.2
+# Serve every active tenant behind the reverse proxy that terminates TLS;
+# the proxy asks at --tls-ask before it gets a certificate (ADR 0067):
+imgstow-server cloud --bind 0.0.0.0:8787 --trusted-proxy 10.0.0.2 --tls-ask 10.0.0.3:8788
 ```
 
 Points to know:

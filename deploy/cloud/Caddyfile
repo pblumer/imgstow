@@ -1,0 +1,17 @@
+# Every tenant host over HTTPS (ADR 0067). Caddy gets a certificate for a
+# host on its first visit, and only after the cloud host has confirmed that
+# the host belongs to an active tenant. Requests keep their Host header,
+# which selects the tenant.
+{
+	on_demand_tls {
+		ask http://imgstow:8788/tls-ask
+	}
+	# The local certificate authority stays inside the container.
+	skip_install_trust
+}
+
+https:// {
+	# tls/internal.caddy (local test environment) or tls/acme.caddy.
+	import tls/{$IMGSTOW_TLS}.caddy
+	reverse_proxy imgstow:8787
+}

@@ -19,7 +19,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > accounts, roles per library, personal stars, share links, HTTPS, a Docker image,
 > several people at once, and checked backups (see the
 > [M5 exit report](docs/planning/m5-exit-report.md)).
-> The cloud profile and installers are planned. See the [development program](docs/planning/development-program.md)
+> A cloud profile for many households (a PostgreSQL database per tenant, provided
+> storage with quotas, a Compose test environment) is being built in M6; installers
+> are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today
@@ -181,6 +183,7 @@ apps/server          headless binary and the shared host wiring
 apps/desktop         Tauri 2 host
 apps/web             Svelte 5 + TypeScript SPA
 deploy/docker        server image (Dockerfile, smoke test); deploy/compose: Compose with Caddy
+deploy/cloud         cloud profile test environment: tenants, PostgreSQL, S3 test server, Caddy
 tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
 tests/e2e            browser end-to-end tests (Playwright) against the real server
 tests/desktop        desktop smoke test over WebDriver (tauri-driver)

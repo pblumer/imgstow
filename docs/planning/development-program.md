@@ -551,13 +551,22 @@ desktop, the family server and SQLite stay as they are. Order:
    refuses requests and uploads beyond them (507 `quota_exceeded`, per
    medium in imports); bytes measured at the provider on opening and
    hourly; usage in `/system` and the settings.
-6. Cloud Compose profile and operations handbook (DEP-04, SEC-01.1):
+6. DONE — Cloud Compose profile and operations handbook (DEP-04, SEC-01.1):
    - `deploy/cloud` with the server in cloud mode, PostgreSQL, the S3 test
      server and Caddy.
    - Test tenants, auth and TLS configuration.
    - A CI smoke that creates two tenants and checks that they are isolated.
    - A handbook for operators: tenants, backups, updates, secrets and
      limits, with no real hosting.
+   Delivered (ADR 0067): `deploy/cloud` with the server in cloud mode,
+   PostgreSQL 17 with an operator role made at first start, the S3 test
+   server (Dockerfile target `s3-test`, serve mode with a key file read
+   again on change) and Caddy with certificates on demand, issued only after
+   the cloud host confirms an active tenant (`--tls-ask`). `tenant.sh`
+   creates a tenant with its key and prefix; `smoke.sh` runs in CI on
+   x86_64 and ARM64 with two tenants through Caddy. Handbook
+   `docs/operations/cloud.md`. The server image carries the PostgreSQL
+   client 17.
 7. Robustness and the M6 exit report: migration and crash tests on
    PostgreSQL, cross-tenant tests at scale, the gate checked criterion by
    criterion.
@@ -571,7 +580,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
 | DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | Verified: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060), backup and restore (ADR 0061), crash and upgrade tests (M5 exit report); image not published until M7 |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
-| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage, BYOS and the Compose profile open |
+| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage and BYOS with a prefix and key per tenant (ADR 0065); quotas (ADR 0066); the Compose profile with two tenants through Caddy, smoke-tested in CI (ADR 0067) |
 
 ### Architecture (§3, §4)
 

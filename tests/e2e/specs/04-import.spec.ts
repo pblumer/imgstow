@@ -71,7 +71,11 @@ test('marks of an imported file are written to an XMP sidecar next to it', async
   // The smart album shows the one imported medium.
   const details = page.getByRole('complementary', { name: 'Details' });
   await page.locator('[role="listbox"][aria-multiselectable="true"]').getByRole('option').first().click();
+  await expect(details).toContainText('IMG_0001.jpg');
   await details.getByRole('button', { name: '4 stars' }).click();
+  // The tag only once the rating is stored: the details are drawn again
+  // then, and a tag typed meanwhile would be lost (slower on PostgreSQL).
+  await expect(details.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
   await details.getByRole('combobox', { name: 'Add tag' }).fill('Trips/Card');
   await details.getByRole('button', { name: 'Add tag' }).click();
   await expect(details).toContainText('Trips/Card');

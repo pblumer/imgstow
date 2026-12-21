@@ -105,6 +105,7 @@ async fn fixture() -> Option<Fixture> {
                 allow_private: false,
                 allow_http: false,
             },
+            tls_ask: None,
         },
         &url,
         ([127, 0, 0, 1], 8787).into(),
@@ -407,15 +408,17 @@ async fn tenants_reach_nothing_of_each_other() {
     let mut crossed = f.operator.find(&ben.slug).await.unwrap();
     let ben_password = std::fs::read_to_string(tenant_dir(f.data.path(), &ben.slug).join("database-password")).unwrap();
     crossed.database = anna_record.database.clone();
-    let refused = imgstow_catalog::PostgresCatalog::connect_with(
-        f.operator
+    // A bare connection: nothing after it (such as migrations) may be what
+    // is refused.
+    let refused = sqlx::ConnectOptions::connect(
+        &f.operator
             .tenant_options(&crossed, &imgstow_application::s3::Secret::new(ben_password)),
     )
     .await;
-    let Err(err) = refused else {
+    let Err(err): Result<sqlx::PgConnection, _> = refused else {
         panic!("Ben's role connected to Anna's database")
     };
-    assert!(err.to_string().contains("permission denied"), "{err}");
+    assert!(err.to_string().contains("permission denied for database"), "{err}");
 
     // Hosts without a tenant: the same answer, whatever the reason.
     for host in [
@@ -446,8 +449,26 @@ async fn a_disabled_tenant_is_not_served_and_keeps_its_data() {
     let dir = tenant_dir(f.data.path(), &anna.slug);
     assert!(dir.join("setup-token").exists());
 
+    // The proxy may get a certificate for an active tenant's host only (ADR 0067).
+    let ask = |domain: String| {
+        let router = f.cloud.tls_ask_router();
+        async move {
+            let request = Request::builder()
+                .uri(format!("/tls-ask?domain={domain}"))
+                .body(Body::empty())
+                .unwrap();
+            router.oneshot(request).await.unwrap().status()
+        }
+    };
+    let name = anna.host.split(':').next().unwrap().to_owned();
+    assert_eq!(ask(name.clone()).await, StatusCode::OK);
+    assert_eq!(ask(name.to_uppercase()).await, StatusCode::OK);
+    assert_eq!(ask(format!("x{name}")).await, StatusCode::NOT_FOUND);
+    assert_eq!(ask("example.org".into()).await, StatusCode::NOT_FOUND);
+
     f.operator.set_status(&anna.slug, TenantStatus::Disabled).await.unwrap();
     f.cloud.refresh().await.unwrap();
+    assert_eq!(ask(name.clone()).await, StatusCode::NOT_FOUND);
     let reply = f.call(&anna, "GET", "/api/v1/account", None).await;
     assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST);
     assert_eq!(reply.text, "no imgstow at this address\n");

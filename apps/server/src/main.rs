@@ -124,6 +124,10 @@ enum Command {
         /// Directory with bundled media tools, searched before PATH.
         #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
         tools_dir: Option<PathBuf>,
+        /// Address where the reverse proxy asks before getting a certificate for a host
+        /// (GET /tls-ask?domain=…, ADR 0067). Do not route it through the proxy.
+        #[arg(long, env = "IMGSTOW_TLS_ASK_BIND")]
+        tls_ask: Option<SocketAddr>,
     },
     /// Manages the tenants of the cloud profile (ADR 0064) in IMGSTOW_OPERATOR_DATABASE_URL.
     Tenant {
@@ -170,10 +174,10 @@ enum TenantAction {
         slug: String,
         /// Megabytes (10^6 bytes) the tenant may keep, or `none`.
         #[arg(long, value_parser = parse_quota)]
-        storage_mb: Option<Option<u64>>,
+        storage_mb: Option<QuotaArg>,
         /// Requests per day (UTC) to its provided storage, or `none`.
         #[arg(long, value_parser = parse_quota)]
-        requests_per_day: Option<Option<u64>>,
+        requests_per_day: Option<QuotaArg>,
     },
     /// Gives a tenant provided storage (ADR 0065): a prefix of your bucket, with a key that
     /// reaches only that prefix, from IMGSTOW_TENANT_S3_ACCESS_KEY_ID and
@@ -196,13 +200,16 @@ enum TenantAction {
     },
 }
 
-/// A quota on the command line: a number, or `none` for unlimited.
-fn parse_quota(value: &str) -> Result<Option<u64>, String> {
+/// A quota on the command line: a number, or `none` (unlimited).
+#[derive(Debug, Clone, Copy)]
+struct QuotaArg(Option<u64>);
+
+fn parse_quota(value: &str) -> Result<QuotaArg, String> {
     match value.trim() {
-        "none" | "unlimited" => Ok(None),
+        "none" | "unlimited" => Ok(QuotaArg(None)),
         n => n
             .parse::<u64>()
-            .map(Some)
+            .map(|n| QuotaArg(Some(n)))
             .map_err(|_| format!("{value:?} is neither a number nor `none`")),
     }
 }
@@ -265,8 +272,10 @@ async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow:
                 storage_mb,
                 requests_per_day,
             } => {
-                let storage = storage_mb.map(|q| q.map(|mb| mb.saturating_mul(1_000_000)));
-                let t = operator.set_quota(&slug, storage, requests_per_day).await?;
+                let storage = storage_mb.map(|q| q.0.map(|mb| mb.saturating_mul(1_000_000)));
+                let t = operator
+                    .set_quota(&slug, storage, requests_per_day.map(|q| q.0))
+                    .await?;
                 println!(
                     "Tenant {}: storage {}, requests per day {}.",
                     t.slug,
@@ -341,6 +350,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             bind,
             trusted_proxies,
             tools_dir,
+            tls_ask,
         } => {
             let host = imgstow_server::cloud::start_cloud(
                 imgstow_server::cloud::CloudOptions {
@@ -354,6 +364,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
                         allow_private: false,
                         allow_http: false,
                     },
+                    tls_ask,
                 },
                 &operator_url()?,
                 shutdown_signal(),
@@ -529,4 +540,59 @@ async fn shutdown_signal() {
         () = terminate => {}
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Args::command().debug_assert();
+    }
+
+    #[test]
+    fn quotas_parse_as_numbers_or_none() {
+        let args = Args::try_parse_from([
+            "imgstow-server",
+            "tenant",
+            "--data-dir",
+            "/tmp/x",
+            "quota",
+            "anna",
+            "--storage-mb",
+            "50",
+            "--requests-per-day",
+            "none",
+        ])
+        .unwrap();
+        let Some(Command::Tenant {
+            action:
+                TenantAction::Quota {
+                    storage_mb,
+                    requests_per_day,
+                    ..
+                },
+            ..
+        }) = args.command
+        else {
+            panic!("not a quota command");
+        };
+        assert_eq!(storage_mb.map(|q| q.0), Some(Some(50)));
+        assert_eq!(requests_per_day.map(|q| q.0), Some(None));
+        assert!(
+            Args::try_parse_from([
+                "imgstow-server",
+                "tenant",
+                "--data-dir",
+                "/x",
+                "quota",
+                "a",
+                "--storage-mb",
+                "lots"
+            ])
+            .is_err()
+        );
+    }
 }

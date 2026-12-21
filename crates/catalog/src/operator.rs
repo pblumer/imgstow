@@ -212,6 +212,9 @@ impl Operator {
 
     async fn make_database(&self, name: &str, password: &Secret) -> AppResult<()> {
         let mut conn = self.pool.acquire().await.map_err(crate::postgres::db_error)?;
+        // It takes the tenant's role for a moment: never back into the pool,
+        // whatever fails.
+        conn.close_on_drop();
         // `name` is checked (`imgstow_t_` and a valid slug) and the password
         // is hex; identifiers and passwords cannot be bound in these
         // statements.
@@ -226,7 +229,12 @@ impl Operator {
             format!(
                 "CREATE DATABASE {name} OWNER {name} TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
             ),
+            // Only the owner can take back what PUBLIC got at creation
+            // (CONNECT, TEMPORARY); without INHERIT the operator must become
+            // it, or the REVOKE silently does nothing.
+            format!("SET ROLE {name}"),
             format!("REVOKE ALL ON DATABASE {name} FROM PUBLIC"),
+            "RESET ROLE".to_owned(),
             format!("REVOKE {name} FROM CURRENT_USER"),
         ];
         for sql in statements {
