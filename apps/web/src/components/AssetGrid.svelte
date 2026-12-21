@@ -109,11 +109,59 @@
     void app.openViewer(Number(tile.dataset.index));
   }
 
+  // Touch (UX-08): a tap opens the medium; a long press starts selecting,
+  // after which taps add and remove media until nothing is selected.
+  const LONG_PRESS_MS = 500;
+  let press: { index: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let pressed = false;
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.pointerType !== 'touch') return;
+    const tile = (event.target as Element | null)?.closest<HTMLElement>('[data-index]');
+    if (!tile) return;
+    const index = Number(tile.dataset.index);
+    pressed = false;
+    press = {
+      index,
+      x: event.clientX,
+      y: event.clientY,
+      timer: setTimeout(() => {
+        pressed = true;
+        press = null;
+        if (!app.touchSelecting) {
+          app.touchSelecting = true;
+          app.selectOnly(index);
+        } else app.toggleSelected(index);
+        navigator.vibrate?.(15);
+      }, LONG_PRESS_MS),
+    };
+  }
+
+  function endPress(event?: PointerEvent) {
+    if (!press) return;
+    if (event && event.type === 'pointermove' && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 10) return;
+    clearTimeout(press.timer);
+    press = null;
+  }
+
+  $effect(() => {
+    if (app.selection.size === 0) app.touchSelecting = false;
+  });
+
   // One click handler on the listbox instead of one per tile.
   function onClick(event: MouseEvent) {
     const tile = (event.target as Element | null)?.closest<HTMLElement>('[data-index]');
     if (!tile) return;
     const index = Number(tile.dataset.index);
+    if ((event as PointerEvent).pointerType === 'touch') {
+      if (pressed) pressed = false;
+      else if (app.touchSelecting) app.toggleSelected(index);
+      else {
+        app.selectOnly(index);
+        void app.openViewer(index);
+      }
+      return;
+    }
     if (event.shiftKey) void app.selectRange(index, modifier(event));
     else if (modifier(event)) app.toggleSelected(index);
     else app.selectOnly(index);
@@ -250,6 +298,13 @@
     ondblclick={onDoubleClick}
     onkeydown={onKeydown}
     onclick={onClick}
+    onpointerdown={onPointerDown}
+    onpointermove={endPress}
+    onpointerup={() => endPress()}
+    onpointercancel={() => endPress()}
+    oncontextmenu={(e) => {
+      if (app.touchSelecting || press) e.preventDefault();
+    }}
     ondragstart={onDragStart}
     ondragover={onDragOver}
     ondrop={onDrop}
@@ -367,8 +422,30 @@
     </div>
   </div>
 {/if}
+{#if app.touchSelecting}
+  <div class="select-bar" role="toolbar" aria-label={app.t('select.bar')}>
+    <strong>{app.tp('select.count', app.selection.size)}</strong>
+    <button class="button small" type="button" onclick={() => (app.detailsOverlay = true)}>{app.t('select.organize')}</button>
+    <button class="button small primary" type="button" onclick={() => app.endTouchSelection()}>{app.t('select.done')}</button>
+  </div>
+{/if}
 
 <style>
+  .select-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 48px;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  }
   .viewport {
     flex: 1;
     min-width: 0;

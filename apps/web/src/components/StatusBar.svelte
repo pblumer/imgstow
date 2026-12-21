@@ -233,4 +233,21 @@
     padding: 0 var(--space-2);
     font-size: 12.5px;
   }
+  /* Touch screens (UX-08): a taller bar with targets of 40px. */
+  @media (pointer: coarse) {
+    .status {
+      height: auto;
+      min-height: 44px;
+      padding: 2px var(--space-2) 2px var(--space-3);
+      gap: var(--space-2);
+    }
+    .small-icon {
+      flex: none;
+      width: 40px;
+      height: 40px;
+    }
+    .small {
+      min-height: 40px;
+    }
+  }
 </style>

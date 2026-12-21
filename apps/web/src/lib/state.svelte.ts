@@ -179,6 +179,14 @@ export class AppState {
   trashAction = $state.raw<TrashAction | null>(null);
   /** A short confirmation (e.g. "3 media added to Rome"), cleared after a few seconds. */
   notice = $state<string | null>(null);
+  /** Narrow screens (tablets upright, phones): the details become an overlay (UX-08). */
+  compact = $state(false);
+  /** The sidebar as a drawer on phones. */
+  navOpen = $state(false);
+  /** The details over the grid on narrow screens; not kept between visits. */
+  detailsOverlay = $state(false);
+  /** Selecting with touch: after a long press, taps add and remove media. */
+  touchSelecting = $state(false);
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Album folders collapsed in the sidebar (expanded by default). */
@@ -265,6 +273,16 @@ export class AppState {
   }
 
   // ----- settings ------------------------------------------------------------
+
+  /** Whether the details panel shows: kept per browser on wide screens, an overlay on narrow ones. */
+  get detailsVisible(): boolean {
+    return this.compact ? this.detailsOverlay : this.settings.detailsOpen;
+  }
+
+  toggleDetails(): void {
+    if (this.compact) this.detailsOverlay = !this.detailsOverlay;
+    else this.updateSettings({ detailsOpen: !this.settings.detailsOpen });
+  }
 
   updateSettings(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
@@ -1522,6 +1540,12 @@ export class AppState {
     }
     this.anchor = 0;
     await this.selectRange(this.total - 1);
+  }
+
+  /** Ends selecting with touch: back to the medium in focus, taps open again. */
+  endTouchSelection(): void {
+    this.touchSelecting = false;
+    this.clearSelection();
   }
 
   clearSelection(): void {

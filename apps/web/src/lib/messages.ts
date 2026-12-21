@@ -172,6 +172,7 @@ export const en = {
 
   'top.library': 'Library',
   'top.settings': 'Settings',
+  'top.menu': 'Menu',
   'top.signOut': 'Sign out',
   'top.details': 'Details panel',
 
@@ -613,6 +614,9 @@ export const en = {
   'select.count_one': '{count} selected',
   'select.count_other': '{count} selected',
   'select.clear': 'Clear selection',
+  'select.bar': 'Selection',
+  'select.organize': 'Organize',
+  'select.done': 'Done',
   'change.missing_one': '{count} medium no longer exists and was skipped.',
   'change.missing_other': '{count} media no longer exist and were skipped.',
   'change.rating': 'Set rating to {value} stars',
@@ -655,6 +659,8 @@ export const en = {
   'view.ratingMin_other': '{count}+ stars',
   'view.mark': 'Marks',
   'view.search': 'Search',
+  'view.filters': 'Filters',
+  'view.filtersActive': 'Filters ({count})',
   'view.searchPlaceholder': 'File, folder, tag, album, camera…',
   'view.searchHint': 'Every word must occur; at least three letters search fastest. Esc clears.',
   'mark.all': 'All marks',
@@ -1313,6 +1319,7 @@ export const deCH: Messages = {
 
   'top.library': 'Mediathek',
   'top.settings': 'Einstellungen',
+  'top.menu': 'Menü',
   'top.signOut': 'Abmelden',
   'top.details': 'Detailspalte',
 
@@ -1754,6 +1761,9 @@ export const deCH: Messages = {
   'select.count_one': '{count} ausgewählt',
   'select.count_other': '{count} ausgewählt',
   'select.clear': 'Auswahl aufheben',
+  'select.bar': 'Auswahl',
+  'select.organize': 'Ordnen',
+  'select.done': 'Fertig',
   'change.missing_one': '{count} Medium existiert nicht mehr und wurde übersprungen.',
   'change.missing_other': '{count} Medien existieren nicht mehr und wurden übersprungen.',
   'change.rating': 'Bewertung auf {value} Sterne setzen',
@@ -1796,6 +1806,8 @@ export const deCH: Messages = {
   'view.ratingMin_other': 'ab {count} Sternen',
   'view.mark': 'Markierungen',
   'view.search': 'Suchen',
+  'view.filters': 'Filter',
+  'view.filtersActive': 'Filter ({count})',
   'view.searchPlaceholder': 'Datei, Ordner, Schlagwort, Album, Kamera …',
   'view.searchHint': 'Jedes Wort muss vorkommen; ab drei Zeichen am schnellsten. Esc leert das Feld.',
   'mark.all': 'Alle Markierungen',

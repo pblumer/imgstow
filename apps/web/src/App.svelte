@@ -58,8 +58,31 @@
 
   onMount(() => {
     void app.start();
+    // Narrow screens get the details as an overlay (UX-08).
+    const narrow = window.matchMedia?.('(max-width: 900px)');
+    if (!narrow) return;
+    const follow = () => (app.compact = narrow.matches);
+    follow();
+    narrow.addEventListener('change', follow);
+    return () => narrow.removeEventListener('change', follow);
   });
+
+  // The drawer closes once a view was chosen in it.
+  $effect(() => {
+    void app.view;
+    app.navOpen = false;
+  });
+
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    if (app.navOpen) app.navOpen = false;
+    else if (app.compact && app.detailsOverlay) app.detailsOverlay = false;
+    else return;
+    event.preventDefault();
+  }
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 {#if app.phase === 'loading'}
   <p class="center muted" role="status">{app.t('common.loading')}</p>
@@ -123,7 +146,20 @@
     <div class="notice" role="status" aria-live="polite">
       {#if app.notice}<span>{app.notice}</span>{/if}
     </div>
-    <div class="main">
+    <div class="main" class:nav-open={app.navOpen}>
+      {#if app.navOpen || (app.compact && app.detailsOverlay)}
+        <button
+          class="scrim"
+          class:for-details={!app.navOpen}
+          type="button"
+          tabindex="-1"
+          aria-label={app.t('common.close')}
+          onclick={() => {
+            app.navOpen = false;
+            app.detailsOverlay = false;
+          }}
+        ></button>
+      {/if}
       <Sidebar
         onAddFolder={() => addFolder?.open()}
         onAddS3={() => addS3?.open()}
@@ -150,7 +186,7 @@
           {/if}
         </div>
       </main>
-      {#if app.settings.detailsOpen}
+      {#if app.detailsVisible}
         <DetailsPanel />
       {/if}
     </div>
@@ -255,14 +291,46 @@
     color: var(--muted);
     margin: 0;
   }
+  /* Narrow screens (UX-08): details over the grid, the sidebar as a drawer. */
+  .scrim {
+    display: none;
+    position: fixed;
+    inset: var(--bar-height) 0 0 0;
+    z-index: 39;
+    border: 0;
+    padding: 0;
+    background: rgb(0 0 0 / 0.35);
+  }
   @media (max-width: 900px) {
     .main :global(.details) {
-      display: none;
+      position: fixed;
+      z-index: 40;
+      top: var(--bar-height);
+      right: 0;
+      bottom: 0;
+      width: min(360px, 92vw);
+      box-shadow: -8px 0 24px rgb(0 0 0 / 0.2);
+    }
+    .scrim.for-details {
+      display: block;
     }
   }
   @media (max-width: 640px) {
     .main :global(.sidebar) {
       display: none;
+    }
+    .main.nav-open :global(.sidebar) {
+      display: grid;
+      position: fixed;
+      z-index: 40;
+      top: var(--bar-height);
+      left: 0;
+      bottom: 0;
+      width: min(320px, 86vw);
+      box-shadow: 8px 0 24px rgb(0 0 0 / 0.2);
+    }
+    .scrim {
+      display: block;
     }
   }
 </style>

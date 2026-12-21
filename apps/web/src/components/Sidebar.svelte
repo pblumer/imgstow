@@ -53,7 +53,7 @@
   const favoritesView = $derived(app.view.kind === 'all' && app.mark === 'favorite');
 </script>
 
-<nav class="sidebar" aria-label={app.t('sidebar.label')}>
+<nav class="sidebar" id="sidebar" aria-label={app.t('sidebar.label')}>
   <section>
     <h2>{app.t('sidebar.library')}</h2>
     <button
@@ -368,6 +368,12 @@
   .small {
     width: 26px;
     height: 26px;
+  }
+  @media (pointer: coarse) {
+    .small {
+      width: 40px;
+      height: 40px;
+    }
   }
   .albums {
     list-style: none;
