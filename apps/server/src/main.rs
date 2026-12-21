@@ -107,6 +107,12 @@ enum Command {
     },
 }
 
+/// A time as RFC 3339, for people reading the output.
+fn rfc3339(time: time::OffsetDateTime) -> String {
+    time.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| time.to_string())
+}
+
 /// Runs a backup command and prints what it found.
 async fn run_command(command: Command) -> anyhow::Result<()> {
     match command {
@@ -116,7 +122,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             println!(
                 "Backup of imgstow {} from {} is sound: catalog {} bytes, SHA-256 {}, schema {}, {} tables with {} rows.",
                 m.imgstow_version,
-                m.created_at,
+                rfc3339(m.created_at),
                 m.catalog.size,
                 m.catalog.sha256,
                 m.schema_version,
@@ -128,14 +134,14 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             let report = imgstow_server::restore::restore(&backup, &data_dir).await?;
             println!(
                 "Restored the backup of {} into {}: schema {} (backup {}), {} tables, every row count matches.",
-                report.manifest.created_at,
+                rfc3339(report.manifest.created_at),
                 data_dir.display(),
                 report.schema_version,
                 report.manifest.schema_version,
                 report.tables.len()
             );
             println!(
-                "Sessions ended: {}. Enter S3 credentials again under Storage; thumbnails are made again.",
+                "Sessions ended: {}. Enter the credentials of S3 storages again in their rules; thumbnails are made again.",
                 report.sessions_ended
             );
         }

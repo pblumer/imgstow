@@ -85,12 +85,17 @@ impl Reply {
 
 /// Minimal HTTP/1.1 client (one request per connection).
 fn http(server: &Server, method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Reply {
-    let mut stream = TcpStream::connect(server.addr).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    try_http(server.addr, method, path, cookie, body).expect("the server answers")
+}
+
+/// Like `http`, but `None` when the server cannot be reached or stops
+/// answering (crash tests).
+fn try_http(addr: SocketAddr, method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Option<Reply> {
+    let mut stream = TcpStream::connect(addr).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     let mut request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nX-Imgstow-Request: 1\r\nConnection: close\r\n",
-        addr = server.addr
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{addr}\r\nX-Imgstow-Request: 1\r\nConnection: close\r\n"
     );
     if let Some(cookie) = cookie {
         request.push_str(&format!("Cookie: {cookie}\r\n"));
@@ -103,18 +108,15 @@ fn http(server: &Server, method: &str, path: &str, cookie: Option<&str>, body: O
     }
     request.push_str("\r\n");
     request.push_str(&body);
-    stream.write_all(request.as_bytes()).unwrap();
+    stream.write_all(request.as_bytes()).ok()?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).unwrap();
+    stream.read_to_end(&mut raw).ok()?;
 
-    let split = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .expect("complete response head");
-    let head = String::from_utf8(raw[..split].to_vec()).unwrap();
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8(raw[..split].to_vec()).ok()?;
     let mut body = raw[split + 4..].to_vec();
     let mut lines = head.split("\r\n");
-    let status = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+    let status = lines.next()?.split(' ').nth(1)?.parse().ok()?;
     let headers: Vec<(String, String)> = lines
         .filter_map(|l| l.split_once(':'))
         .map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned()))
@@ -125,21 +127,27 @@ fn http(server: &Server, method: &str, path: &str, cookie: Option<&str>, body: O
     if chunked {
         body = dechunk(&body);
     }
-    Reply { status, headers, body }
+    Some(Reply { status, headers, body })
 }
 
+/// Decodes a chunked body; a body cut off by a crash yields what arrived.
 fn dechunk(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    loop {
-        let line_end = data.windows(2).position(|w| w == b"\r\n").unwrap();
-        let size = usize::from_str_radix(std::str::from_utf8(&data[..line_end]).unwrap().trim(), 16).unwrap();
+    while let Some(line_end) = data.windows(2).position(|w| w == b"\r\n") {
+        let Some(size) = std::str::from_utf8(&data[..line_end])
+            .ok()
+            .and_then(|s| usize::from_str_radix(s.trim(), 16).ok())
+        else {
+            break;
+        };
         data = &data[line_end + 2..];
-        if size == 0 {
-            return out;
+        if size == 0 || data.len() < size {
+            break;
         }
         out.extend_from_slice(&data[..size]);
-        data = &data[size + 2..];
+        data = data.get(size + 2..).unwrap_or_default();
     }
+    out
 }
 
 #[test]
@@ -749,4 +757,273 @@ fn a_backup_restores_into_a_new_installation() {
     .json();
     assert_eq!(albums[0]["name"], "Best of");
     assert_eq!(albums[0]["count"], 1, "{albums}");
+}
+
+/// Version compatibility (M5 gate): a catalog written by the M4 server
+/// (schema 0032, before accounts; `tests/fixtures/catalogs`) is migrated
+/// forward by this server. The first administrator takes over its library
+/// with media, ratings, flag, favourite, tags and album, even though the
+/// originals are no longer at their old place.
+#[test]
+fn a_catalog_of_m4_is_taken_over() {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/catalogs/m4-catalog.sqlite3");
+    std::fs::copy(&fixture, data.path().join("catalog.sqlite3")).unwrap();
+
+    let server = start(data.path(), media.path());
+    let setup = server
+        .setup
+        .clone()
+        .expect("a catalog without accounts asks for the first administrator");
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(
+            json!({ "setup_token": setup, "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    let cookie = sign_in(&server, "anna", "a long password");
+    let cookie = Some(cookie.as_str());
+
+    let libraries = http(&server, "GET", "/api/v1/libraries", cookie, None).json();
+    assert_eq!(libraries.as_array().unwrap().len(), 1, "{libraries}");
+    assert_eq!(libraries[0]["name"], "Family");
+    let library_id = libraries[0]["id"].as_str().unwrap();
+    let page = http(
+        &server,
+        "GET",
+        &format!("/api/v1/libraries/{library_id}/assets"),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(page["total"], 3, "{page}");
+    let items = page["items"].as_array().unwrap();
+    let rated = items.iter().find(|a| a["rating"] == 4).expect("the rated photo");
+    assert_eq!(rated["flag"], "pick");
+    assert_eq!(items.iter().filter(|a| a["favorite"] == true).count(), 1);
+    let detail = http(
+        &server,
+        "GET",
+        &format!("/api/v1/assets/{}", rated["id"].as_str().unwrap()),
+        cookie,
+        None,
+    )
+    .json();
+    assert!(detail["tags"].to_string().contains("Lake"), "{detail}");
+    let albums = http(
+        &server,
+        "GET",
+        &format!("/api/v1/libraries/{library_id}/albums"),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(albums[0]["name"], "Best of");
+    assert_eq!(albums[0]["count"], 2, "{albums}");
+
+    // The migrated catalog backs up like any other.
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/backups",
+        cookie,
+        Some(json!({ "target": media.path() })),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["manifest"]["tables"]["assets"], 3);
+}
+
+/// Robustness (M5 gate): two people change ratings at the same moment while
+/// the server is killed without warning. After a restart every change the
+/// server confirmed is there (a later, unconfirmed one may have landed
+/// too), no medium went back to an older revision, and the catalog is
+/// sound: its backup passes SQLite's integrity check.
+#[test]
+fn confirmed_changes_survive_a_crash_with_two_people() {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for name in ["exif-full-rot6.jpg", "exif-south-west.jpg", "iptc-latin1.jpg"] {
+        std::fs::copy(fixtures.join(name), media.path().join(name)).unwrap();
+    }
+    let mut server = start(data.path(), media.path());
+    let setup = server.setup.clone().unwrap();
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(
+            json!({ "setup_token": setup, "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
+    );
+    assert_eq!(reply.status, 201);
+    let anna = sign_in(&server, "anna", "a long password");
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/users",
+        Some(&anna),
+        Some(json!({ "username": "ben", "display_name": "Ben", "password": "ben's long password" })),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    let library_id = http(
+        &server,
+        "POST",
+        "/api/v1/libraries",
+        Some(&anna),
+        Some(json!({ "name": "Family" })),
+    )
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let reply = http(
+        &server,
+        "PUT",
+        &format!("/api/v1/libraries/{library_id}/members"),
+        Some(&anna),
+        Some(json!({ "username": "ben", "role": "editor" })),
+    );
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let folder = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        Some(&anna),
+        Some(json!({ "path": media.path() })),
+    )
+    .json();
+    let job = http(
+        &server,
+        "POST",
+        &format!("/api/v1/folders/{}/scans", folder["id"].as_str().unwrap()),
+        Some(&anna),
+        None,
+    )
+    .json();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while http(
+        &server,
+        "GET",
+        &format!("/api/v1/jobs/{}", job["id"].as_str().unwrap()),
+        Some(&anna),
+        None,
+    )
+    .json()["status"]
+        == "running"
+    {
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let ben = sign_in(&server, "ben", "ben's long password");
+    let assets_path = format!("/api/v1/libraries/{library_id}/assets");
+    let ids: Vec<String> = http(&server, "GET", &assets_path, Some(&anna), None).json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 3);
+
+    // Both rate media at the same time, always from the revision they last
+    // saw; confirmed changes are noted as (asset, revision, rating).
+    let addr = server.addr;
+    let changes = format!("/api/v1/libraries/{library_id}/assets/changes");
+    let writers: Vec<_> = [anna.clone(), ben]
+        .into_iter()
+        .enumerate()
+        .map(|(who, cookie)| {
+            let ids = ids.clone();
+            let changes = changes.clone();
+            let assets_path = assets_path.clone();
+            std::thread::spawn(move || {
+                let mut confirmed = Vec::new();
+                for round in 0.. {
+                    let Some(page) = try_http(addr, "GET", &assets_path, Some(&cookie), None) else {
+                        break;
+                    };
+                    let Ok(page) = serde_json::from_slice::<Value>(&page.body) else {
+                        break;
+                    };
+                    // Anna rates the first medium, Ben the other two: own
+                    // marks (ADR 0056) then equal the shared ones.
+                    let id = if who == 0 { &ids[0] } else { &ids[1 + round % 2] };
+                    let Some(asset) = page["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == *id)) else {
+                        break;
+                    };
+                    let rating = (round % 5 + 1) as u64;
+                    let body = json!({
+                        "items": [{ "id": id, "revision": asset["revision"] }],
+                        "rating": rating,
+                    });
+                    let Some(reply) = try_http(addr, "POST", &changes, Some(&cookie), Some(body)) else {
+                        break;
+                    };
+                    if reply.status != 200 {
+                        break;
+                    }
+                    let Ok(result) = serde_json::from_slice::<Value>(&reply.body) else {
+                        break;
+                    };
+                    for done in result["updated"].as_array().into_iter().flatten() {
+                        confirmed.push((id.clone(), done["revision"].as_u64().unwrap(), rating));
+                    }
+                }
+                confirmed
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(1500));
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    let confirmed: Vec<(String, u64, u64)> = writers.into_iter().flat_map(|w| w.join().unwrap()).collect();
+    assert!(
+        confirmed.len() >= 10,
+        "too few changes before the crash: {}",
+        confirmed.len()
+    );
+    drop(server);
+
+    let server = start(data.path(), media.path());
+    let anna = sign_in(&server, "anna", "a long password");
+    let page = http(&server, "GET", &assets_path, Some(&anna), None).json();
+    for id in &ids {
+        let asset = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == *id)
+            .unwrap();
+        let revision = asset["revision"].as_u64().unwrap();
+        let Some(last) = confirmed.iter().filter(|c| &c.0 == id).max_by_key(|c| c.1) else {
+            continue;
+        };
+        assert!(
+            revision >= last.1,
+            "{id} went back from revision {} to {revision}",
+            last.1
+        );
+        if revision == last.1 {
+            assert_eq!(asset["rating"], last.2, "{id} lost its confirmed rating");
+        }
+    }
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/backups",
+        Some(&anna),
+        Some(json!({ "target": media.path() })),
+    );
+    assert_eq!(
+        reply.status,
+        201,
+        "the catalog is sound: {}",
+        String::from_utf8_lossy(&reply.body)
+    );
 }

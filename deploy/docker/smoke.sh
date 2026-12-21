@@ -5,6 +5,8 @@
 # whose Docker cannot create bridge networks).
 # Starts the image with built-in TLS and the test-only certificate, creates
 # the first administrator over HTTPS and checks the media tools it reports.
+# Then backs up the catalog into a mounted folder, checks the backup and
+# restores it into a new volume (ADR 0061).
 set -euo pipefail
 
 image=$1
@@ -13,8 +15,15 @@ name="imgstow-smoke-$$"
 port=18443
 base="https://localhost:$port"
 work="$(mktemp -d)"
+volume="$name-restored"
 cleanup() {
     docker rm -f "$name" >/dev/null 2>&1 || true
+    docker volume rm -f "$volume" >/dev/null 2>&1 || true
+    # Backups belong to the image's user and are private to it.
+    if [ -d "$work/backups" ]; then
+        docker run --rm "${net[@]}" -v "$work/backups:/backups" --entrypoint sh "$image" \
+            -c 'rm -rf /backups/*' >/dev/null 2>&1 || true
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -48,8 +57,13 @@ token="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 cp "$fixtures"/test-only-cert.pem "$fixtures"/test-only-key.pem "$work/"
 chmod 755 "$work"
 chmod 644 "$work"/*.pem
+# A folder for backups the image's user (uid 10001) can write to.
+mkdir "$work/backups"
+chmod 777 "$work/backups"
 docker run -d --name "$name" "${net[@]}" "${publish[@]}" \
     -v "$work:/tls:ro" \
+    -v "$work/backups:/backups" \
+    -e IMGSTOW_BACKUP_ROOT=/backups \
     -e IMGSTOW_PUBLIC_URL="$base" \
     -e IMGSTOW_TLS_CERT=/tls/test-only-cert.pem \
     -e IMGSTOW_TLS_KEY=/tls/test-only-key.pem \
@@ -97,4 +111,29 @@ if grep -q '"available":false' "$work/system.json"; then
     cat "$work/system.json" >&2
     exit 1
 fi
+echo "--- backs up the catalog, checks and restores the backup"
+"${curl_tls[@]}" --fail -H "Cookie: $cookie" -H "Origin: $base" -H 'X-Imgstow-Request: 1' \
+    -H 'Content-Type: application/json' --data '{"target":"/backups"}' \
+    "$base/api/v1/backups" >"$work/backup.json"
+backup="$(sed -n 's/.*"path":"\([^"]*\)".*/\1/p' "$work/backup.json")"
+case "$backup" in
+/backups/imgstow-backup-*) ;;
+*)
+    echo "unexpected backup report" >&2
+    cat "$work/backup.json" >&2
+    exit 1
+    ;;
+esac
+grep -q '"users":1' "$work/backup.json"
+docker run --rm "${net[@]}" -v "$work/backups:/backups:ro" "$image" check-backup "$backup" | tee "$work/check.log"
+grep -q "is sound" "$work/check.log"
+docker run --rm "${net[@]}" -v "$work/backups:/backups:ro" -v "$volume:/data" "$image" \
+    restore "$backup" --data-dir /data | tee "$work/restore.log"
+grep -q "every row count matches" "$work/restore.log"
+if docker run --rm "${net[@]}" -v "$work/backups:/backups:ro" -v "$volume:/data" "$image" \
+    restore "$backup" --data-dir /data >"$work/again.log" 2>&1; then
+    echo "a restore wrote over a catalog" >&2
+    exit 1
+fi
+grep -q "already holds a catalog" "$work/again.log"
 echo "smoke test passed"

@@ -37,7 +37,7 @@ Last update: 2026-12-20 (M3 plan).
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
-| M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | In Progress (plan, see [M5 plan](#m5-plan)) |
+| M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m5-exit-report.md](m5-exit-report.md); OIDC and publishing the image stated as limitations by decision; open items listed there |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
 
@@ -445,8 +445,13 @@ into the server. The desktop keeps its account-free single-user mode
    sessions; S3 credentials are left out and entered again per storage
    (`PUT /folders/{id}/s3-credentials`); `docs/operations/backup.md` with
    responsibilities, 3-2-1 and restore tests.
-9. Robustness and the M5 exit report: Docker smoke and version compatibility
+9. DONE — Robustness and the M5 exit report: Docker smoke and version compatibility
    in CI, crash and conflict tests, the gate checked criterion by criterion.
+   Delivered: a catalog written by the M4 server (fixture with its generator)
+   is migrated and taken over by the first administrator; two accounts
+   writing at once while the server is killed keep every confirmed change
+   and a sound catalog; the Docker smoke backs up, checks and restores inside
+   the image; the gate is checked in [m5-exit-report.md](m5-exit-report.md).
 
 ## Requirements
 
@@ -455,7 +460,7 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Depends | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
-| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060) and backup and restore (ADR 0061) verified |
+| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | Verified: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060), backup and restore (ADR 0061), crash and upgrade tests (M5 exit report); image not published until M7 |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
 | DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
 
