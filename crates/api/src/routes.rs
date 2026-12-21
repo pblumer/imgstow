@@ -96,6 +96,8 @@ pub struct SystemInfo {
     pub tools: Vec<ToolStatus>,
     /// The operator provides storage that libraries can use (ADR 0065).
     pub provided_storage: bool,
+    /// Quotas and usage of the provided storage (ADR 0066); absent without.
+    pub provided_quota: Option<imgstow_application::s3::ProvidedQuota>,
 }
 
 /// Version, folder policy and media tool status.
@@ -117,6 +119,7 @@ pub async fn system(State(state): State<ApiState>) -> Json<SystemInfo> {
         media_roots,
         tools: state.app.media_tools().await,
         provided_storage: state.app.provides_storage(),
+        provided_quota: state.app.provided_quota(),
     })
 }
 

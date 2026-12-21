@@ -51,6 +51,10 @@ pub struct Tenant {
     pub status: TenantStatus,
     /// RFC 3339.
     pub created_at: String,
+    /// Bytes the tenant may keep in its provided storage; `None`: unlimited.
+    pub quota_storage_bytes: Option<u64>,
+    /// Requests per day (UTC) to its provided storage; `None`: unlimited.
+    pub quota_requests_per_day: Option<u64>,
 }
 
 /// A new tenant and the password of its role. The password is shown here
@@ -263,12 +267,38 @@ impl Operator {
         self.find(slug).await
     }
 
+    /// Sets a tenant's quotas (ADR 0066); `None` leaves a quota as it is,
+    /// `Some(None)` removes it.
+    pub async fn set_quota(
+        &self,
+        slug: &str,
+        storage_bytes: Option<Option<u64>>,
+        requests_per_day: Option<Option<u64>>,
+    ) -> AppResult<Tenant> {
+        let tenant = self.find(slug).await?;
+        let storage = storage_bytes.unwrap_or(tenant.quota_storage_bytes);
+        let requests = requests_per_day.unwrap_or(tenant.quota_requests_per_day);
+        let as_i64 = |v: Option<u64>| -> AppResult<Option<i64>> {
+            v.map(|n| i64::try_from(n).map_err(|_| AppError::InvalidInput("the quota is too large".into())))
+                .transpose()
+        };
+        sqlx::query("UPDATE tenants SET quota_storage_bytes = $2, quota_requests_per_day = $3 WHERE slug = $1")
+            .bind(slug)
+            .bind(as_i64(storage)?)
+            .bind(as_i64(requests)?)
+            .execute(&self.pool)
+            .await
+            .map_err(crate::postgres::db_error)?;
+        self.find(slug).await
+    }
+
     pub async fn close(&self) {
         self.pool.close().await;
     }
 }
 
 const SELECT: &str = "SELECT id, slug, host, database_name, role_name, status,
+        quota_storage_bytes, quota_requests_per_day,
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at
     FROM tenants ORDER BY slug";
 
@@ -281,6 +311,8 @@ struct TenantRow {
     role_name: String,
     status: String,
     created_at: String,
+    quota_storage_bytes: Option<i64>,
+    quota_requests_per_day: Option<i64>,
 }
 
 impl TenantRow {
@@ -293,6 +325,8 @@ impl TenantRow {
             database: self.database_name,
             role: self.role_name,
             created_at: self.created_at,
+            quota_storage_bytes: self.quota_storage_bytes.and_then(|n| u64::try_from(n).ok()),
+            quota_requests_per_day: self.quota_requests_per_day.and_then(|n| u64::try_from(n).ok()),
         })
     }
 }

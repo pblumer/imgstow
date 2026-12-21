@@ -165,6 +165,16 @@ enum TenantAction {
     Disable { slug: String },
     /// Serves a disabled tenant again.
     Enable { slug: String },
+    /// Sets the quotas of a tenant's provided storage (ADR 0066); they apply within 15 s.
+    Quota {
+        slug: String,
+        /// Megabytes (10^6 bytes) the tenant may keep, or `none`.
+        #[arg(long, value_parser = parse_quota)]
+        storage_mb: Option<Option<u64>>,
+        /// Requests per day (UTC) to its provided storage, or `none`.
+        #[arg(long, value_parser = parse_quota)]
+        requests_per_day: Option<Option<u64>>,
+    },
     /// Gives a tenant provided storage (ADR 0065): a prefix of your bucket, with a key that
     /// reaches only that prefix, from IMGSTOW_TENANT_S3_ACCESS_KEY_ID and
     /// IMGSTOW_TENANT_S3_SECRET_ACCESS_KEY. Takes effect when the tenant is next opened.
@@ -184,6 +194,17 @@ enum TenantAction {
         #[arg(long)]
         path_style: Option<bool>,
     },
+}
+
+/// A quota on the command line: a number, or `none` for unlimited.
+fn parse_quota(value: &str) -> Result<Option<u64>, String> {
+    match value.trim() {
+        "none" | "unlimited" => Ok(None),
+        n => n
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|_| format!("{value:?} is neither a number nor `none`")),
+    }
 }
 
 /// The key of a tenant's provided storage (environment only).
@@ -217,8 +238,18 @@ async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow:
                 println!("{}", created.setup_url);
             }
             TenantAction::List => {
+                let show = |q: Option<u64>, unit: u64| q.map_or_else(|| "-".to_owned(), |n| (n / unit).to_string());
+                println!("slug\thost\tstatus\tcreated\tstorage MB\trequests/day");
                 for t in operator.list().await? {
-                    println!("{}\t{}\t{}\t{}", t.slug, t.host, t.status.as_str(), t.created_at);
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}\t{}",
+                        t.slug,
+                        t.host,
+                        t.status.as_str(),
+                        t.created_at,
+                        show(t.quota_storage_bytes, 1_000_000),
+                        show(t.quota_requests_per_day, 1)
+                    );
                 }
             }
             TenantAction::Disable { slug } => {
@@ -228,6 +259,22 @@ async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow:
             TenantAction::Enable { slug } => {
                 let t = operator.set_status(&slug, TenantStatus::Active).await?;
                 println!("Tenant {} is served again.", t.slug);
+            }
+            TenantAction::Quota {
+                slug,
+                storage_mb,
+                requests_per_day,
+            } => {
+                let storage = storage_mb.map(|q| q.map(|mb| mb.saturating_mul(1_000_000)));
+                let t = operator.set_quota(&slug, storage, requests_per_day).await?;
+                println!(
+                    "Tenant {}: storage {}, requests per day {}.",
+                    t.slug,
+                    t.quota_storage_bytes
+                        .map_or_else(|| "unlimited".to_owned(), |b| format!("{} MB", b / 1_000_000)),
+                    t.quota_requests_per_day
+                        .map_or_else(|| "unlimited".to_owned(), |n| n.to_string())
+                );
             }
             TenantAction::Storage {
                 slug,

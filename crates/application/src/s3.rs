@@ -282,6 +282,18 @@ pub struct ProvidedStorage {
     pub secret_access_key: Secret,
 }
 
+/// Quotas and usage of the provided storage (ADR 0066), as administrators
+/// see them; limits of `None` are unlimited.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema, PartialEq, Eq)]
+pub struct ProvidedQuota {
+    pub storage_bytes_limit: Option<u64>,
+    /// Measured at the provider; `None` until the first measurement.
+    pub stored_bytes: Option<u64>,
+    pub requests_per_day_limit: Option<u64>,
+    /// Requests to the provided storage today (UTC).
+    pub requests_today: u64,
+}
+
 impl ProvidedStorage {
     /// The request for the managed storage of `library` below the prefix.
     pub fn request_for(&self, library: LibraryId, display_name: Option<String>) -> S3RootRequest {
@@ -296,6 +308,13 @@ impl ProvidedStorage {
             secret_access_key: self.secret_access_key.clone(),
             managed: true,
         }
+    }
+
+    /// The connection and key of the provided storage as a whole (for
+    /// measuring it, ADR 0066).
+    pub fn connection(&self) -> AppResult<(S3Connection, S3Credentials)> {
+        let (connection, credentials, _) = self.request_for(LibraryId::new(), None).validate("provided")?;
+        Ok((connection, credentials))
     }
 
     /// Checks the settings; returns the normalized endpoint, which the
@@ -319,6 +338,11 @@ impl App {
     /// Whether this installation provides storage.
     pub fn provides_storage(&self) -> bool {
         self.inner.provided_storage.get().is_some()
+    }
+
+    /// Quotas and usage of the provided storage (ADR 0066).
+    pub fn provided_quota(&self) -> Option<ProvidedQuota> {
+        self.inner.storage.provided_quota()
     }
 
     /// Gives `library` managed storage in the provided storage (ADR 0065):

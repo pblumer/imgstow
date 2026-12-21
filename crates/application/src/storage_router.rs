@@ -215,6 +215,10 @@ impl StorageProvider for StorageRouter {
         self.root(root).ok()?.usage(root)
     }
 
+    fn provided_quota(&self) -> Option<crate::s3::ProvidedQuota> {
+        self.s3.as_ref()?.provided_quota()
+    }
+
     async fn staged_sha256(&self, target: &StorageRoot, staging: &str) -> AppResult<Option<String>> {
         self.root(target)?.staged_sha256(target, staging).await
     }

@@ -534,7 +534,7 @@ desktop, the family server and SQLite stay as they are. Order:
    the other tenant's ids, sessions, setup tokens, share links, folders and
    a direct connection with the other tenant's role. Quotas follow with
    provided storage (step 5).
-5. Provided storage and BYOS (STO, DEP-04):
+5. DONE — Provided storage and BYOS (STO, DEP-04):
    - Each tenant gets managed storage under its own prefix of the provided
      bucket, with credentials of its own.
    - Tenants may add their own buckets under the cloud endpoint policy: public
@@ -545,7 +545,12 @@ desktop, the family server and SQLite stay as they are. Order:
    takes managed storage below it with one request (`provided-storage`,
    one button in the S3 dialog); tenants' own buckets only on public HTTPS
    endpoints, the operator's endpoint trusted. The S3 test server limits
-   keys to prefixes as a provider's policy does. Open for 5b: quotas.
+   keys to prefixes as a provider's policy does.
+   Delivered in part 5b (ADR 0066): `tenant quota` sets bytes and requests
+   per day in the registry, applied within 15 s; the tenant's S3 provider
+   refuses requests and uploads beyond them (507 `quota_exceeded`, per
+   medium in imports); bytes measured at the provider on opening and
+   hourly; usage in `/system` and the settings.
 6. Cloud Compose profile and operations handbook (DEP-04, SEC-01.1):
    - `deploy/cloud` with the server in cloud mode, PostgreSQL, the S3 test
      server and Caddy.

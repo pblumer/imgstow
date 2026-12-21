@@ -705,3 +705,158 @@ async fn provided_storage_keeps_each_tenant_in_its_prefix() {
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", reply.text);
     f.cloud.close().await;
 }
+
+/// Plans and runs an import of `source` into `root`; returns the copy job's
+/// end status, the job and the import's items.
+async fn import_into(
+    f: &Fixture,
+    tenant: &Tenant,
+    library: &str,
+    root: &Value,
+    source: &Path,
+) -> (String, Value, String) {
+    let import = f
+        .call(
+            tenant,
+            "POST",
+            &format!("/api/v1/libraries/{library}/imports"),
+            Some(json!({ "source": source, "target_root_id": root["id"], "layout": "flat" })),
+        )
+        .await;
+    assert!(import.status.is_success(), "{}", import.text);
+    let plan = import.body["plan_job_id"].as_str().unwrap().to_owned();
+    assert_eq!(finish(f, tenant, &plan).await, "succeeded");
+    let started = f
+        .call(
+            tenant,
+            "POST",
+            &format!("/api/v1/imports/{}/start", import.body["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert!(started.status.is_success(), "{}", started.text);
+    let copy = started.body["copy_job_id"].as_str().unwrap().to_owned();
+    let status = finish(f, tenant, &copy).await;
+    let job = f.call(tenant, "GET", &format!("/api/v1/jobs/{copy}"), None).await;
+    let items = f
+        .call(
+            tenant,
+            "GET",
+            &format!("/api/v1/imports/{}/items", import.body["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    (status, job.body, items.text)
+}
+
+/// ADR 0066: the bytes a tenant keeps in its provided storage are measured at
+/// the provider and limited; so are its requests per day. The operator's
+/// changes apply without reopening the tenant.
+#[tokio::test]
+async fn quotas_limit_the_provided_storage() {
+    use imgstow_application::s3::{ProvidedStorage, Secret};
+    use imgstow_storage_s3::testing::TestServer;
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let mut anna = f.tenant("anna").await;
+    let s3 = TestServer::start_with_keys(&[("anna-key", "anna-secret-0123456789", "tenants/anna/")]).await;
+    s3.create_bucket("provided").await;
+    // Something is there already: the measurement finds it.
+    s3.put("provided", "tenants/anna/old/leftover.bin", &[0u8; 5000]).await;
+    imgstow_server::cloud::set_provided_storage(
+        f.data.path(),
+        &anna.slug,
+        &ProvidedStorage {
+            endpoint: Some(s3.endpoint()),
+            region: String::new(),
+            bucket: "provided".into(),
+            prefix: "tenants/anna".into(),
+            path_style: Some(true),
+            access_key_id: "anna-key".into(),
+            secret_access_key: Secret::new("anna-secret-0123456789"),
+        },
+    )
+    .unwrap();
+    f.operator.set_quota(&anna.slug, Some(Some(5000)), None).await.unwrap();
+    f.cloud.refresh().await.unwrap();
+    f.set_up(&mut anna, "anna").await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let quota = loop {
+        let system = f.call(&anna, "GET", "/api/v1/system", None).await;
+        if !system.body["provided_quota"]["stored_bytes"].is_null() {
+            break system.body["provided_quota"].clone();
+        }
+        assert!(Instant::now() < deadline, "not measured: {}", system.text);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(quota["stored_bytes"], 5000);
+    assert_eq!(quota["storage_bytes_limit"], 5000);
+    assert!(quota["requests_per_day_limit"].is_null());
+
+    let library = f
+        .call(&anna, "POST", "/api/v1/libraries", Some(json!({ "name": "Family" })))
+        .await;
+    let library_id = library.body["id"].as_str().unwrap().to_owned();
+    let root = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/provided-storage"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(root.status, StatusCode::CREATED, "{}", root.text);
+    let source = tenant_dir(f.data.path(), &anna.slug).join("media/card");
+    std::fs::create_dir_all(&source).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for name in ["exif-full-rot6.jpg", "no-exif.png"] {
+        std::fs::copy(fixtures.join(name), source.join(name)).unwrap();
+    }
+
+    // Full: nothing is copied, and each medium says why.
+    let (status, job, items) = import_into(&f, &anna, &library_id, &root.body, &source).await;
+    assert_ne!(status, "succeeded", "{job}");
+    assert_eq!(job["added"], 0, "{job}");
+    assert_eq!(job["error_count"], 2, "{job}");
+    assert!(items.contains("provided storage is full"), "{items}");
+    let assets = f
+        .call(&anna, "GET", &format!("/api/v1/libraries/{library_id}/assets"), None)
+        .await;
+    assert_eq!(assets.body["total"], 0, "{}", assets.text);
+
+    // More room, given by the operator, applies at once.
+    f.operator.set_quota(&anna.slug, Some(None), None).await.unwrap();
+    f.cloud.refresh().await.unwrap();
+    let (status, job, _) = import_into(&f, &anna, &library_id, &root.body, &source).await;
+    assert_eq!(status, "succeeded", "{job}");
+    let system = f.call(&anna, "GET", "/api/v1/system", None).await;
+    let stored = system.body["provided_quota"]["stored_bytes"].as_u64().unwrap();
+    assert!(stored > 5000, "uploads are added: {}", system.text);
+    let requests = system.body["provided_quota"]["requests_today"].as_u64().unwrap();
+    assert!(requests > 0, "{}", system.text);
+
+    // Requests per day: once used up, the provided storage refuses more.
+    f.operator
+        .set_quota(&anna.slug, None, Some(Some(requests)))
+        .await
+        .unwrap();
+    f.cloud.refresh().await.unwrap();
+    let other = f
+        .call(&anna, "POST", "/api/v1/libraries", Some(json!({ "name": "Other" })))
+        .await;
+    let refused = f
+        .call(
+            &anna,
+            "POST",
+            &format!(
+                "/api/v1/libraries/{}/provided-storage",
+                other.body["id"].as_str().unwrap()
+            ),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::INSUFFICIENT_STORAGE, "{}", refused.text);
+    assert!(refused.text.contains("requests of today"), "{}", refused.text);
+    f.cloud.close().await;
+}

@@ -17,6 +17,9 @@ pub enum AppError {
     Unavailable(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// A quota of the tenant is used up (ADR 0066).
+    #[error("quota exceeded: {0}")]
+    QuotaExceeded(String),
     #[error("internal error: {0}")]
     Internal(String),
 }

@@ -125,7 +125,12 @@ Points to know:
   - `database-password` (0600).
 - **S3 endpoints.** A tenant's own buckets must be on public HTTPS endpoints. Your provided storage is the exception, see below.
 - **Database access.** As the database administrator you can read every tenant's database outside imgstow. Treat that access as the households' trust in you.
-- **Not yet available.** Deleting a tenant and quotas.
+- **Quotas.** They limit a tenant's provided storage (ADR 0066) and apply within 15 s. `none` removes a limit.
+  ```sh
+  imgstow-server tenant quota familie-muster --storage-mb 50000 --requests-per-day 200000
+  ```
+  Tenants see their usage in the settings. When a limit is reached, uploads and imports are refused with a plain message, and nothing is deleted.
+- **Not yet available.** Deleting a tenant.
 
 ### Provided storage
 
