@@ -41,13 +41,35 @@ RUN mkdir -p /notices/rust \
         -exec cp {} "/notices/rust/$name-$version/" \; ; \
     done < /notices/rust/crates.txt
 
+# --- S3 test server (cloud Compose profile only, ADR 0067) -----------------
+# The provided storage of the local cloud test environment:
+#   docker build -f deploy/docker/Dockerfile --target s3-test -t imgstow-s3-test .
+# Never published; not part of the server image.
+FROM server AS s3-build
+RUN cargo build --release --locked -p imgstow-storage-s3 --features test-server --example s3-test-server \
+ && cp target/release/examples/s3-test-server /s3-test-server
+
+# debian:trixie-slim
+FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS s3-test
+RUN groupadd --system --gid 10002 s3 \
+ && useradd --system --uid 10002 --gid s3 --home-dir /data --shell /usr/sbin/nologin s3 \
+ && mkdir -p /data /keys && chown s3:s3 /data /keys && chmod 700 /data /keys
+COPY --from=s3-build /s3-test-server /usr/local/bin/s3-test-server
+USER s3:s3
+ENV S3_TEST_DATA=/data \
+    S3_TEST_KEYS=/keys/keys
+VOLUME ["/data", "/keys"]
+EXPOSE 9000
+ENTRYPOINT ["/usr/local/bin/s3-test-server", "serve"]
+
 # --- Runtime --------------------------------------------------------------
 # debian:trixie-slim
 FROM debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-# Media tools (libvips, FFmpeg) and CA certificates for S3 storage. Their
-# licences are in /usr/share/doc/<package>/copyright.
+# Media tools (libvips, FFmpeg), CA certificates for S3 storage and the
+# PostgreSQL client for backups of a PostgreSQL catalog (pg_dump 17, ADR
+# 0063). Their licences are in /usr/share/doc/<package>/copyright.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libvips-tools ffmpeg ca-certificates \
+ && apt-get install -y --no-install-recommends libvips-tools ffmpeg ca-certificates postgresql-client \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 imgstow \
  && useradd --system --uid 10001 --gid imgstow --home-dir /data --shell /usr/sbin/nologin imgstow \

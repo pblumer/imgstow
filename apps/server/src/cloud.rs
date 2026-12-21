@@ -13,7 +13,7 @@ use crate::{CatalogSource, EndpointPolicy, Limits, build_app};
 use anyhow::{Context, bail};
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use imgstow_api::{AccessKey, PublicAddress, SecurityConfig};
@@ -177,6 +177,9 @@ pub struct CloudOptions {
     pub limits: Limits,
     /// Which S3 endpoints tenants may reach.
     pub s3_endpoints: EndpointPolicy,
+    /// Where the reverse proxy asks whether it may get a certificate for a
+    /// host (ADR 0067); never reachable through the proxy itself.
+    pub tls_ask: Option<SocketAddr>,
 }
 
 /// A tenant's quota limits as the registry holds them.
@@ -294,6 +297,13 @@ impl Cloud {
     /// a host no active tenant has.
     pub async fn app_for(&self, host: &str) -> anyhow::Result<Option<App>> {
         Ok(self.served_for(host).await?.map(|s| s.app.clone()))
+    }
+
+    /// The router of the proxy's certificate questions (ADR 0067).
+    pub fn tls_ask_router(&self) -> Router {
+        Router::new()
+            .route("/tls-ask", axum::routing::get(tls_ask))
+            .with_state(self.clone())
     }
 
     async fn served_for(&self, host: &str) -> anyhow::Result<Option<Arc<Served>>> {
@@ -417,6 +427,25 @@ fn host_of(request: &Request) -> Option<String> {
     Some(host.trim().to_ascii_lowercase())
 }
 
+#[derive(serde::Deserialize)]
+struct AskQuery {
+    domain: String,
+}
+
+/// Answers the reverse proxy's question before it gets a certificate on
+/// demand (ADR 0067): 200 for the host of an active tenant, 404 otherwise.
+/// Only the registry as last read is consulted, so names tried by strangers
+/// cost no database query; a new tenant is known within 15 s.
+async fn tls_ask(State(cloud): State<Cloud>, Query(query): Query<AskQuery>) -> StatusCode {
+    let domain = query.domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let known = cloud.inner.known.read().unwrap_or_else(|e| e.into_inner());
+    let found = known.keys().any(|host| {
+        let name = host.rsplit_once(':').map_or(host.as_str(), |(name, _)| name);
+        name == domain
+    });
+    if found { StatusCode::OK } else { StatusCode::NOT_FOUND }
+}
+
 /// The same answer for every host without an active tenant: nothing tells
 /// whether a tenant exists, is disabled or never did.
 fn unknown_host() -> Response {
@@ -517,6 +546,19 @@ pub async fn start_cloud(
             }
         }
     };
+    if let Some(ask) = cloud.inner.options.tls_ask {
+        let listener = tokio::net::TcpListener::bind(ask)
+            .await
+            .with_context(|| format!("cannot listen on {ask} for the proxy's certificate questions"))?;
+        let router = cloud.tls_ask_router();
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async move { stop.cancelled().await })
+                .await
+        });
+        tracing::info!(%ask, "answering certificate questions of the proxy");
+    }
     let service = cloud.router().into_make_service_with_connect_info::<SocketAddr>();
     let task = tokio::spawn(async move { axum::serve(listener, service).with_graceful_shutdown(stopped).await });
     tracing::info!(%addr, "cloud host listening");

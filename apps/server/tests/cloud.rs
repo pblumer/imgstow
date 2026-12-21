@@ -105,6 +105,7 @@ async fn fixture() -> Option<Fixture> {
                 allow_private: false,
                 allow_http: false,
             },
+            tls_ask: None,
         },
         &url,
         ([127, 0, 0, 1], 8787).into(),
@@ -446,8 +447,26 @@ async fn a_disabled_tenant_is_not_served_and_keeps_its_data() {
     let dir = tenant_dir(f.data.path(), &anna.slug);
     assert!(dir.join("setup-token").exists());
 
+    // The proxy may get a certificate for an active tenant's host only (ADR 0067).
+    let ask = |domain: String| {
+        let router = f.cloud.tls_ask_router();
+        async move {
+            let request = Request::builder()
+                .uri(format!("/tls-ask?domain={domain}"))
+                .body(Body::empty())
+                .unwrap();
+            router.oneshot(request).await.unwrap().status()
+        }
+    };
+    let name = anna.host.split(':').next().unwrap().to_owned();
+    assert_eq!(ask(name.clone()).await, StatusCode::OK);
+    assert_eq!(ask(name.to_uppercase()).await, StatusCode::OK);
+    assert_eq!(ask(format!("x{name}")).await, StatusCode::NOT_FOUND);
+    assert_eq!(ask("example.org".into()).await, StatusCode::NOT_FOUND);
+
     f.operator.set_status(&anna.slug, TenantStatus::Disabled).await.unwrap();
     f.cloud.refresh().await.unwrap();
+    assert_eq!(ask(name.clone()).await, StatusCode::NOT_FOUND);
     let reply = f.call(&anna, "GET", "/api/v1/account", None).await;
     assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST);
     assert_eq!(reply.text, "no imgstow at this address\n");

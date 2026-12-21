@@ -225,6 +225,13 @@ jobs:
         run: deploy/docker/smoke.sh imgstow-server:ci
       - name: The Compose example is valid
         run: docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/example.env config --quiet
+      - name: Build the S3 test server of the cloud profile
+        run: docker build -f deploy/docker/Dockerfile --target s3-test -t imgstow-s3-test:ci .
+      - name: Cloud profile smoke test (two tenants through Caddy)
+        env:
+          IMGSTOW_IMAGE: imgstow-server:ci
+          IMGSTOW_S3_IMAGE: imgstow-s3-test:ci
+        run: deploy/cloud/smoke.sh
 
   dependencies:
     name: dependency licenses, advisories and sources (cargo-deny)

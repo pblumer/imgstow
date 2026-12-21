@@ -1,0 +1,6 @@
+# Certificates from Let's Encrypt (ACME): for hosts that the public DNS points
+# at this machine, with ports 80 and 443 reachable. Not part of the test
+# environment; see docs/operations/cloud.md before using it.
+tls {$IMGSTOW_ACME_EMAIL} {
+	on_demand
+}
