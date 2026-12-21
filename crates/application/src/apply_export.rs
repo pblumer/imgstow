@@ -650,6 +650,34 @@ impl App {
         Ok(self.plan_export(library, &export, mode).await?.summary)
     }
 
+    /// [`Self::start_apply_export`] for `actor`: an account that applies an
+    /// export sees the restored stars and favourites, so its own marks of the
+    /// media that get new ones are dropped (ADR 0056). Others keep theirs.
+    pub async fn start_apply_export_as(
+        &self,
+        actor: crate::accounts::Actor,
+        library: LibraryId,
+        folder: &str,
+        mode: ApplyMode,
+        manifest_sha256: &str,
+    ) -> AppResult<Job> {
+        if let Ok(user) = actor.user() {
+            self.require_library(library).await?;
+            let export = self.load_export(folder).await?;
+            if export.manifest_sha256 == manifest_sha256 {
+                let plan = self.plan_export(library, &export, mode).await?;
+                let marked: Vec<_> = plan
+                    .changes
+                    .iter()
+                    .filter(|(_, c)| c.rating.is_some() || c.favorite.is_some())
+                    .map(|(v, _)| v.id)
+                    .collect();
+                self.inner.catalog.clear_personal_marks(user, &marked).await?;
+            }
+        }
+        self.start_apply_export(library, folder, mode, manifest_sha256).await
+    }
+
     /// Applies the export in `folder` as a job. `manifest_sha256` must be the
     /// value of the preview, so that exactly the previewed export is applied.
     pub async fn start_apply_export(

@@ -335,12 +335,18 @@ impl App {
     }
 
     /// How many media a rule matches now (for a live preview while editing).
-    pub async fn preview_rule(&self, library: LibraryId, rule: SmartRule) -> AppResult<RuleMatch> {
+    pub async fn preview_rule(
+        &self,
+        library: LibraryId,
+        rule: SmartRule,
+        marks_of: Option<imgstow_domain::UserId>,
+    ) -> AppResult<RuleMatch> {
         let timeline = self
             .timeline(
                 library,
                 TimelineFilter {
                     rule: Some(rule),
+                    marks_of,
                     ..TimelineFilter::default()
                 },
             )

@@ -79,12 +79,19 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     // The video of a Live Photo is shown through its photo (ADR 0045).
     query.push(" AND a.paired_photo_id IS NULL");
     push_kind(query, filter.kind);
-    push_marks(query, filter.min_rating, filter.favorite, filter.flag);
+    let marks_of = filter.marks_of.map(|u| u.to_string());
+    push_marks(
+        query,
+        marks_of.as_deref(),
+        filter.min_rating,
+        filter.favorite,
+        filter.flag,
+    );
     if let Some(tag) = &filter.tag {
         push_tag(query, tag);
     }
     if let Some(rule) = &filter.rule {
-        push_rule(query, rule);
+        push_rule(query, marks_of.as_deref(), rule);
     }
     if let Some(search) = &filter.search {
         push_search(query, search);
@@ -208,13 +215,38 @@ fn push_area(query: &mut QueryBuilder<Sqlite>, area: GeoArea) {
     }
 }
 
-fn push_marks(query: &mut QueryBuilder<Sqlite>, min_rating: Option<u8>, favorite: bool, flag: Option<Flag>) {
+/// Stars, favourite and flag. With `marks_of`, the account's own stars and
+/// favourite count where it has set them (ADR 0056).
+fn push_marks(
+    query: &mut QueryBuilder<Sqlite>,
+    marks_of: Option<&str>,
+    min_rating: Option<u8>,
+    favorite: bool,
+    flag: Option<Flag>,
+) {
+    let mark = |query: &mut QueryBuilder<Sqlite>, column: &'static str| match marks_of {
+        None => {
+            query.push(" AND a.");
+            query.push(column);
+        }
+        Some(user) => {
+            query.push(" AND COALESCE((SELECT m.");
+            query.push(column);
+            query.push(" FROM asset_marks m WHERE m.user_id = ");
+            query.push_bind(user.to_owned());
+            query.push(" AND m.asset_id = a.id), a.");
+            query.push(column);
+            query.push(")");
+        }
+    };
     if let Some(min) = min_rating {
-        query.push(" AND a.rating >= ");
+        mark(query, "rating");
+        query.push(" >= ");
         query.push_bind(i64::from(min));
     }
     if favorite {
-        query.push(" AND a.favorite = 1");
+        mark(query, "favorite");
+        query.push(" = 1");
     }
     if let Some(flag) = flag {
         query.push(" AND a.flag = ");
@@ -255,9 +287,9 @@ fn push_in(query: &mut QueryBuilder<Sqlite>, column: &'static str, values: impl 
 
 /// Conditions of a smart album rule (validated by the service). Only fixed SQL
 /// text is pushed; every value is bound.
-fn push_rule(query: &mut QueryBuilder<Sqlite>, rule: &SmartRule) {
+fn push_rule(query: &mut QueryBuilder<Sqlite>, marks_of: Option<&str>, rule: &SmartRule) {
     push_kind(query, rule.kind);
-    push_marks(query, rule.min_rating, rule.favorite, rule.flag);
+    push_marks(query, marks_of, rule.min_rating, rule.favorite, rule.flag);
     push_in(query, "a.format", rule.formats.iter().map(|f| f.as_str().to_owned()));
     push_in(query, "a.camera_model", rule.cameras.iter().cloned());
     push_in(query, "a.lens_model", rule.lenses.iter().cloned());
@@ -2432,6 +2464,84 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn remove_library_member(&self, library: LibraryId, user: imgstow_domain::UserId) -> AppResult<bool> {
         crate::members::remove(&self.pool, library, user).await
+    }
+
+    async fn personal_marks(
+        &self,
+        user: imgstow_domain::UserId,
+        assets: &[AssetId],
+    ) -> AppResult<std::collections::HashMap<AssetId, (u8, bool)>> {
+        let mut marks = std::collections::HashMap::new();
+        for chunk in assets.chunks(500) {
+            let mut query =
+                QueryBuilder::<Sqlite>::new("SELECT asset_id, rating, favorite FROM asset_marks WHERE user_id = ");
+            query.push_bind(user.to_string()).push(" AND asset_id IN (");
+            let mut list = query.separated(", ");
+            for id in chunk {
+                list.push_bind(id.to_string());
+            }
+            query.push(")");
+            let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            for row in rows {
+                let rating = get_u32(&row, "rating")?.unwrap_or(0).min(u32::from(MAX_RATING)) as u8;
+                marks.insert(get_id(&row, "asset_id")?, (rating, get::<bool>(&row, "favorite")?));
+            }
+        }
+        Ok(marks)
+    }
+
+    async fn set_personal_marks(
+        &self,
+        user: imgstow_domain::UserId,
+        library: LibraryId,
+        assets: &[AssetId],
+        rating: Option<u8>,
+        favorite: Option<bool>,
+        at: OffsetDateTime,
+    ) -> AppResult<Vec<AssetId>> {
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let mut done = Vec::with_capacity(assets.len());
+        let at = ts(at);
+        for asset in assets {
+            // A new row starts from the shared marks, so that setting only
+            // the stars keeps the favourite the account saw.
+            let changed = sqlx::query(
+                "INSERT INTO asset_marks (user_id, asset_id, rating, favorite, updated_at)
+                 SELECT ?1, a.id, COALESCE(?3, a.rating), COALESCE(?4, a.favorite), ?5
+                   FROM assets a WHERE a.id = ?2 AND a.library_id = ?6
+                 ON CONFLICT (user_id, asset_id) DO UPDATE
+                    SET rating = COALESCE(?3, rating), favorite = COALESCE(?4, favorite), updated_at = ?5",
+            )
+            .bind(user.to_string())
+            .bind(asset.to_string())
+            .bind(rating.map(i64::from))
+            .bind(favorite)
+            .bind(&at)
+            .bind(library.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .rows_affected();
+            if changed > 0 {
+                done.push(*asset);
+            }
+        }
+        tx.commit().await.map_err(db_err)?;
+        Ok(done)
+    }
+
+    async fn clear_personal_marks(&self, user: imgstow_domain::UserId, assets: &[AssetId]) -> AppResult<()> {
+        for chunk in assets.chunks(500) {
+            let mut query = QueryBuilder::<Sqlite>::new("DELETE FROM asset_marks WHERE user_id = ");
+            query.push_bind(user.to_string()).push(" AND asset_id IN (");
+            let mut list = query.separated(", ");
+            for id in chunk {
+                list.push_bind(id.to_string());
+            }
+            query.push(")");
+            query.build().execute(&self.pool).await.map_err(db_err)?;
+        }
+        Ok(())
     }
 
     async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64> {

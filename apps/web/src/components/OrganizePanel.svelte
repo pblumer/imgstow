@@ -44,9 +44,12 @@
     tagInput = '';
     removeTag(tag);
   }
+  // Viewers set their own stars and favourites; flags, tags and albums
+  // belong to the library (ADR 0056).
+  const canChange = $derived(app.can('change'));
 </script>
 
-<fieldset class="organize" disabled={!app.can('change')}>
+<fieldset class="organize" disabled={!app.can('view')}>
   <div class="row">
     <span class="label" id="{listId}-rating">{app.t('rating.label')}</span>
     <div class="stars" role="group" aria-labelledby="{listId}-rating">
@@ -86,6 +89,7 @@
           type="button"
           class:on={flag === f}
           aria-pressed={flag !== null ? flag === f : undefined}
+          disabled={!canChange}
           onclick={() => void app.change({ flag: f })}>{app.t(`flag.${f}`)}</button
         >
       {/each}
@@ -102,7 +106,7 @@
           {#each single.tags as tag (tag)}
             <li>
               <button type="button" class="chip-link" onclick={() => void app.showTag(tag)}>{tag}</button>
-              <button type="button" class="remove" aria-label={app.t('tags.remove', { tag })} onclick={() => removeTag(tag)}>
+              <button type="button" class="remove" disabled={!canChange} aria-label={app.t('tags.remove', { tag })} onclick={() => removeTag(tag)}>
                 <Icon name="close" size={12} />
               </button>
             </li>
@@ -123,10 +127,11 @@
         placeholder={app.t('tags.placeholder')}
         aria-label={app.t('tags.add')}
         maxlength="300"
+        disabled={!canChange}
       />
-      <button class="button small" type="submit" disabled={!tagInput.trim()}>{app.t('tags.add')}</button>
+      <button class="button small" type="submit" disabled={!canChange || !tagInput.trim()}>{app.t('tags.add')}</button>
       {#if !single}
-        <button class="button quiet small" type="button" disabled={!tagInput.trim()} onclick={removeTypedTag}>
+        <button class="button quiet small" type="button" disabled={!canChange || !tagInput.trim()} onclick={removeTypedTag}>
           {app.t('tags.removeFromAll')}
         </button>
       {/if}
@@ -159,7 +164,7 @@
           if (albumChoice) void app.addToAlbum(albumChoice);
         }}
       >
-        <select bind:value={albumChoice} aria-label={app.t('album.addTo')}>
+        <select bind:value={albumChoice} aria-label={app.t('album.addTo')} disabled={!canChange}>
           <option value="">{app.t('album.choose')}</option>
           {#each albumOptions as { album, depth } (album.id)}
             <option value={album.id} disabled={album.kind === 'folder'}
@@ -167,21 +172,21 @@
             >
           {/each}
         </select>
-        <button class="button small" type="submit" disabled={!albumChoice}>{app.t('album.addTo')}</button>
+        <button class="button small" type="submit" disabled={!canChange || !albumChoice}>{app.t('album.addTo')}</button>
       </form>
     {/if}
     {#if shownAlbum}
-      <button class="button quiet small remove-album" type="button" onclick={() => void app.removeFromAlbum()}>
+      <button class="button quiet small remove-album" type="button" disabled={!canChange} onclick={() => void app.removeFromAlbum()}>
         {app.t('album.removeHere')}
       </button>
       {#if single}
         {#if isCover}
           <p class="hint cover-state"><Icon name="album" size={13} />{app.t('album.isCover')}</p>
-          <button class="button quiet small" type="button" onclick={() => void app.setAlbumCover(null)}>
+          <button class="button quiet small" type="button" disabled={!canChange} onclick={() => void app.setAlbumCover(null)}>
             {app.t('album.resetCover')}
           </button>
         {:else}
-          <button class="button quiet small" type="button" onclick={() => void app.setAlbumCover(single.id)}>
+          <button class="button quiet small" type="button" disabled={!canChange} onclick={() => void app.setAlbumCover(single.id)}>
             {app.t('album.useAsCover')}
           </button>
         {/if}
@@ -192,18 +197,18 @@
     <div class="tags album-order" role="group" aria-label={app.t('album.order')}>
       <span class="label">{app.t('album.order')}</span>
       <div class="row">
-        <button class="button small" type="button" onclick={() => void app.moveInAlbum(0)}>{app.t('album.moveStart')}</button>
-        <button class="button small" type="button" onclick={() => void app.moveInAlbum(null)}>{app.t('album.moveEnd')}</button>
+        <button class="button small" type="button" disabled={!canChange} onclick={() => void app.moveInAlbum(0)}>{app.t('album.moveStart')}</button>
+        <button class="button small" type="button" disabled={!canChange} onclick={() => void app.moveInAlbum(null)}>{app.t('album.moveEnd')}</button>
       </div>
       <p class="hint">{app.t('album.orderHint')}</p>
     </div>
   {/if}
   <div class="row trash-actions">
     {#if app.view.kind === 'trash'}
-      <button class="button small" type="button" onclick={() => void app.restoreFromTrash()}>
+      <button class="button small" type="button" disabled={!app.can('delete')} onclick={() => void app.restoreFromTrash()}>
         <Icon name="restore" size={14} />{app.t('trash.restore')}
       </button>
-      <button class="button quiet small danger-text" type="button" onclick={() => app.askPurge()}>
+      <button class="button quiet small danger-text" type="button" disabled={!app.can('purge')} onclick={() => app.askPurge()}>
         {app.t('trash.purge')}
       </button>
     {:else}
@@ -215,29 +220,29 @@
           <Icon name="export" size={14} />{app.t('videoExport.open')}
         </button>
       {/if}
-      <button class="button small" type="button" onclick={() => app.choosePreset()}>
+      <button class="button small" type="button" disabled={!canChange} onclick={() => app.choosePreset()}>
         {app.t('presets.applyMany')}
       </button>
       {#if single?.offline.pinned}
-        <button class="button small" type="button" onclick={() => void app.pinOffline(false)}>
+        <button class="button small" type="button" disabled={!app.can('storage')} onclick={() => void app.pinOffline(false)}>
           {app.t('offline.stop')}
         </button>
       {:else}
-        <button class="button small" type="button" onclick={() => void app.pinOffline(true)}>
+        <button class="button small" type="button" disabled={!app.can('storage')} onclick={() => void app.pinOffline(true)}>
           {app.t('offline.keep')}
         </button>
         {#if !single}
-          <button class="button quiet small" type="button" onclick={() => void app.pinOffline(false)}>
+          <button class="button quiet small" type="button" disabled={!app.can('storage')} onclick={() => void app.pinOffline(false)}>
             {app.t('offline.stop')}
           </button>
         {/if}
       {/if}
       {#if app.managedFolders.length > 0}
-        <button class="button small" type="button" onclick={() => app.transfer()}>
+        <button class="button small" type="button" disabled={!app.can('storage')} onclick={() => app.transfer()}>
           <Icon name="cloud" size={14} />{app.t('transfer.open')}
         </button>
       {/if}
-      <button class="button quiet small" type="button" onclick={() => app.askTrash()}>
+      <button class="button quiet small" type="button" disabled={!app.can('delete')} onclick={() => app.askTrash()}>
         <Icon name="trash" size={14} />{app.t('trash.move')}
       </button>
     {/if}

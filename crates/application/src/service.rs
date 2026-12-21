@@ -657,32 +657,7 @@ impl App {
         changes: AssetChanges,
     ) -> AppResult<BatchUpdateResult> {
         self.require_library(library).await?;
-        if items.is_empty() || items.len() > MAX_BATCH_ITEMS {
-            return Err(AppError::InvalidInput(format!(
-                "a change applies to 1 to {MAX_BATCH_ITEMS} media at a time"
-            )));
-        }
-        let mut seen = std::collections::HashSet::with_capacity(items.len());
-        if !items.iter().all(|i| seen.insert(i.id)) {
-            return Err(AppError::InvalidInput("each medium may appear only once".into()));
-        }
-        if changes.is_empty() {
-            return Err(AppError::InvalidInput("nothing to change".into()));
-        }
-        if changes.rating.is_some_and(|r| r > imgstow_domain::MAX_RATING) {
-            return Err(AppError::InvalidInput("rating must be 0 to 5".into()));
-        }
-        if changes.add_tags.len() + changes.remove_tags.len() > MAX_BATCH_TAGS {
-            return Err(AppError::InvalidInput(format!(
-                "at most {MAX_BATCH_TAGS} tags per change"
-            )));
-        }
-        let added: std::collections::HashSet<String> = changes.add_tags.iter().map(|t| t.key()).collect();
-        if changes.remove_tags.iter().any(|t| added.contains(&t.key())) {
-            return Err(AppError::InvalidInput(
-                "a tag cannot be added and removed at once".into(),
-            ));
-        }
+        check_changes(&items, &changes)?;
         let result = self.inner.catalog.update_assets(library, &items, &changes).await?;
         if !result.updated.is_empty() {
             self.inner
@@ -1010,6 +985,37 @@ fn is_capture_day(day: &str) -> bool {
         && b.iter()
             .enumerate()
             .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+/// Checks a batch change before anything is applied.
+pub(crate) fn check_changes(items: &[AssetVersion], changes: &AssetChanges) -> AppResult<()> {
+    if items.is_empty() || items.len() > MAX_BATCH_ITEMS {
+        return Err(AppError::InvalidInput(format!(
+            "a change applies to 1 to {MAX_BATCH_ITEMS} media at a time"
+        )));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(items.len());
+    if !items.iter().all(|i| seen.insert(i.id)) {
+        return Err(AppError::InvalidInput("each medium may appear only once".into()));
+    }
+    if changes.is_empty() {
+        return Err(AppError::InvalidInput("nothing to change".into()));
+    }
+    if changes.rating.is_some_and(|r| r > imgstow_domain::MAX_RATING) {
+        return Err(AppError::InvalidInput("rating must be 0 to 5".into()));
+    }
+    if changes.add_tags.len() + changes.remove_tags.len() > MAX_BATCH_TAGS {
+        return Err(AppError::InvalidInput(format!(
+            "at most {MAX_BATCH_TAGS} tags per change"
+        )));
+    }
+    let added: std::collections::HashSet<String> = changes.add_tags.iter().map(|t| t.key()).collect();
+    if changes.remove_tags.iter().any(|t| added.contains(&t.key())) {
+        return Err(AppError::InvalidInput(
+            "a tag cannot be added and removed at once".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

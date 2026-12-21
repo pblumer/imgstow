@@ -626,6 +626,26 @@ pub trait CatalogRepository: Send + Sync {
     /// Whether there was such a membership. Fails with a conflict when the
     /// library would be left without an administrator.
     async fn remove_library_member(&self, library: LibraryId, user: imgstow_domain::UserId) -> AppResult<bool>;
+    /// The account's own stars and favourite for those of `assets` it marked.
+    async fn personal_marks(
+        &self,
+        user: imgstow_domain::UserId,
+        assets: &[AssetId],
+    ) -> AppResult<std::collections::HashMap<AssetId, (u8, bool)>>;
+    /// Sets the account's own marks of those `assets` that are in `library`
+    /// (absent values: as before, else the shared ones); returns them.
+    async fn set_personal_marks(
+        &self,
+        user: imgstow_domain::UserId,
+        library: LibraryId,
+        assets: &[AssetId],
+        rating: Option<u8>,
+        favorite: Option<bool>,
+        at: OffsetDateTime,
+    ) -> AppResult<Vec<AssetId>>;
+    /// Removes the account's own stars and favourite of `assets`, so that it
+    /// sees the shared marks again.
+    async fn clear_personal_marks(&self, user: imgstow_domain::UserId, assets: &[AssetId]) -> AppResult<()>;
     /// How many of `assets` (distinct) belong to `library`.
     async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64>;
     /// Makes `user` the administrator of every library without members.

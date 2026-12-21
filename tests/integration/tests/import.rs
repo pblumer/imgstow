@@ -535,7 +535,7 @@ async fn smart_albums_find_media_by_import_source() {
     };
     let count = |r: SmartRule| {
         let app = &env.app;
-        async move { app.preview_rule(env.library, r).await.unwrap().count }
+        async move { app.preview_rule(env.library, r, None).await.unwrap().count }
     };
     assert_eq!(count(rule(vec![card_source.clone()])).await, 2);
     assert_eq!(
@@ -545,7 +545,7 @@ async fn smart_albums_find_media_by_import_source() {
     );
     assert_eq!(count(rule(vec![card_source.clone(), phone_source.clone()])).await, 3);
     assert_eq!(count(rule(vec!["/nowhere".into()])).await, 0);
-    let bad = env.app.preview_rule(env.library, rule(vec![String::new()])).await;
+    let bad = env.app.preview_rule(env.library, rule(vec![String::new()]), None).await;
     assert!(matches!(bad, Err(AppError::InvalidInput(_))), "{bad:?}");
 
     // As a smart album, and combined with other criteria.

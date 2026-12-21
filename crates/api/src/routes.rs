@@ -423,12 +423,13 @@ pub async fn preview_apply_export(
     security(("session" = [])))]
 pub async fn apply_export(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiJson(body): ApiJson<ApplyExport>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let job = state
         .app
-        .start_apply_export(library, &body.folder, body.mode, &body.manifest_sha256)
+        .start_apply_export_as(me.actor, library, &body.folder, body.mode, &body.manifest_sha256)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
@@ -883,6 +884,7 @@ impl TimelineQuery {
             smart_album: self.smart_album,
             rule: None,
             trash: self.trash.unwrap_or(false),
+            marks_of: None,
         })
     }
 }
@@ -913,6 +915,7 @@ pub struct PageQuery {
     security(("session" = [])))]
 pub async fn list_assets(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiQuery(timeline): ApiQuery<TimelineQuery>,
     ApiQuery(page): ApiQuery<PageQuery>,
@@ -932,10 +935,12 @@ pub async fn list_assets(
         },
         (None, None) => PageStart::Beginning,
     };
-    let page = state
+    let filter = state.app.filter_for(me.actor, timeline.into_filter()?);
+    let mut page = state
         .app
-        .list_assets(library, timeline.into_filter()?, start, page.limit.unwrap_or(200))
+        .list_assets(library, filter, start, page.limit.unwrap_or(200))
         .await?;
+    state.app.with_personal_marks(me.actor, &mut page.items).await?;
     Ok(Json(page))
 }
 
@@ -970,6 +975,7 @@ pub struct AssetChangeRequest {
     security(("session" = [])))]
 pub async fn change_assets(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiJson(request): ApiJson<AssetChangeRequest>,
 ) -> ApiResult<Json<BatchUpdateResult>> {
@@ -988,7 +994,12 @@ pub async fn change_assets(
         add_tags: tags(request.add_tags)?,
         remove_tags: tags(request.remove_tags)?,
     };
-    Ok(Json(state.app.update_assets(library, request.items, changes).await?))
+    Ok(Json(
+        state
+            .app
+            .update_assets_as(me.actor, library, request.items, changes)
+            .await?,
+    ))
 }
 
 /// Albums and album folders of a library, sorted by name; the client builds
@@ -1358,12 +1369,13 @@ pub struct MapQuery {
     security(("session" = [])))]
 pub async fn map(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiQuery(map): ApiQuery<MapQuery>,
     ApiQuery(timeline): ApiQuery<TimelineQuery>,
 ) -> ApiResult<Json<MapView>> {
     let view = GeoArea::parse(&map.view).map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, "invalid_input", e))?;
-    let filter = timeline.into_filter()?;
+    let filter = state.app.filter_for(me.actor, timeline.into_filter()?);
     Ok(Json(state.app.map(library, filter, view, map.zoom).await?))
 }
 
@@ -1757,10 +1769,11 @@ pub async fn delete_smart_album(
     security(("session" = [])))]
 pub async fn preview_smart_rule(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiJson(rule): ApiJson<SmartRule>,
 ) -> ApiResult<Json<RuleMatch>> {
-    Ok(Json(state.app.preview_rule(library, rule).await?))
+    Ok(Json(state.app.preview_rule(library, rule, me.actor.user().ok()).await?))
 }
 
 /// Cameras, lenses and formats present in a library, most frequent first, for
@@ -1797,10 +1810,12 @@ pub async fn list_tags(
     security(("session" = [])))]
 pub async fn timeline(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiQuery(query): ApiQuery<TimelineQuery>,
 ) -> ApiResult<Json<Timeline>> {
-    Ok(Json(state.app.timeline(library, query.into_filter()?).await?))
+    let filter = state.app.filter_for(me.actor, query.into_filter()?);
+    Ok(Json(state.app.timeline(library, filter).await?))
 }
 
 /// The real subfolder structure of a referenced folder, as far as it contains
@@ -1822,9 +1837,15 @@ pub async fn folder_tree(
     security(("session" = [])))]
 pub async fn get_asset(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(asset): ApiPath<AssetId>,
 ) -> ApiResult<Json<AssetDetail>> {
-    Ok(Json(state.app.get_asset(asset).await?))
+    let mut detail = state.app.get_asset(asset).await?;
+    state
+        .app
+        .with_personal_marks(me.actor, std::slice::from_mut(&mut detail.summary))
+        .await?;
+    Ok(Json(detail))
 }
 
 /// Binary image data.

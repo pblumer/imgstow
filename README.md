@@ -111,7 +111,8 @@ and `--s3-allow-http` (which S3 endpoints may be reached, ADR 0047), and
 `IMGSTOW_SETUP_TOKEN` (a fixed setup token for the first administrator, read from the
 environment only; ADR 0054). Each library has its own members as viewer, editor or
 administrator (ADR 0055); the creator manages them under "People in this library" in
-the settings. The desktop app has no accounts. The settings show
+the settings. Stars and favourites are personal per account; the XMP sidecars keep the
+library's shared marks (ADR 0056). The desktop app has no accounts. The settings show
 the limits and runtime metrics under "Performance".
 
 UI development with hot reload: start the server as above, then run `npm run dev` in

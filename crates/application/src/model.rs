@@ -409,6 +409,10 @@ pub struct TimelineFilter {
     pub area: Option<GeoArea>,
     /// Only media on this kind of storage (STO-03, ADR 0050).
     pub storage: Option<StorageFilter>,
+    /// Whose stars and favourites count (ADR 0056): an account's own marks,
+    /// the library's shared marks where it has none. `None`: shared marks.
+    /// Set by the service from the acting account, never by a client.
+    pub marks_of: Option<imgstow_domain::UserId>,
 }
 
 /// Where media are kept, for the storage filter of the timeline.
