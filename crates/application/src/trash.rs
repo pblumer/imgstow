@@ -323,6 +323,7 @@ impl App {
             .catalog
             .append_audit("library.trash_retention", &library.to_string(), json!({ "days": days }))
             .await?;
+        self.publish_library(library);
         self.require_library(library).await
     }
 }

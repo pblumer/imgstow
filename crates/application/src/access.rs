@@ -236,6 +236,7 @@ impl App {
                 json!({ "user": user.id.to_string(), "role": request.role.as_str(), "by": actor_label(actor) }),
             )
             .await?;
+        self.publish_library(library);
         self.inner
             .catalog
             .library_members(library)
@@ -262,6 +263,7 @@ impl App {
                 json!({ "user": user.to_string(), "by": actor_label(actor) }),
             )
             .await?;
+        self.publish_library(library);
         Ok(())
     }
 }

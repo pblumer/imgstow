@@ -422,10 +422,17 @@ into the server. The desktop keeps its account-free single-user mode
    server; the top bar shows the server's host; a lost server makes the web
    UI read-only with a banner until it answers again. Offline copies of
    server media remain open.
-7. Several users at once (DEP-02, API-02): changes of other users arrive as
+7. DONE — Several users at once (DEP-02, API-02): changes of other users arrive as
    catalog events per library; concurrent edits meet the existing revision
    checks and are shown as conflicts, never lost; tests with two and more
    users and clients at the same time.
+   Delivered (ADR 0060): the event stream checks session and membership
+   before every event, so a removed member hears nothing more; a new
+   `library` event (settings, members, roles) lets clients follow a role
+   change at once; after a conflict the client reloads the conflicting
+   media, so the choice to apply anyway is made on their current state;
+   tests with simultaneous requests of two and three people and E2E with
+   two browsers.
 8. Backup and restore (OPS-01.1, OPS-01.2): a guided backup of the catalog
    snapshot, recipes, organisation and configuration, credentials kept apart;
    restore on a new installation, verified by counts and hashes; responsibility
@@ -440,7 +447,7 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Depends | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
-| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059) verified; several users at once open |
+| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060) verified; backup and restore open |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
 | DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
 
@@ -547,7 +554,7 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
 | API-01 | REST/JSON with OpenAPI as primary interface; binary data via HTTP | M0 | Verified (drift tests in Rust and web) |
-| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Implemented for job progress (`GET /api/v1/libraries/{id}/events`, SSE; UI polls only as fallback); catalog-change events follow with ratings/albums |
+| API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Verified: jobs, media, albums and library settings/members as SSE per library, checked per event against session and membership (ADR 0060) |
 | API-03 | Narrow desktop IPC for native dialogs and bootstrap only | M0 | Implemented (`select_folder`) |
 | API-04 | Server/client API compatibility negotiation | M5 | Verified (ADR 0059) |
 
