@@ -646,6 +646,14 @@ pub trait CatalogRepository: Send + Sync {
     /// Removes the account's own stars and favourite of `assets`, so that it
     /// sees the shared marks again.
     async fn clear_personal_marks(&self, user: imgstow_domain::UserId, assets: &[AssetId]) -> AppResult<()>;
+    // ----- share links (ADR 0057) -----
+    async fn insert_share_link(&self, link: &crate::share::ShareLink, token_hash: &str) -> AppResult<()>;
+    async fn get_share_link(&self, id: imgstow_domain::ShareLinkId) -> AppResult<Option<crate::share::ShareLink>>;
+    async fn share_link_by_hash(&self, token_hash: &str) -> AppResult<Option<crate::share::ShareLink>>;
+    async fn share_links_of_album(&self, album: AlbumId) -> AppResult<Vec<crate::share::ShareLink>>;
+    async fn share_links_of_library(&self, library: LibraryId) -> AppResult<Vec<crate::share::ShareLink>>;
+    async fn revoke_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()>;
+    async fn touch_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()>;
     /// How many of `assets` (distinct) belong to `library`.
     async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64>;
     /// Makes `user` the administrator of every library without members.

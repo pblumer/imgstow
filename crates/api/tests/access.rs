@@ -123,7 +123,7 @@ async fn wait(app: &App, job: imgstow_domain::JobId) {
 }
 
 struct World {
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
     files: tempfile::TempDir,
     app: App,
     router: Router,
@@ -220,6 +220,18 @@ async fn world() -> World {
         .create_album(library, None, AlbumKind::Album, "Holidays")
         .await
         .unwrap();
+    let link = app
+        .create_share_link(
+            imgstow_application::accounts::Actor::Local,
+            album.id,
+            imgstow_application::share::NewShareLink {
+                expires_in_days: 7,
+                allow_download: false,
+                show_location: false,
+            },
+        )
+        .await
+        .unwrap();
     let smart = app
         .create_smart_album(
             library,
@@ -286,11 +298,12 @@ async fn world() -> World {
         ("folder_id", folder.id.to_string()),
         ("variant_id", variant.id.to_string()),
         ("preset_id", preset.id.to_string()),
+        ("share_link_id", link.link.id.to_string()),
         ("user_id", "0190b7e4-0000-7000-8000-000000000000".to_owned()),
         ("name", "x.jpg".to_owned()),
     ]);
     World {
-        _data: data,
+        data,
         files,
         app,
         router,
@@ -739,4 +752,261 @@ async fn stars_and_favourites_are_personal() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(marks(&world.anna).await.0, 5);
     assert_eq!(marks(&world.ben).await.0, 2);
+}
+
+// ----- share links (IAM-01.4, ADR 0057) --------------------------------------------
+
+/// A visitor's request: no session, only the share cookie if given.
+async fn visit(
+    router: &Router,
+    method: &str,
+    uri: &str,
+    share: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    send(router, method, uri, share.unwrap_or(""), body).await
+}
+
+/// Opens a link as a visitor; returns the status and the share cookie.
+async fn open_link(router: &Router, token: &str) -> (StatusCode, Option<String>, String) {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/shared/session")
+        .header(header::HOST, HOST)
+        .header(header::ORIGIN, ORIGIN)
+        .header(REQUEST_HEADER, "1")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "token": token }).to_string()))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let set_cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let cookie = (!set_cookie.is_empty()).then(|| set_cookie.split(';').next().unwrap().to_owned());
+    (status, cookie, set_cookie)
+}
+
+async fn make_link(world: &World, album: &str, download: bool, location: bool) -> (String, String) {
+    let (status, link) = send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/albums/{album}/share-links"),
+        &world.anna,
+        Some(json!({ "expires_in_days": 7, "allow_download": download, "show_location": location })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{link}");
+    (
+        link["id"].as_str().unwrap().to_owned(),
+        link["token"].as_str().unwrap().to_owned(),
+    )
+}
+
+async fn catalog_db(world: &World) -> sqlx::SqlitePool {
+    let path = world.data.path().join("db").join(imgstow_catalog::CATALOG_FILE);
+    sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display()))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_share_link_shows_its_album_and_nothing_else() {
+    let world = world().await;
+    let album = world.ids["album_id"].clone();
+    let shared = world.ids["asset_id"].clone();
+    let library: LibraryId = world.ids["library_id"].parse().unwrap();
+    let other = world
+        .app
+        .list_assets(library, TimelineFilter::default(), PageStart::Beginning, 10)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|a| a.id.to_string())
+        .find(|id| *id != shared)
+        .unwrap();
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/albums/{album}/items"),
+        &world.anna,
+        Some(json!({ "add": [shared] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (link_id, token) = make_link(&world, &album, false, false).await;
+    assert_eq!(token.len(), 64);
+
+    // Nothing without opening the link; a wrong token opens nothing.
+    let (status, _) = visit(&world.router, "GET", "/api/v1/shared/album", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, cookie, _) = open_link(&world.router, &"0".repeat(64)).await;
+    assert_eq!((status, cookie), (StatusCode::NOT_FOUND, None));
+
+    let (status, cookie, set_cookie) = open_link(&world.router, &token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(set_cookie.contains("Path=/api/v1/shared"), "{set_cookie}");
+    assert!(
+        set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Strict"),
+        "{set_cookie}"
+    );
+    let share = cookie.unwrap();
+    let share = Some(share.as_str());
+
+    let (_, info) = visit(&world.router, "GET", "/api/v1/shared/album", share, None).await;
+    assert_eq!(info["name"], "Holidays");
+    assert_eq!(info["count"], 1);
+    let (_, page) = visit(&world.router, "GET", "/api/v1/shared/items", share, None).await;
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], shared.as_str());
+    assert!(items[0].get("file_name").is_none(), "{page}");
+    assert!(items[0]["gps_latitude"].is_null(), "{page}");
+
+    let picture = |asset: &str, kind: &str| format!("/api/v1/shared/assets/{asset}/{kind}");
+    let (status, _) = visit(&world.router, "GET", &picture(&shared, "thumbnail"), share, None).await;
+    assert_eq!(status, StatusCode::OK);
+    for kind in ["thumbnail", "preview", "video-preview"] {
+        let (status, _) = visit(&world.router, "GET", &picture(&other, kind), share, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{kind} of a medium outside the album");
+    }
+    let (status, _) = visit(&world.router, "GET", &picture(&shared, "download"), share, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "this link does not allow saving");
+
+    // The share cookie opens nothing else, and a session is no share.
+    let (status, _) = visit(&world.router, "GET", "/api/v1/libraries", share, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = visit(
+        &world.router,
+        "GET",
+        &format!("/api/v1/assets/{shared}/thumbnail"),
+        share,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = send(&world.router, "GET", "/api/v1/shared/album", &world.anna, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A medium in the trash is gone from the link.
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/libraries/{library}/trash"),
+        &world.anna,
+        Some(json!({ "ids": [shared] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = visit(&world.router, "GET", &picture(&shared, "thumbnail"), share, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, page) = visit(&world.router, "GET", "/api/v1/shared/items", share, None).await;
+    assert!(page["items"].as_array().unwrap().is_empty());
+
+    // Revoked: the next request is refused, and the token opens nothing.
+    let (status, revoked) = send(
+        &world.router,
+        "DELETE",
+        &format!("/api/v1/share-links/{link_id}"),
+        &world.anna,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(revoked["revoked_at"].is_string());
+    assert!(revoked.get("token").is_none() && revoked.get("token_hash").is_none());
+    let (status, _) = visit(&world.router, "GET", "/api/v1/shared/album", share, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = open_link(&world.router, &token).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn share_links_end_expire_and_show_only_what_they_allow() {
+    let world = world().await;
+    let album = world.ids["album_id"].clone();
+    let asset = world.ids["asset_id"].clone();
+    send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/albums/{album}/items"),
+        &world.anna,
+        Some(json!({ "add": [asset] })),
+    )
+    .await;
+    let db = catalog_db(&world).await;
+    sqlx::query("UPDATE assets SET gps_latitude = 47.37, gps_longitude = 8.54 WHERE id = ?1")
+        .bind(&asset)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // Downloads and locations only when the link allows them.
+    let (_, token) = make_link(&world, &album, true, true).await;
+    let (_, cookie, _) = open_link(&world.router, &token).await;
+    let share = cookie.unwrap();
+    let (_, page) = visit(&world.router, "GET", "/api/v1/shared/items", Some(&share), None).await;
+    assert_eq!(page["items"][0]["gps_latitude"], 47.37);
+    let (status, _) = visit(
+        &world.router,
+        "GET",
+        &format!("/api/v1/shared/assets/{asset}/download"),
+        Some(&share),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, token) = make_link(&world, &album, false, false).await;
+    let (_, cookie, _) = open_link(&world.router, &token).await;
+    let (_, page) = visit(&world.router, "GET", "/api/v1/shared/items", cookie.as_deref(), None).await;
+    assert!(page["items"][0]["gps_latitude"].is_null(), "{page}");
+
+    // An expired link opens nothing, also for a visitor who opened it before.
+    let (link_id, token) = make_link(&world, &album, false, false).await;
+    let (_, cookie, _) = open_link(&world.router, &token).await;
+    sqlx::query("UPDATE share_links SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?1")
+        .bind(&link_id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, _) = visit(&world.router, "GET", "/api/v1/shared/album", cookie.as_deref(), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = open_link(&world.router, &token).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Invalid choices, folders and roles without the share right are refused.
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/albums/{album}/share-links"),
+        &world.anna,
+        Some(json!({ "expires_in_days": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let library: LibraryId = world.ids["library_id"].parse().unwrap();
+    let folder = world
+        .app
+        .create_album(library, None, AlbumKind::Folder, "Years")
+        .await
+        .unwrap();
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &format!("/api/v1/albums/{}/share-links", folder.id),
+        &world.anna,
+        Some(json!({ "expires_in_days": 7 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Guessing tokens is slowed down per address.
+    let mut last = StatusCode::OK;
+    for _ in 0..25 {
+        last = open_link(&world.router, &"f".repeat(64)).await.0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }

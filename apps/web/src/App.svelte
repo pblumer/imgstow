@@ -14,6 +14,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import Setup from './components/Setup.svelte';
   import SignIn from './components/SignIn.svelte';
+  import SharedView from './components/SharedView.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import Viewer from './components/Viewer.svelte';
   import Editor from './components/Editor.svelte';
@@ -73,6 +74,8 @@
   <Setup />
 {:else if app.phase === 'onboarding'}
   <Onboarding />
+{:else if app.phase === 'shared'}
+  <SharedView />
 {:else}
   <div
     class="shell"

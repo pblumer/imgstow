@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody } from './api';
+import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody, shareTokenFromHash, shareUrl } from './api';
 import { eventsUrl, mergeJobs, previewUrl, thumbnailUrl, upsertJob } from './api';
 
 type Call = { input: string; init: RequestInit | undefined };
@@ -149,5 +149,13 @@ describe('picture URLs', () => {
     expect(thumbnailUrl('a1', null)).toBe('/api/v1/assets/a1/thumbnail');
     expect(thumbnailUrl('a1', 'v-3')).toBe('/api/v1/assets/a1/thumbnail?e=v-3');
     expect(previewUrl('a1', 'original')).toBe('/api/v1/assets/a1/preview?original=true');
+  });
+});
+
+describe('share links', () => {
+  it('read the token only from the fragment', () => {
+    expect(shareTokenFromHash('#share=abc')).toBe('abc');
+    expect(shareTokenFromHash('#key=abc')).toBeNull();
+    expect(shareUrl('https://photos.example', 'abc')).toBe('https://photos.example/#share=abc');
   });
 });

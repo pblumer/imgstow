@@ -28,6 +28,7 @@ pub mod preset;
 pub mod s3;
 pub mod scan;
 pub mod service;
+pub mod share;
 pub mod sidecars;
 pub mod similar;
 pub mod similar_index;

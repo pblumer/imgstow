@@ -4,6 +4,7 @@
   import type { Album, AlbumKind } from '../lib/api-types';
   import { app } from '../lib/state.svelte';
   import Dialog from './Dialog.svelte';
+  import ShareLinks from './ShareLinks.svelte';
 
   let dialog: Dialog;
   let editing = $state<Album | null>(null);
@@ -13,6 +14,8 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let confirmDelete = $state(false);
+  /** Counts openings, so the share section starts fresh each time. */
+  let openings = $state(0);
 
   const targets = $derived(moveTargets(app.albums, editing?.id ?? null));
   const hasChildren = $derived(editing ? app.albums.some((a) => a.parent_id === editing!.id) : false);
@@ -42,6 +45,7 @@
   }
 
   function reset() {
+    openings += 1;
     error = null;
     busy = false;
     confirmDelete = false;
@@ -137,6 +141,11 @@
         <p class="hint">{app.t('album.deleteFolderNotEmpty')}</p>
       {/if}
     </form>
+    {#if editing && editing.kind === 'album' && app.user && app.can('share')}
+      {#key openings}
+        <ShareLinks album={editing} />
+      {/key}
+    {/if}
   {/if}
 </Dialog>
 

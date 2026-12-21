@@ -44,6 +44,20 @@ use utoipa::{Modify, OpenApi};
         crate::accounts::update_user,
         crate::accounts::reset_user_password,
         crate::accounts::revoke_user_sessions,
+        crate::share::album_links,
+        crate::share::create_link,
+        crate::share::library_links,
+        crate::share::revoke_link,
+        crate::share::open_link,
+        crate::share::close_link,
+        crate::share::shared_album,
+        crate::share::shared_items,
+        crate::share::shared_thumbnail,
+        crate::share::shared_preview,
+        crate::share::shared_download,
+        crate::share::shared_video_state,
+        crate::share::shared_video_start,
+        crate::share::shared_video_file,
         crate::members::list_members,
         crate::members::set_member,
         crate::members::remove_member,
@@ -159,7 +173,10 @@ use utoipa::{Modify, OpenApi};
         crate::accounts::SetupRequest, crate::accounts::PasswordChange, crate::accounts::PasswordReset,
         imgstow_application::accounts::User, imgstow_application::accounts::SessionInfo,
         imgstow_application::accounts::NewAccount, imgstow_application::accounts::UserChanges,
-        imgstow_application::access::LibraryRole, imgstow_application::access::LibraryMember, imgstow_application::access::MemberRequest, SystemInfo, FolderPolicyKind, ToolStatus,
+        imgstow_application::access::LibraryRole, imgstow_application::access::LibraryMember, imgstow_application::access::MemberRequest,
+        imgstow_application::share::ShareLink, imgstow_application::share::NewShareLink, imgstow_application::share::CreatedShareLink,
+        imgstow_application::share::SharedAlbum, imgstow_application::share::SharedItem, imgstow_application::share::SharedPage,
+        crate::share::OpenLink, SystemInfo, FolderPolicyKind, ToolStatus,
         imgstow_application::metrics::MetricsReport, imgstow_application::metrics::Limits, imgstow_application::metrics::Timing,
         imgstow_application::metrics::ThumbnailMetrics, imgstow_application::metrics::CacheMetrics,
         Library, CreateLibrary, AddFolder, StorageRoot, imgstow_application::s3::S3RootRequest, imgstow_application::s3::S3Connection, imgstow_domain::ScanFilter, routes::AutoScanRequest, routes::PurgeRequest, routes::PurgePreviewRequest,
@@ -187,6 +204,7 @@ use utoipa::{Modify, OpenApi};
     tags(
         (name = "system", description = "Health, version and media tools"),
         (name = "session", description = "Sign-in with the access key (desktop) or an account (server), and the server's first administrator"),
+        (name = "sharing", description = "Read-only album links for people without an account: managed by library administrators, opened by visitors"),
         (name = "accounts", description = "The own account and sessions, and account management by administrators (server)"),
         (name = "libraries", description = "Libraries, referenced and managed folders"),
         (name = "jobs", description = "Scans and other background jobs"),
@@ -209,6 +227,11 @@ impl Modify for SessionCookie {
         components.add_security_scheme(
             "session",
             SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(crate::security::SESSION_COOKIE))),
+        );
+        // Visitors of a share link (ADR 0057).
+        components.add_security_scheme(
+            "share",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(crate::security::SHARE_COOKIE))),
         );
     }
 }

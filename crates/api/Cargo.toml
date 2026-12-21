@@ -37,6 +37,7 @@ imgstow-storage.workspace = true
 imgstow-storage-s3 = { workspace = true, features = ["test-server"] }
 tower = { workspace = true, features = ["util"] }
 http-body-util.workspace = true
+sqlx.workspace = true
 
 [lints]
 workspace = true

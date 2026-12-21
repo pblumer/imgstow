@@ -21,6 +21,7 @@ mod offline;
 mod pairs;
 mod presets;
 mod repo;
+mod share;
 mod similar;
 mod smart;
 mod transfers;

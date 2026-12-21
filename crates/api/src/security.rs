@@ -34,6 +34,8 @@ use subtle::ConstantTimeEq;
 /// Name of the header every state-changing request must carry (value `1`).
 pub const REQUEST_HEADER: &str = "x-imgstow-request";
 pub const SESSION_COOKIE: &str = "imgstow_session";
+/// Cookie of a visitor who opened a share link (ADR 0057).
+pub const SHARE_COOKIE: &str = "imgstow_share";
 
 const MAX_SESSIONS: usize = 64;
 const LOGIN_FAILURE_WINDOW: Duration = Duration::from_secs(60);
@@ -397,6 +399,25 @@ impl Sessions {
         .unwrap_or_else(|_| HeaderValue::from_static(""))
     }
 
+    /// Cookie holding a share link's token for the shared routes only
+    /// (ADR 0057); it lasts at most `max_age` seconds.
+    pub fn share_cookie(&self, token: &str, max_age: i64) -> HeaderValue {
+        let secure = if self.config.secure_cookies { "; Secure" } else { "" };
+        HeaderValue::from_str(&format!(
+            "{SHARE_COOKIE}={token}; Path=/api/v1/shared; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+            max_age.max(0)
+        ))
+        .unwrap_or_else(|_| HeaderValue::from_static(""))
+    }
+
+    pub fn clear_share_cookie(&self) -> HeaderValue {
+        let secure = if self.config.secure_cookies { "; Secure" } else { "" };
+        HeaderValue::from_str(&format!(
+            "{SHARE_COOKIE}=; Path=/api/v1/shared; HttpOnly; SameSite=Strict; Max-Age=0{secure}"
+        ))
+        .unwrap_or_else(|_| HeaderValue::from_static(""))
+    }
+
     pub fn clear_cookie(&self) -> HeaderValue {
         let secure = if self.config.secure_cookies { "; Secure" } else { "" };
         HeaderValue::from_str(&format!(
@@ -412,13 +433,18 @@ fn digest(token: &str) -> [u8; 32] {
 
 /// Session token from the request's cookies, if any.
 pub fn session_token(headers: &HeaderMap) -> Option<String> {
+    cookie(headers, SESSION_COOKIE)
+}
+
+/// A cookie's value from the request, if any.
+pub fn cookie(headers: &HeaderMap, wanted: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == SESSION_COOKIE)
+        .find(|(name, _)| *name == wanted)
         .map(|(_, value)| value.to_owned())
 }
 

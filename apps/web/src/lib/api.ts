@@ -1,6 +1,11 @@
 // Thin client for /api/v1. All requests are same-origin; the session lives in an
 // HttpOnly cookie the script never sees.
 import type {
+  CreatedShareLink,
+  NewShareLink,
+  ShareLink,
+  SharedAlbum,
+  SharedPage,
   NewAccount,
   SessionInfo,
   User,
@@ -196,7 +201,9 @@ export class Api {
       payload = null;
     }
     if (!response.ok) {
-      if (response.status === 401 && path !== '/session' && path !== '/setup') this.onUnauthenticated();
+      // Share links (ADR 0057) and the sign-in routes answer for themselves.
+      const own = path === '/session' || path === '/setup' || path.startsWith('/shared/');
+      if (response.status === 401 && !own) this.onUnauthenticated();
       if (isErrorBody(payload)) {
         throw new ApiError(response.status, payload.error.code, payload.error.message);
       }
@@ -251,6 +258,32 @@ export class Api {
   }
   resetPassword(id: string, newPassword: string): Promise<void> {
     return this.request('PUT', `/users/${encodeURIComponent(id)}/password`, { new_password: newPassword });
+  }
+  shareLinks(album: string): Promise<ShareLink[]> {
+    return this.request('GET', `/albums/${encodeURIComponent(album)}/share-links`);
+  }
+  createShareLink(album: string, link: NewShareLink): Promise<CreatedShareLink> {
+    return this.request('POST', `/albums/${encodeURIComponent(album)}/share-links`, link);
+  }
+  revokeShareLink(id: string): Promise<ShareLink> {
+    return this.request('DELETE', `/share-links/${encodeURIComponent(id)}`);
+  }
+  /** A visitor opens a link; the server sets a cookie for the shared routes. */
+  openShare(token: string): Promise<SharedAlbum> {
+    return this.request('POST', '/shared/session', { token });
+  }
+  closeShare(): Promise<void> {
+    return this.request('DELETE', '/shared/session');
+  }
+  sharedAlbum(): Promise<SharedAlbum> {
+    return this.request('GET', '/shared/album');
+  }
+  sharedItems(cursor?: string | null): Promise<SharedPage> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    return this.request('GET', `/shared/items${query}`);
+  }
+  sharedVideo(asset: string, start: boolean): Promise<VideoPreviewState> {
+    return this.request(start ? 'POST' : 'GET', `/shared/assets/${encodeURIComponent(asset)}/video-preview`);
   }
   members(library: string): Promise<LibraryMember[]> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/members`);
@@ -747,6 +780,25 @@ export function accessKeyFromHash(hash: string): string | null {
 /** The one-time setup token of a new server, from the setup link (`#setup=`). */
 export function setupTokenFromHash(hash: string): string | null {
   return fromHash(hash, 'setup');
+}
+
+/** The token of a share link (`/#share=<token>`, ADR 0057). */
+export function shareTokenFromHash(hash: string): string | null {
+  return fromHash(hash, 'share');
+}
+
+/** URL of a shared medium's picture: `thumbnail`, `preview` or `download`. */
+export function sharedPictureUrl(asset: string, kind: 'thumbnail' | 'preview' | 'download', edit?: string | null): string {
+  return `${API_BASE}/shared/assets/${encodeURIComponent(asset)}/${kind}${derivativeQuery(edit)}`;
+}
+
+export function sharedVideoUrl(asset: string): string {
+  return `${API_BASE}/shared/assets/${encodeURIComponent(asset)}/video-preview/file`;
+}
+
+/** The address a share link opens: the token only in the fragment. */
+export function shareUrl(origin: string, token: string): string {
+  return `${origin}/#share=${token}`;
 }
 
 function fromHash(hash: string, name: string): string | null {
