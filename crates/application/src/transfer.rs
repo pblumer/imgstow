@@ -423,6 +423,8 @@ impl App {
             .catalog
             .append_audit("transfer.start", &id.to_string(), json!({ "job": job.id.to_string() }))
             .await?;
+        // Read before the copy starts: a short transfer may finish first.
+        let started = self.get_transfer(id).await?;
         let cancel = self.register_job(job.id)?;
         let app = self.clone();
         let mode = transfer.mode;
@@ -430,7 +432,7 @@ impl App {
             app.run_transfer(id, mode, &target, job.id, cancel).await;
             app.unregister_job(job.id);
         });
-        self.get_transfer(id).await
+        Ok(started)
     }
 
     /// Drops a transfer that is not copying. Copies already made stay.

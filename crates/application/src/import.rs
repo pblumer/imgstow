@@ -374,6 +374,9 @@ impl App {
             .catalog
             .append_audit("import.start", &id.to_string(), json!({ "job": job.id.to_string() }))
             .await?;
+        // Read before the copy starts: a short copy may finish before a later
+        // read, and the caller is told what was started.
+        let started = self.get_import(id).await?;
         let cancel = self.register_job(job.id)?;
         let app = self.clone();
         let source = self.source_root(&import);
@@ -381,7 +384,7 @@ impl App {
             app.run_copy(id, &source, &target, job.id, cancel).await;
             app.unregister_job(job.id);
         });
-        self.get_import(id).await
+        Ok(started)
     }
 
     /// Discards a plan that is not copying. Files already copied stay in the
