@@ -498,7 +498,7 @@ desktop, the family server and SQLite stay as they are. Order:
    catalog test cases run on both databases, locally with
    `scripts/with-postgres.sh`, in CI against `postgres:16`. Known gaps for
    step 3 are listed in ADR 0063.
-3. PostgreSQL parity: every repository method on PostgreSQL.
+3. DONE — PostgreSQL parity: every repository method on PostgreSQL.
    - Covers organisation, edits, imports, exports, transfers, offline copies,
      accounts, members, share links and backups (`pg_dump` based, with the
      manifest of ADR 0061).
@@ -508,8 +508,13 @@ desktop, the family server and SQLite stay as they are. Order:
    (`FLOOR`, newest id per cell), sums cast to BIGINT and upserts that name
    their table are covered. The API and integration suites run on both
    databases (`IMGSTOW_TEST_CATALOG=postgres`; CI runs them a second time).
-   Open for 3b: `pg_dump` backups and restore, the server on PostgreSQL
-   (`--database-url`) and the browser E2E suite on PostgreSQL.
+   Delivered in part 3b: the server keeps its catalog in PostgreSQL with
+   `IMGSTOW_DATABASE_URL` (environment only), `create-database` makes the
+   empty database. One server at a time is held by an advisory lock. Backups
+   are `pg_dump` archives taken from one exported snapshot; `restore`
+   applies them with `pg_restore` in one transaction into an empty database.
+   The server smoke test, the S3 restore test and the whole browser E2E suite
+   run on PostgreSQL in CI.
 4. Tenants (IAM-01.6; ADR):
    - An operator database with the tenant registry; one database and role
      per tenant, created and migrated by an operator command.

@@ -85,3 +85,10 @@ Type mapping:
   - backups with `pg_dump`. Until then a backup of a PostgreSQL catalog is refused plainly.
 - The server cannot be configured for PostgreSQL yet. That comes with tenants (M6 step 4).
 - Update (M6 step 3a): the query gaps above are closed. Two more SQL text macros cover them: `json_texts!` and `json_array_agg!`, plus `distinct_ids!` and `json_object!`. The API and integration suites now open their catalog through `imgstow_catalog::testing::open`. With `IMGSTOW_TEST_CATALOG=postgres` they run on PostgreSQL, and CI runs them a second time that way. Backups with `pg_dump` remain open.
+- Update (M6 step 3b): the server runs on PostgreSQL. The address comes from `IMGSTOW_DATABASE_URL`. It is read only from the environment, because a password on the command line is visible to other users. `imgstow-server create-database` creates the database sorted by bytes. Further points:
+  - A session-level advisory lock and the lock of the data directory keep a second server away. That server would recover jobs the first is still running.
+  - Backups:
+    - A backup is a `pg_dump` archive (`catalog.pgdump`, custom format, without the session rows). The manifest counts its rows in the same exported snapshot.
+    - `pg_dump` and `pg_restore` get the connection through `PG*` environment variables, the password in `PGPASSWORD`. `PGPASSFILE` and `PGSERVICE` are cleared so that nothing else is picked up.
+    - A restore runs `pg_restore --single-transaction` into a database without tables, then ends the sessions and compares the rows.
+  - The browser E2E suite runs a second time in CI with every catalog in PostgreSQL (`IMGSTOW_E2E_POSTGRES`).

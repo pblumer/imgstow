@@ -487,10 +487,6 @@ async fn an_import_stopped_by_a_failing_bucket_continues_without_duplicates() {
 /// kept beside the catalog and the root works again.
 #[tokio::test]
 async fn a_restored_catalog_gets_its_s3_credentials_again() {
-    if imgstow_catalog::testing::on_postgres() {
-        // Backups of a catalog on PostgreSQL come with pg_dump (M6 step 3b).
-        return;
-    }
     use imgstow_application::s3::S3CredentialsRequest;
 
     let server = TestServer::start().await;
@@ -503,7 +499,8 @@ async fn a_restored_catalog_gets_its_s3_credentials_again() {
     let root = app.add_s3_root(library, request).await.unwrap();
     let backups = tempfile::tempdir().unwrap();
     let report = app.create_backup(backups.path().to_str().unwrap()).await.unwrap();
-    let snapshot = std::fs::read(PathBuf::from(&report.path).join("catalog.sqlite3")).unwrap();
+    let folder = PathBuf::from(&report.path);
+    let snapshot = std::fs::read(folder.join(&report.manifest.catalog.name)).unwrap();
     assert!(
         !String::from_utf8_lossy(&snapshot).contains(SECRET_KEY),
         "no secret in a backup"
@@ -517,8 +514,7 @@ async fn a_restored_catalog_gets_its_s3_credentials_again() {
 
     // The new installation: the catalog only, without `secrets/`.
     let second = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(second.path().join("db")).unwrap();
-    std::fs::write(second.path().join("db/catalog.sqlite3"), &snapshot).unwrap();
+    imgstow_catalog::testing::restore_backup(&folder, &second.path().join("db")).await;
     let (app, _) = s3_app(second.path()).await;
     let roots = app.list_storage_roots(library).await.unwrap();
     assert_eq!(roots.len(), 1);

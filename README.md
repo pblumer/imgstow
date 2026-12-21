@@ -139,6 +139,8 @@ IMGSTOW_REQUIRE_MEDIA_TOOLS=1 cargo test --workspace   # fails instead of skippi
 # The catalog tests on PostgreSQL as well (a throw-away server from the installed pg_ctl, ADR 0063)
 scripts/with-postgres.sh cargo test -p imgstow-catalog
 IMGSTOW_TEST_CATALOG=postgres scripts/with-postgres.sh cargo test -p imgstow-api -p imgstow-integration-tests
+# The browser E2E suite with every catalog in PostgreSQL (after building as in tests/e2e/README.md)
+scripts/with-postgres.sh sh -c 'cd tests/e2e && IMGSTOW_E2E_POSTGRES="$IMGSTOW_TEST_POSTGRES" npx playwright test'
 
 cd apps/web
 npm run check && npm run lint && npm test && npm run check:api && npm run build

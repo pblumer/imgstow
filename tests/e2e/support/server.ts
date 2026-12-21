@@ -1,7 +1,7 @@
 // Starts an imgstow server for one spec file: a temporary folder with the
 // reproducible media, a fresh data folder, a random loopback port and the
 // one-time setup link the new server prints (ADR 0054).
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,6 +50,24 @@ function layout(media: string, card: string): void {
   put('no-exif.png', join(card, 'DCIM/101CANON/IMG_0003.png'));
 }
 
+/**
+ * With IMGSTOW_E2E_POSTGRES (the address of a role that may create databases,
+ * e.g. from scripts/with-postgres.sh) every server gets its catalog in a new
+ * PostgreSQL database (ADR 0063), created with `imgstow-server create-database`.
+ */
+function newDatabase(bin: string, env: NodeJS.ProcessEnv): string | undefined {
+  const admin = process.env.IMGSTOW_E2E_POSTGRES;
+  if (!admin) return undefined;
+  const url = new URL(admin);
+  url.pathname = `/imgstow_e2e_${process.pid}_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const created = spawnSync(bin, ['create-database'], {
+    env: { ...env, IMGSTOW_DATABASE_URL: url.toString() },
+    encoding: 'utf8',
+  });
+  if (created.status !== 0) throw new Error(`cannot create the test database: ${created.stderr}`);
+  return url.toString();
+}
+
 export async function startServer(): Promise<Server> {
   const root = mkdtempSync(join(tmpdir(), 'imgstow-e2e-'));
   const media = join(root, 'media');
@@ -61,6 +79,9 @@ export async function startServer(): Promise<Server> {
   const env = { ...process.env, RUST_LOG: 'warn' };
   delete env.IMGSTOW_ACCESS_KEY;
   delete env.IMGSTOW_SETUP_TOKEN;
+  delete env.IMGSTOW_DATABASE_URL;
+  const database = newDatabase(bin, env);
+  if (database) env.IMGSTOW_DATABASE_URL = database;
   const child: ChildProcess = spawn(
     bin,
     ['--data-dir', data, '--bind', '127.0.0.1:0', '--media-root', root],

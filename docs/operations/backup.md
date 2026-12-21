@@ -151,3 +151,26 @@ The automated tests do the same on every change:
   - restores into a new data directory;
   - compares the media, ratings, tags and albums seen by a new server.
 - `a_restored_catalog_gets_its_s3_credentials_again` checks that a restored S3 storage works once its credentials are entered.
+- `a_backup_from_postgres_restores_into_a_new_database` does the same with the catalog in PostgreSQL.
+
+## A catalog in PostgreSQL
+
+A server with `IMGSTOW_DATABASE_URL` keeps its catalog in PostgreSQL (ADR 0063). Backups work the same way, from the settings or `POST /api/v1/backups`. The catalog file in the backup folder is then `catalog.pgdump`:
+- It is a `pg_dump` archive in the custom format.
+- It is taken from one snapshot, so it and the row counts of the manifest describe the same state.
+- It holds no sessions.
+
+The server needs the PostgreSQL client programs (`pg_dump`, `pg_restore`), version 16 or newer. They are found on `PATH` or in `IMGSTOW_PG_BIN`. Their version matters in two ways. `pg_dump` must not be older than the database server. `pg_restore` must not be newer than the server it restores into, so a restore with newer client programs is refused before it starts. The password goes to them in their environment, never on a command line.
+
+To restore, stop the server first, then:
+
+```sh
+# A new, empty database (the role may create databases), sorted by bytes:
+IMGSTOW_DATABASE_URL=postgres://imgstow:…@db/photos_restored imgstow-server create-database
+# The backup into it, in one transaction; then sessions ended and rows compared:
+IMGSTOW_DATABASE_URL=postgres://imgstow:…@db/photos_restored imgstow-server restore /backups/imgstow-backup-…
+```
+
+The restore never writes into a database that already has tables. If it fails, the database stays empty. Then point the server's `IMGSTOW_DATABASE_URL` at the restored database. Its data directory comes as on SQLite: a new, empty one is fine, and S3 credentials are entered again.
+
+Snapshots of the database server itself are the operator's tool and are not replaced by this.

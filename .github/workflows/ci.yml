@@ -51,10 +51,12 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     services:
-      # Throw-away PostgreSQL for the catalog tests on PostgreSQL (ADR 0063); the oldest
-      # supported version. Trust authentication: no password exists anywhere.
+      # Throw-away PostgreSQL for the catalog tests on PostgreSQL (ADR 0063), the version of
+      # Arch's client programs (pg_restore restores only into a server as new as itself);
+      # the oldest supported version, 16, runs in the e2e job. Trust authentication: no
+      # password exists anywhere.
       postgres:
-        image: postgres:16@sha256:2586e2a95d1c9b31cb2967feb562948f7d364854453d703039b6efa45fe48417
+        image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         options: >-
@@ -62,7 +64,7 @@ jobs:
     steps:
       - name: Install toolchain and native dependencies
         run: |
-          pacman -Syu --noconfirm --needed git rustup nodejs npm sqlite \
+          pacman -Syu --noconfirm --needed git rustup nodejs npm sqlite postgresql \
             libvips libheif libraw ffmpeg webkit2gtk-4.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,6 +102,16 @@ jobs:
     # driven by Playwright's Chromium against the reproducible test media.
     name: e2e (Playwright, Chromium, real server)
     runs-on: ubuntu-24.04
+    services:
+      # The same specs once more with every catalog in PostgreSQL (ADR 0063).
+      postgres:
+        image: postgres:16@sha256:2586e2a95d1c9b31cb2967feb562948f7d364854453d703039b6efa45fe48417
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,7 +120,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install media tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools ffmpeg postgresql-client
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -123,6 +135,16 @@ jobs:
       - name: End-to-end tests
         working-directory: tests/e2e
         run: npx playwright test
+      - name: End-to-end tests on PostgreSQL (ADR 0063)
+        working-directory: tests/e2e
+        run: npx playwright test
+        env:
+          IMGSTOW_E2E_POSTGRES: postgres://postgres@localhost:5432/postgres
+      - name: Catalog and server tests on PostgreSQL 16, the oldest supported version
+        run: pg_restore --version && cargo test --locked -p imgstow-catalog -p imgstow-server
+        env:
+          IMGSTOW_TEST_POSTGRES: postgres://postgres@localhost:5432/postgres
+          IMGSTOW_REQUIRE_POSTGRES: "1"
 
   desktop-e2e:
     # Desktop smoke test (QA-04): the Tauri app with its embedded API, driven over

@@ -585,6 +585,13 @@ impl CatalogRepository for Catalog {
         super::pairs::pair_live_photos(&self.pool, library).await
     }
 
+    fn snapshot_file(&self) -> &'static str {
+        match DIALECT {
+            Dialect::Sqlite => imgstow_application::backup::CATALOG_FILE,
+            Dialect::Postgres => imgstow_application::backup::PG_CATALOG_FILE,
+        }
+    }
+
     async fn shutdown(&self) {
         Catalog::close(self).await;
     }

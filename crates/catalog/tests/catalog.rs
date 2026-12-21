@@ -83,4 +83,33 @@ mod postgres {
     }
 
     include!("catalog/cases.rs");
+
+    /// One server at a time uses a catalog database and a data directory: a
+    /// second one would recover jobs the first is still running.
+    #[tokio::test]
+    async fn a_second_server_cannot_open_the_same_catalog() {
+        let Some(server) = imgstow_catalog::postgres::testing::server() else {
+            return;
+        };
+        let admin = imgstow_catalog::postgres::options(&server).unwrap();
+        let name = format!("imgstow_test_lock_{}", std::process::id());
+        imgstow_catalog::postgres::create_database(&admin, &name).await.unwrap();
+        let mut url = url::Url::parse(&server).unwrap();
+        url.set_path(&format!("/{name}"));
+        let first_dir = tempfile::tempdir().unwrap();
+        let second_dir = tempfile::tempdir().unwrap();
+
+        let first = Catalog::open(url.as_str(), first_dir.path()).await.unwrap();
+        let again = Catalog::open(url.as_str(), second_dir.path()).await;
+        let Err(err) = again else {
+            panic!("a second server opened the catalog")
+        };
+        assert!(err.to_string().contains("another imgstow server"), "{err}");
+        let same_dir = Catalog::open(url.as_str(), first_dir.path()).await;
+        assert!(same_dir.is_err(), "the data directory is locked as well");
+
+        first.close().await;
+        let later = Catalog::open(url.as_str(), second_dir.path()).await.unwrap();
+        later.close().await;
+    }
 }

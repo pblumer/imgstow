@@ -12,7 +12,7 @@ use imgstow_api::{AccessKey, SecurityConfig};
 use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
+use imgstow_catalog::{PostgresCatalog, SqliteCatalog};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
@@ -41,6 +41,9 @@ pub struct HostOptions {
     pub limits: Limits,
     /// Which S3 endpoints storage roots may reach (ADR 0047).
     pub s3_endpoints: EndpointPolicy,
+    /// The catalog in a PostgreSQL database instead of SQLite in the data
+    /// directory (ADR 0063). A secret: it may hold a password.
+    pub database_url: Option<imgstow_application::s3::Secret>,
 }
 
 /// Remote mode (ADR 0058): the HTTPS address people use, served either with
@@ -161,10 +164,12 @@ impl RunningHost {
     }
 }
 
-/// Creates the application with the SQLite catalog, the file system and S3
-/// providers and the external media tools.
+/// Creates the application with the catalog (SQLite in the data directory, or
+/// PostgreSQL with `database_url`), the file system and S3 providers and the
+/// external media tools.
 pub async fn build_app(
     data_dir: &Path,
+    database_url: Option<&imgstow_application::s3::Secret>,
     folder_policy: FolderPolicy,
     tools_dir: Option<&Path>,
     limits: Limits,
@@ -174,7 +179,10 @@ pub async fn build_app(
     prepare_data_dir(data_dir)?;
     let data_dir = dunce::canonicalize(data_dir)
         .with_context(|| format!("cannot resolve data directory {}", data_dir.display()))?;
-    let catalog = SqliteCatalog::open(&data_dir).await?;
+    let catalog: Arc<dyn imgstow_application::ports::CatalogRepository> = match database_url {
+        Some(url) => Arc::new(PostgresCatalog::open(url.expose(), &data_dir).await?),
+        None => Arc::new(SqliteCatalog::open(&data_dir).await?),
+    };
     let metadata = MediaMetadataReader::new(MetadataTools::discover(tools_dir));
     let renderer = MediaRenderer::detect(RenderTools::discover(tools_dir)).await;
     // Credentials of S3 roots live beside the catalog, never in it (ADR 0047).
@@ -185,7 +193,7 @@ pub async fn build_app(
     });
     let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(Arc::new(s3));
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(storage),
         Arc::new(metadata),
         Arc::new(renderer),
@@ -297,6 +305,7 @@ pub async fn start(
     };
     let app = build_app(
         &options.data_dir,
+        options.database_url.as_ref(),
         options.folder_policy,
         options.tools_dir.as_deref(),
         options.limits,
