@@ -93,7 +93,9 @@ details show that a tool is missing.
 # 1. Web UI (embedded into the binaries)
 cd apps/web && npm ci && npm run build && cd ../..
 
-# 2a. Headless server: prints a sign-in link (the key is in the URL fragment)
+# 2a. Headless server: on its first start it prints a setup link for the first
+#     administrator (a one-time token in the URL fragment); then people sign in
+#     with their accounts
 cargo run -p imgstow-server -- --data-dir ./data --media-root ~/Pictures
 
 # 2b. Desktop app (Linux verified; Windows/macOS untested)
@@ -106,7 +108,8 @@ tools), `--scan-workers` and `--thumbnail-workers` (parallel work; default from 
 count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit),
 `--originals-cache-mb` (copies of S3 originals, default 2048), `--s3-public-endpoints-only`
 and `--s3-allow-http` (which S3 endpoints may be reached, ADR 0047), and
-`IMGSTOW_ACCESS_KEY` (a fixed key, read from the environment only). The settings show
+`IMGSTOW_SETUP_TOKEN` (a fixed setup token for the first administrator, read from the
+environment only; ADR 0054). The desktop app has no accounts. The settings show
 the limits and runtime metrics under "Performance".
 
 UI development with hot reload: start the server as above, then run `npm run dev` in

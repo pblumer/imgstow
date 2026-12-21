@@ -7,6 +7,7 @@
 //!
 //! [`CatalogRepository`]: imgstow_application::ports::CatalogRepository
 
+mod accounts;
 mod albums;
 mod convert;
 mod duplicates;

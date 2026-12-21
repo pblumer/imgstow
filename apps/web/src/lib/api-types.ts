@@ -1169,9 +1169,14 @@ export type LocationRule = "known" | "unknown";
 
 export type LoginRequest = {
   /**
-   * The access key printed by the server or handed over by the desktop host.
+   * The access key handed over by the desktop host (access key only).
    */
-  access_key: string;
+  access_key?: string | null;
+  password?: string | null;
+  /**
+   * User name and password (accounts only).
+   */
+  username?: string | null;
 };
 
 /**
@@ -1279,6 +1284,19 @@ export type MetricsReport = {
 export type MotionKind = "live" | "embedded";
 
 /**
+ * A new account (setup or by an administrator).
+ */
+export type NewAccount = {
+  display_name: string;
+  /**
+   * Ignored for the first administrator, who always is one.
+   */
+  is_admin?: boolean | null;
+  password: string;
+  username: string;
+};
+
+/**
  * Pins or unpins media and albums for offline use.
  */
 export type OfflinePinRequest = {
@@ -1348,6 +1366,15 @@ export type OfflineStatus = {
  * Whether an original can be read now.
  */
 export type OnlineRule = "online" | "offline";
+
+export type PasswordChange = {
+  current_password: string;
+  new_password: string;
+};
+
+export type PasswordReset = {
+  new_password: string;
+};
 
 /**
  * How a picture is encoded.
@@ -1586,14 +1613,59 @@ export type ScanFilter = {
   include?: string[] | null;
 };
 
+/**
+ * Identifier of a signed-in session of an account (ADR 0054).
+ */
+export type SessionId = string;
+
+/**
+ * A session as its user sees it.
+ */
+export type SessionInfo = {
+  client: string;
+  created_at: string;
+  /**
+   * The session of this request.
+   */
+  current: boolean;
+  /**
+   * The latest time the session can last to, if it keeps being used.
+   */
+  expires_at: string;
+  id: SessionId;
+  last_seen_at: string;
+};
+
 export type SessionState = {
   authenticated: boolean;
+  method: SignInMethod;
+  /**
+   * The server has no account yet: the first administrator is created
+   * with the setup token the server printed.
+   */
+  setup_required: boolean;
+  user?: User | null;
+};
+
+export type SetupRequest = {
+  display_name: string;
+  password: string;
+  /**
+   * The one-time token the server printed at its start.
+   */
+  setup_token: string;
+  username: string;
 };
 
 /**
  * Where the marks of a file are kept (LIB-04.2, ADR 0038).
  */
 export type SidecarState = "catalog_only" | "pending" | "current" | "failed";
+
+/**
+ * How this host signs people in.
+ */
+export type SignInMethod = "access_key" | "accounts";
 
 /**
  * Photos that look alike. Similarity is no proof of identity: the user decides.
@@ -2045,6 +2117,52 @@ export type UploadedFile = {
   name: string;
   size_bytes: number;
 };
+
+/**
+ * An account as shown to its user and to administrators.
+ */
+export type User = {
+  created_at: string;
+  /**
+   * Disabled accounts cannot sign in and have no sessions.
+   */
+  disabled: boolean;
+  display_name: string;
+  id: UserId;
+  /**
+   * Administrators manage accounts (and, from M5 step 2, libraries).
+   */
+  is_admin: boolean;
+  /**
+   * For optimistic concurrency of changes.
+   */
+  revision: number;
+  /**
+   * The name to sign in with.
+   */
+  username: string;
+};
+
+/**
+ * Changes of an account by an administrator.
+ */
+export type UserChanges = {
+  /**
+   * Disabling ends every session of the account.
+   */
+  disabled?: boolean | null;
+  display_name?: string | null;
+  is_admin?: boolean | null;
+  /**
+   * The revision the change is based on.
+   */
+  revision: number;
+};
+
+/**
+ * Identifier of a server account (ADR 0054).
+ */
+export type UserId = string;
 
 export type ValueCount = {
   count: number;

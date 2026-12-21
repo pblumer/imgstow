@@ -42,11 +42,7 @@ impl ApiError {
     }
 
     pub fn unauthenticated() -> Self {
-        Self::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthenticated",
-            "sign in with the access key first",
-        )
+        Self::new(StatusCode::UNAUTHORIZED, "unauthenticated", "sign in first")
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {

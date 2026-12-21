@@ -550,6 +550,54 @@ pub trait CatalogRepository: Send + Sync {
     ) -> AppResult<()>;
 
     async fn append_audit(&self, action: &str, subject: &str, details: serde_json::Value) -> AppResult<()>;
+
+    // Server accounts and sessions (IAM-01.2, ADR 0054).
+    async fn count_users(&self) -> AppResult<u64>;
+    /// Fails with a conflict when the user name is taken, or with `first`
+    /// when any account exists already (checked in the same transaction).
+    async fn create_user(&self, user: &crate::accounts::NewUserRecord, first: bool)
+    -> AppResult<crate::accounts::User>;
+    /// By the lower-case user name.
+    async fn user_record_by_name(&self, username_key: &str) -> AppResult<Option<crate::accounts::UserRecord>>;
+    async fn user_record(&self, id: imgstow_domain::UserId) -> AppResult<Option<crate::accounts::UserRecord>>;
+    /// Sorted by user name.
+    async fn list_users(&self) -> AppResult<Vec<crate::accounts::User>>;
+    /// Fails with a conflict on another revision, or when no enabled
+    /// administrator would be left; disabling deletes the account's sessions.
+    async fn update_user(
+        &self,
+        id: imgstow_domain::UserId,
+        revision: u64,
+        update: &crate::accounts::UserUpdate,
+    ) -> AppResult<crate::accounts::User>;
+    /// Replaces the password hash and deletes the account's sessions except `keep`.
+    async fn set_password(
+        &self,
+        id: imgstow_domain::UserId,
+        password_hash: &str,
+        keep: Option<imgstow_domain::SessionId>,
+    ) -> AppResult<()>;
+    /// Stores a session; the oldest sessions of the account beyond
+    /// `max_per_user` are deleted.
+    async fn create_session(
+        &self,
+        session: &crate::accounts::SessionRecord,
+        token_hash: &str,
+        max_per_user: usize,
+    ) -> AppResult<()>;
+    async fn session_by_token(
+        &self,
+        token_hash: &str,
+    ) -> AppResult<Option<(crate::accounts::SessionRecord, crate::accounts::UserRecord)>>;
+    async fn touch_session(&self, id: imgstow_domain::SessionId, at: time::OffsetDateTime) -> AppResult<()>;
+    async fn delete_session(&self, id: imgstow_domain::SessionId) -> AppResult<()>;
+    /// Deletes the account's sessions except `keep`; returns how many.
+    async fn delete_sessions_of(
+        &self,
+        user: imgstow_domain::UserId,
+        keep: Option<imgstow_domain::SessionId>,
+    ) -> AppResult<u64>;
+    async fn list_sessions(&self, user: imgstow_domain::UserId) -> AppResult<Vec<crate::accounts::SessionRecord>>;
 }
 
 /// A file discovered while walking a storage root.

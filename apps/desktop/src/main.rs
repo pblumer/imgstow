@@ -69,7 +69,7 @@ fn main() {
                 bind: ([127, 0, 0, 1], 0).into(),
                 folder_policy: FolderPolicy::AnyLocalFolder,
                 tools_dir,
-                access_key: AccessKey::generate(),
+                auth: imgstow_server::HostAuth::AccessKey(AccessKey::generate()),
                 limits: imgstow_server::Limits::default(),
                 s3_endpoints: imgstow_server::EndpointPolicy::default(),
             };

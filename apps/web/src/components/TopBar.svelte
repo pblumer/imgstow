@@ -40,6 +40,9 @@
   <button class="icon-button" type="button" aria-label={app.t('top.settings')} title={app.t('top.settings')} onclick={onSettings}>
     <Icon name="settings" />
   </button>
+  {#if app.user}
+    <span class="who" title={app.t('top.account', { name: app.user.display_name })}>{app.user.display_name}</span>
+  {/if}
   {#if canSignOut}
     <button
       class="icon-button"
@@ -54,6 +57,14 @@
 </header>
 
 <style>
+  .who {
+    font-size: 13px;
+    color: var(--muted);
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .bar {
     height: var(--bar-height);
     display: flex;

@@ -1,6 +1,10 @@
 // Thin client for /api/v1. All requests are same-origin; the session lives in an
 // HttpOnly cookie the script never sees.
 import type {
+  NewAccount,
+  SessionInfo,
+  User,
+  UserChanges,
   ApplyExportSummary,
   PhotoExportRequest,
   VideoExportRequest,
@@ -190,7 +194,7 @@ export class Api {
       payload = null;
     }
     if (!response.ok) {
-      if (response.status === 401 && path !== '/session') this.onUnauthenticated();
+      if (response.status === 401 && path !== '/session' && path !== '/setup') this.onUnauthenticated();
       if (isErrorBody(payload)) {
         throw new ApiError(response.status, payload.error.code, payload.error.message);
       }
@@ -207,6 +211,47 @@ export class Api {
   }
   signIn(accessKey: string): Promise<void> {
     return this.request('POST', '/session', { access_key: accessKey });
+  }
+  signInAccount(username: string, password: string): Promise<void> {
+    return this.request('POST', '/session', { username, password });
+  }
+  setUp(setupToken: string, username: string, displayName: string, password: string): Promise<User> {
+    return this.request('POST', '/setup', {
+      setup_token: setupToken,
+      username,
+      display_name: displayName,
+      password,
+    });
+  }
+  account(): Promise<User> {
+    return this.request('GET', '/account');
+  }
+  changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    return this.request('PUT', '/account/password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+  }
+  accountSessions(): Promise<SessionInfo[]> {
+    return this.request('GET', '/account/sessions');
+  }
+  revokeSession(id: string): Promise<void> {
+    return this.request('DELETE', `/account/sessions/${encodeURIComponent(id)}`);
+  }
+  users(): Promise<User[]> {
+    return this.request('GET', '/users');
+  }
+  createUser(account: NewAccount): Promise<User> {
+    return this.request('POST', '/users', account);
+  }
+  updateUser(id: string, changes: UserChanges): Promise<User> {
+    return this.request('PATCH', `/users/${encodeURIComponent(id)}`, changes);
+  }
+  resetPassword(id: string, newPassword: string): Promise<void> {
+    return this.request('PUT', `/users/${encodeURIComponent(id)}/password`, { new_password: newPassword });
+  }
+  revokeUserSessions(id: string): Promise<void> {
+    return this.request('DELETE', `/users/${encodeURIComponent(id)}/sessions`);
   }
   signOut(): Promise<void> {
     return this.request('DELETE', '/session');
@@ -685,7 +730,16 @@ export function isActive(job: Job): boolean {
  * the server or opened by the desktop host).
  */
 export function accessKeyFromHash(hash: string): string | null {
+  return fromHash(hash, 'key');
+}
+
+/** The one-time setup token of a new server, from the setup link (`#setup=`). */
+export function setupTokenFromHash(hash: string): string | null {
+  return fromHash(hash, 'setup');
+}
+
+function fromHash(hash: string, name: string): string | null {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
-  const key = params.get('key');
-  return key && key.trim().length > 0 ? key.trim() : null;
+  const value = params.get(name);
+  return value && value.trim().length > 0 ? value.trim() : null;
 }

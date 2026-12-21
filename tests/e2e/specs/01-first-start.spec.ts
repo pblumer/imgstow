@@ -1,8 +1,8 @@
-// First start (QA-04): sign in with the link, set up the library with a
+// First start (QA-04): the first administrator with the setup link, the library with a
 // referenced folder, scan, browse the real folder tree and the details of a
 // medium. Originals stay byte- and time-identical.
 import { expect, test, type Page } from '@playwright/test';
-import { count, snapshot, startServer, type Server } from '../support/server';
+import { count, setUpAdmin, snapshot, startServer, type Server } from '../support/server';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -21,10 +21,10 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-test('the sign-in link opens the app and removes the key from the address bar', async () => {
-  await page.goto(server.loginUrl);
+test('the setup link creates the administrator and leaves the address bar clean', async () => {
+  await setUpAdmin(page, server);
   await expect(page.getByRole('heading', { name: 'Set up your library' })).toBeVisible();
-  expect(page.url()).not.toContain('key=');
+  expect(page.url()).not.toContain('setup=');
 });
 
 test('onboarding adds the folder and scans it', async () => {
@@ -35,6 +35,7 @@ test('onboarding adds the folder and scans it', async () => {
   await expect(grid).toBeVisible();
   // 8 files with media extensions; the broken one is cataloged too.
   await expect(count(page)).toHaveText('8 items', { timeout: 30_000 });
+  await expect(page.getByRole('banner')).toContainText('Anna');
 });
 
 test('the folder tree shows the real folders', async () => {

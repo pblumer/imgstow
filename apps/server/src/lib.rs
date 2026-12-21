@@ -4,6 +4,7 @@
 
 use anyhow::{Context, bail};
 use imgstow_api::{AccessKey, SecurityConfig};
+use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, FolderPolicy};
 use imgstow_catalog::SqliteCatalog;
@@ -27,10 +28,20 @@ pub struct HostOptions {
     pub folder_policy: FolderPolicy,
     /// Directory with bundled media tools, searched before `PATH`.
     pub tools_dir: Option<PathBuf>,
-    pub access_key: AccessKey,
+    pub auth: HostAuth,
     pub limits: Limits,
     /// Which S3 endpoints storage roots may reach (ADR 0047).
     pub s3_endpoints: EndpointPolicy,
+}
+
+/// How people sign in (ADR 0054).
+#[derive(Debug, Clone)]
+pub enum HostAuth {
+    /// Desktop: one access key, handed to the window.
+    AccessKey(AccessKey),
+    /// Server: accounts. While there is none, the first administrator is
+    /// created with `setup_token`, or with a new one when it is `None`.
+    Accounts { setup_token: Option<AccessKey> },
 }
 
 /// Resource limits of the host (PERF-05, ADR 0025). `None` picks a default
@@ -70,7 +81,8 @@ impl Default for Limits {
 pub struct RunningHost {
     pub addr: SocketAddr,
     pub app: App,
-    access_key: AccessKey,
+    access_key: Option<AccessKey>,
+    setup_token: Option<AccessKey>,
     shutdown: CancellationToken,
     task: JoinHandle<std::io::Result<()>>,
 }
@@ -84,7 +96,18 @@ impl RunningHost {
     /// never send to the server or put into `Referer` headers; the web UI posts
     /// it once and removes it from the address bar.
     pub fn login_url(&self) -> String {
-        format!("{}/#key={}", self.base_url(), self.access_key.expose_secret())
+        match &self.access_key {
+            Some(key) => format!("{}/#key={}", self.base_url(), key.expose_secret()),
+            None => format!("{}/", self.base_url()),
+        }
+    }
+
+    /// With accounts and none created yet: the link that creates the first
+    /// administrator, with the one-time setup token in the fragment.
+    pub fn setup_url(&self) -> Option<String> {
+        self.setup_token
+            .as_ref()
+            .map(|token| format!("{}/#setup={}", self.base_url(), token.expose_secret()))
     }
 
     pub async fn shutdown(self) -> anyhow::Result<()> {
@@ -221,7 +244,20 @@ pub async fn start(
         .await
         .with_context(|| format!("cannot listen on {}", options.bind))?;
     let addr = listener.local_addr()?;
-    let router = imgstow_api::router(app.clone(), SecurityConfig::loopback(addr, options.access_key.clone()));
+    let (security, access_key, setup_token) = match options.auth {
+        HostAuth::AccessKey(key) => (SecurityConfig::loopback(addr, key.clone()), Some(key), None),
+        HostAuth::Accounts { setup_token } => {
+            let setup_token = if app.accounts_need_setup().await? {
+                Some(setup_token.unwrap_or_else(AccessKey::generate))
+            } else {
+                None
+            };
+            let security = SecurityConfig::loopback(addr, AccessKey::generate())
+                .with_accounts(setup_token.clone(), SessionPolicy::default());
+            (security, None, setup_token)
+        }
+    };
+    let router = imgstow_api::router(app.clone(), security);
 
     let shutdown = CancellationToken::new();
     // Periodic reconciliation of folders with automatic rescans (ADR 0026).
@@ -230,7 +266,7 @@ pub async fn start(
     let stop = shutdown.clone();
     let events = app.clone();
     let task = tokio::spawn(async move {
-        axum::serve(listener, router)
+        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
             .with_graceful_shutdown(async move {
                 tokio::select! {
                     () = shutdown_signal => {}
@@ -245,7 +281,8 @@ pub async fn start(
     Ok(RunningHost {
         addr,
         app,
-        access_key: options.access_key,
+        access_key,
+        setup_token,
         shutdown,
         task,
     })
