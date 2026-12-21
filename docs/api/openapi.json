@@ -12257,6 +12257,46 @@
         },
         "additionalProperties": false
       },
+      "ProvidedQuota": {
+        "type": "object",
+        "description": "Quotas and usage of the provided storage (ADR 0066), as administrators\nsee them; limits of `None` are unlimited.",
+        "required": [
+          "requests_today"
+        ],
+        "properties": {
+          "requests_per_day_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "requests_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Requests to the provided storage today (UTC).",
+            "minimum": 0
+          },
+          "storage_bytes_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "stored_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Measured at the provider; `None` until the first measurement.",
+            "minimum": 0
+          }
+        }
+      },
       "ProviderKind": {
         "type": "string",
         "enum": [
@@ -13329,6 +13369,17 @@
               "type": "string"
             },
             "description": "Folders below which libraries may reference media (only for `allow_list`)."
+          },
+          "provided_quota": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProvidedQuota",
+                "description": "Quotas and usage of the provided storage (ADR 0066); absent without."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provided_storage": {
             "type": "boolean",

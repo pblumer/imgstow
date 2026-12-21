@@ -938,6 +938,11 @@ pub trait StorageProvider: Send + Sync {
         None
     }
 
+    /// Quotas and usage of the provided storage (ADR 0066), where there are any.
+    fn provided_quota(&self) -> Option<crate::s3::ProvidedQuota> {
+        None
+    }
+
     async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
         Err(AppError::Unsupported(format!(
             "'{}' cannot be set up as managed storage here",

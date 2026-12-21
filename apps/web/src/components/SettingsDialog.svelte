@@ -205,6 +205,32 @@
         onclick={() => void app.syncOffline()}>{app.t('offline.sync')}</button
       >
     {/if}
+    {#if app.system?.provided_quota}
+      {@const q = app.system.provided_quota}
+      <h3>{app.t('quota.title')}</h3>
+      <ul>
+        <li>
+          {#if q.stored_bytes == null}
+            {app.t('quota.notMeasured')}
+          {:else if q.storage_bytes_limit != null}
+            {app.t('quota.storageOf', {
+              used: formatBytes(app.locale, q.stored_bytes),
+              limit: formatBytes(app.locale, q.storage_bytes_limit),
+            })}
+          {:else}
+            {app.t('quota.storage', { used: formatBytes(app.locale, q.stored_bytes) })}
+          {/if}
+        </li>
+        <li>
+          {q.requests_per_day_limit != null
+            ? app.t('quota.requestsOf', {
+                used: num.format(q.requests_today),
+                limit: num.format(q.requests_per_day_limit),
+              })
+            : app.t('quota.requests', { used: num.format(q.requests_today) })}
+        </li>
+      </ul>
+    {/if}
     <h3>{app.t('offline.usage')}</h3>
     {#if usage && usage.length > 0}
       <dl>

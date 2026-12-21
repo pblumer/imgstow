@@ -179,9 +179,19 @@ pub struct CloudOptions {
     pub s3_endpoints: EndpointPolicy,
 }
 
+/// A tenant's quota limits as the registry holds them.
+fn limits_of(tenant: &Tenant) -> imgstow_storage_s3::quota::QuotaLimits {
+    imgstow_storage_s3::quota::QuotaLimits {
+        storage_bytes: tenant.quota_storage_bytes,
+        requests_per_day: tenant.quota_requests_per_day,
+    }
+}
+
 /// A tenant being served.
 struct Served {
     tenant: Tenant,
+    /// The quota of its provided storage, when it has some (ADR 0066).
+    quota: Option<Arc<imgstow_storage_s3::quota::Quota>>,
     app: App,
     router: Router,
     stop: CancellationToken,
@@ -249,6 +259,12 @@ impl Cloud {
                 .collect();
             hosts.iter().filter_map(|h| served.remove(h)).collect()
         };
+        // Changed quotas apply at once (ADR 0066).
+        for served in self.inner.served.read().unwrap_or_else(|e| e.into_inner()).values() {
+            if let (Some(quota), Some(tenant)) = (&served.quota, active.get(&served.tenant.host)) {
+                quota.set_limits(limits_of(tenant));
+            }
+        }
         *self.inner.known.write().unwrap_or_else(|e| e.into_inner()) = active;
         for served in gone {
             tracing::info!(tenant = %served.tenant.slug, "tenant no longer served");
@@ -315,13 +331,26 @@ impl Cloud {
         let password = Secret::new(password.trim().to_owned());
         let media = dunce::canonicalize(dir.join("media"))
             .with_context(|| format!("the media folder of tenant {} is missing", tenant.slug))?;
+        let provided = provided_storage(&dir)?;
+        let quota = match &provided {
+            Some(p) => Some(Arc::new(imgstow_storage_s3::quota::Quota::new(
+                p.check()?,
+                p.bucket.trim().to_owned(),
+                &p.prefix,
+                limits_of(&tenant),
+            ))),
+            None => None,
+        };
         let app = build_app(
             &dir.join("data"),
             CatalogSource::Postgres {
                 options: Box::new(self.inner.operator.tenant_options(&tenant, &password)),
                 password,
             },
-            provided_storage(&dir)?,
+            provided.map(|storage| crate::Provided {
+                storage,
+                quota: quota.clone(),
+            }),
             FolderPolicy::AllowList(vec![media]),
             options.tools_dir.as_deref(),
             options.limits,
@@ -353,6 +382,7 @@ impl Cloud {
         tracing::info!(tenant = %tenant.slug, "tenant opened");
         Ok(Served {
             tenant,
+            quota,
             app,
             router,
             stop,

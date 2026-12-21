@@ -178,12 +178,18 @@ pub enum CatalogSource<'a> {
     },
 }
 
+/// Storage the operator provides to a tenant, with its quota (ADR 0065, 0066).
+pub struct Provided {
+    pub storage: imgstow_application::s3::ProvidedStorage,
+    pub quota: Option<Arc<imgstow_storage_s3::quota::Quota>>,
+}
+
 /// Creates the application with the catalog, the file system and S3
 /// providers and the external media tools.
 pub async fn build_app(
     data_dir: &Path,
     source: CatalogSource<'_>,
-    provided: Option<imgstow_application::s3::ProvidedStorage>,
+    provided: Option<Provided>,
     folder_policy: FolderPolicy,
     tools_dir: Option<&Path>,
     limits: Limits,
@@ -204,16 +210,18 @@ pub async fn build_app(
     let renderer = MediaRenderer::detect(RenderTools::discover(tools_dir)).await;
     // Credentials of S3 roots live beside the catalog, never in it (ADR 0047).
     let trusted_endpoints = match &provided {
-        Some(p) => p.check()?.into_iter().collect(),
+        Some(p) => p.storage.check()?.into_iter().collect(),
         None => Vec::new(),
     };
-    let s3 = S3Storage::new(S3Options {
+    let quota = provided.as_ref().and_then(|p| p.quota.clone());
+    let s3 = Arc::new(S3Storage::new(S3Options {
         cache_budget_bytes: limits.originals_cache_mb.saturating_mul(1024 * 1024),
         endpoints: s3_endpoints,
         trusted_endpoints,
+        quota: quota.clone(),
         ..S3Options::new(data_dir.join("secrets"), data_dir.join("cache").join("originals"))
-    });
-    let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(Arc::new(s3));
+    }));
+    let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(s3.clone());
     let app = App::new(
         catalog,
         Arc::new(storage),
@@ -236,7 +244,10 @@ pub async fn build_app(
         },
     );
     if let Some(provided) = provided {
-        app.set_provided_storage(provided);
+        if provided.quota.is_some() {
+            spawn_quota_measurement(&s3, &provided.storage)?;
+        }
+        app.set_provided_storage(provided.storage);
     }
     app.recover().await?;
     // Measures the cache and brings it within the budget, in the background.
@@ -256,6 +267,31 @@ pub async fn build_app(
         }
     }
     Ok(app)
+}
+
+/// How often the bytes of a tenant's provided storage are measured again.
+const QUOTA_MEASUREMENT: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Measures the provided storage now and every hour while the application
+/// lives (ADR 0066); a failed measurement is tried again an hour later.
+fn spawn_quota_measurement(
+    s3: &Arc<S3Storage>,
+    provided: &imgstow_application::s3::ProvidedStorage,
+) -> anyhow::Result<()> {
+    let (connection, credentials) = provided.connection()?;
+    let weak = Arc::downgrade(s3);
+    tokio::spawn(async move {
+        loop {
+            let Some(s3) = weak.upgrade() else { break };
+            match s3.measure_quota(&connection, &credentials).await {
+                Ok(bytes) => tracing::debug!(bytes, "provided storage measured"),
+                Err(err) => tracing::warn!(error = %err, "cannot measure the provided storage"),
+            }
+            drop(s3);
+            tokio::time::sleep(QUOTA_MEASUREMENT).await;
+        }
+    });
+    Ok(())
 }
 
 /// Creates the data directory readable by the current user only (Unix: 0700).

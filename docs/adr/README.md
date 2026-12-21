@@ -72,6 +72,7 @@ corrections are fine.
 | [0063](0063-postgresql-catalog-from-shared-queries.md) | A PostgreSQL catalog from the same queries | Accepted |
 | [0064](0064-tenants-of-the-cloud-profile.md) | Tenants of the cloud profile | Accepted |
 | [0065](0065-provided-storage-and-own-buckets.md) | Provided storage and own buckets in the cloud profile | Accepted |
+| [0066](0066-quotas-of-provided-storage.md) | Quotas of the provided storage | Accepted |
 
 Template:
 

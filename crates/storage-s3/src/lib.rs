@@ -18,6 +18,7 @@
 //! [`SecretFiles`] and are never logged.
 
 pub mod endpoint;
+pub mod quota;
 pub mod secrets;
 #[cfg(feature = "test-server")]
 pub mod testing;
@@ -70,6 +71,8 @@ pub struct S3Options {
     /// even where [`S3Options::endpoints`] would refuse them, for example a
     /// storage service in the operator's private network.
     pub trusted_endpoints: Vec<String>,
+    /// The quota of the tenant's provided storage (ADR 0066).
+    pub quota: Option<std::sync::Arc<quota::Quota>>,
     /// Objects per listing request (1–1000; S3's maximum is 1000).
     pub list_page_size: i32,
 }
@@ -85,6 +88,7 @@ impl S3Options {
             cache_budget_bytes: 2 << 30,
             endpoints: EndpointPolicy::default(),
             trusted_endpoints: Vec::new(),
+            quota: None,
             list_page_size: 1000,
         }
     }
@@ -130,9 +134,59 @@ impl S3Storage {
         &self.usage
     }
 
-    fn count(&self, connection: &S3Connection) {
+    /// Counts a request; refuses it when it would exceed the day's requests
+    /// of the provided storage (ADR 0066).
+    fn count(&self, connection: &S3Connection) -> AppResult<()> {
+        if let Some(quota) = self.covering(connection) {
+            quota.request()?;
+        }
         self.usage.requests.fetch_add(1, Ordering::Relaxed);
         self.per_root(connection, |u| u.requests += 1);
+        Ok(())
+    }
+
+    /// The quota that covers a root, if it lies in the provided storage.
+    fn covering(&self, connection: &S3Connection) -> Option<&quota::Quota> {
+        self.options.quota.as_deref().filter(|q| q.covers(connection))
+    }
+
+    /// Usage and limits of the provided storage, when it has a quota.
+    pub fn quota_usage(&self) -> Option<quota::QuotaUsage> {
+        self.options.quota.as_deref().map(quota::Quota::usage)
+    }
+
+    /// Measures the bytes below the tenant's prefix of the provided storage
+    /// (ADR 0066). `connection` and `credentials` are those of the provided
+    /// storage; the listing is the operator's and counts toward no quota.
+    pub async fn measure_quota(&self, connection: &S3Connection, credentials: &S3Credentials) -> AppResult<u64> {
+        let Some(quota) = self.options.quota.as_deref() else {
+            return Ok(0);
+        };
+        let (bucket, prefix) = quota.scope();
+        let client = self.build_client(connection, credentials)?;
+        let mut total = 0u64;
+        let mut token: Option<String> = None;
+        loop {
+            let page = client
+                .list_objects_v2()
+                .bucket(bucket)
+                .prefix(prefix)
+                .set_continuation_token(token.take())
+                .send()
+                .await
+                .map_err(|e| sdk_error(e, "the provided storage cannot be measured"))?;
+            total += page
+                .contents()
+                .iter()
+                .map(|o| u64::try_from(o.size().unwrap_or(0)).unwrap_or(0))
+                .sum::<u64>();
+            match page.next_continuation_token() {
+                Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_owned()),
+                _ => break,
+            }
+        }
+        quota.measured(total);
+        Ok(total)
     }
 
     fn downloaded(&self, connection: &S3Connection, bytes: u64) {
@@ -213,7 +267,7 @@ impl S3Storage {
 
     /// Lists one page; used to check access and availability.
     async fn probe(&self, client: &Client, connection: &S3Connection) -> AppResult<()> {
-        self.count(connection);
+        self.count(connection)?;
         client
             .list_objects_v2()
             .bucket(&connection.bucket)
@@ -232,7 +286,7 @@ impl S3Storage {
         connection: &S3Connection,
         path: &RelativeMediaPath,
     ) -> AppResult<Option<Head>> {
-        self.count(connection);
+        self.count(connection)?;
         match client
             .head_object()
             .bucket(&connection.bucket)
@@ -312,7 +366,7 @@ impl S3Storage {
         head: &Head,
         target: &Path,
     ) -> AppResult<String> {
-        self.count(connection);
+        self.count(connection)?;
         let mut request = client
             .get_object()
             .bucket(&connection.bucket)
@@ -426,9 +480,12 @@ impl S3Storage {
         sha256: &str,
     ) -> AppResult<Option<String>> {
         let context = format!("'{key}' cannot be uploaded");
+        if let Some(quota) = self.covering(connection) {
+            quota.reserve(size)?;
+        }
         if size <= self.options.part_size {
             let bytes = tokio::fs::read(file).await.map_err(AppError::internal)?;
-            self.count(connection);
+            self.count(connection)?;
             let sent = client
                 .put_object()
                 .bucket(&connection.bucket)
@@ -443,6 +500,9 @@ impl S3Storage {
             return match sent {
                 Ok(out) => {
                     self.uploaded(connection, size);
+                    if let Some(quota) = self.covering(connection) {
+                        quota.stored(size);
+                    }
                     Ok(Some(out.e_tag().unwrap_or_default().to_owned()))
                 }
                 Err(e) if is_precondition(&e) => Ok(None),
@@ -450,7 +510,7 @@ impl S3Storage {
             };
         }
         // In parts; an upload is invisible until it is completed.
-        self.count(connection);
+        self.count(connection)?;
         let created = client
             .create_multipart_upload()
             .bucket(&connection.bucket)
@@ -465,8 +525,13 @@ impl S3Storage {
             .ok_or_else(|| AppError::Unavailable(format!("{context}: the service started no upload")))?
             .to_owned();
         let result = self.upload_parts(client, connection, key, &upload_id, file, size).await;
-        if !matches!(result, Ok(Some(_))) {
-            self.count(connection);
+        if matches!(result, Ok(Some(_))) {
+            if let Some(quota) = self.covering(connection) {
+                quota.stored(size);
+            }
+        } else {
+            // Cleaning up is never refused by a quota.
+            let _ = self.count(connection);
             let _ = client
                 .abort_multipart_upload()
                 .bucket(&connection.bucket)
@@ -498,7 +563,7 @@ impl S3Storage {
             let mut bytes = vec![0u8; usize::try_from(length).map_err(AppError::internal)?];
             input.read_exact(&mut bytes).await.map_err(AppError::internal)?;
             let checksum = base64_sha256(&bytes);
-            self.count(connection);
+            self.count(connection)?;
             let out = client
                 .upload_part()
                 .bucket(&connection.bucket)
@@ -522,7 +587,7 @@ impl S3Storage {
             sent += length;
             number += 1;
         }
-        self.count(connection);
+        self.count(connection)?;
         let completed = client
             .complete_multipart_upload()
             .bucket(&connection.bucket)
@@ -575,7 +640,7 @@ impl S3Storage {
         name: &str,
         body: Vec<u8>,
     ) -> AppResult<()> {
-        self.count(connection);
+        self.count(connection)?;
         client
             .put_object()
             .bucket(&connection.bucket)
@@ -755,7 +820,7 @@ impl StorageProvider for S3Storage {
             if cancel.is_cancelled() {
                 return Ok(());
             }
-            self.count(&connection);
+            self.count(&connection)?;
             let page = client
                 .list_objects_v2()
                 .bucket(&connection.bucket)
@@ -867,7 +932,7 @@ impl StorageProvider for S3Storage {
 
     async fn read_sidecar(&self, root: &StorageRoot, path: &RelativeMediaPath, max_bytes: u64) -> AppResult<Vec<u8>> {
         let (client, connection) = self.client(root).await?;
-        self.count(&connection);
+        self.count(&connection)?;
         let out = client
             .get_object()
             .bucket(&connection.bucket)
@@ -902,7 +967,7 @@ impl StorageProvider for S3Storage {
 
     async fn root_marker(&self, root: &StorageRoot) -> AppResult<RootMarker> {
         let (client, connection) = self.client(root).await?;
-        self.count(&connection);
+        self.count(&connection)?;
         let got = client
             .get_object()
             .bucket(&connection.bucket)
@@ -944,7 +1009,7 @@ impl StorageProvider for S3Storage {
         if head.size != size_bytes || head.modified != modified_at {
             return Ok(FileDeletion::Changed);
         }
-        self.count(&connection);
+        self.count(&connection)?;
         let mut request = client
             .delete_object()
             .bucket(&connection.bucket)
@@ -979,7 +1044,10 @@ impl StorageProvider for S3Storage {
         Self::writable(root)?;
         let (client, connection) = self.client(root).await?;
         let size = bytes.len() as u64;
-        self.count(&connection);
+        if let Some(quota) = self.covering(&connection) {
+            quota.reserve(size)?;
+        }
+        self.count(&connection)?;
         // One request replaces the object as a whole: never half written.
         client
             .put_object()
@@ -991,6 +1059,9 @@ impl StorageProvider for S3Storage {
             .await
             .map_err(|e| sdk_error(e, &format!("'{}' cannot be written", path.as_str())))?;
         self.uploaded(&connection, size);
+        if let Some(quota) = self.covering(&connection) {
+            quota.stored(size);
+        }
         let head = self.head(&client, &connection, path).await?;
         Ok(SidecarFile {
             path: path.clone(),
@@ -1004,7 +1075,7 @@ impl StorageProvider for S3Storage {
         let (client, connection) = self.client(root).await?;
         let name = format!("probe-{:016x}", rand::random::<u64>());
         self.put_work_object(&client, &connection, &name, Vec::new()).await?;
-        self.count(&connection);
+        self.count(&connection)?;
         client
             .delete_object()
             .bucket(&connection.bucket)
@@ -1016,6 +1087,15 @@ impl StorageProvider for S3Storage {
         Ok(None)
     }
 
+    fn provided_quota(&self) -> Option<imgstow_application::s3::ProvidedQuota> {
+        self.quota_usage().map(|u| imgstow_application::s3::ProvidedQuota {
+            storage_bytes_limit: u.limits.storage_bytes,
+            stored_bytes: u.stored_bytes,
+            requests_per_day_limit: u.limits.requests_per_day,
+            requests_today: u.requests_today,
+        })
+    }
+
     fn usage(&self, root: &StorageRoot) -> Option<StorageUsage> {
         let location = root.connection.as_ref()?.location();
         let map = self.usage.per_root.lock().ok()?;
@@ -1025,7 +1105,7 @@ impl StorageProvider for S3Storage {
     async fn prepare_managed_root(&self, root: &StorageRoot) -> AppResult<()> {
         Self::writable(root)?;
         let (client, connection) = self.client(root).await?;
-        self.count(&connection);
+        self.count(&connection)?;
         let listed = client
             .list_objects_v2()
             .bucket(&connection.bucket)

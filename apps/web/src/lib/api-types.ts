@@ -1591,6 +1591,23 @@ export type PreviewApplyExport = {
   mode?: ApplyMode | null;
 };
 
+/**
+ * Quotas and usage of the provided storage (ADR 0066), as administrators
+ * see them; limits of `None` are unlimited.
+ */
+export type ProvidedQuota = {
+  requests_per_day_limit?: number | null;
+  /**
+   * Requests to the provided storage today (UTC).
+   */
+  requests_today: number;
+  storage_bytes_limit?: number | null;
+  /**
+   * Measured at the provider; `None` until the first measurement.
+   */
+  stored_bytes?: number | null;
+};
+
 export type ProviderKind = "filesystem" | "s3";
 
 /**
@@ -2069,6 +2086,7 @@ export type SystemInfo = {
    * Folders below which libraries may reference media (only for `allow_list`).
    */
   media_roots: string[];
+  provided_quota?: ProvidedQuota | null;
   /**
    * The operator provides storage that libraries can use (ADR 0065).
    */
