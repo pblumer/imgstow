@@ -19,9 +19,10 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > accounts, roles per library, personal stars, share links, HTTPS, a Docker image,
 > several people at once, and checked backups (see the
 > [M5 exit report](docs/planning/m5-exit-report.md)).
-> A cloud profile for many households (a PostgreSQL database per tenant, provided
-> storage with quotas, a Compose test environment) is being built in M6; installers
-> are planned. See the [development program](docs/planning/development-program.md)
+> For many households there is a cloud profile: a PostgreSQL database per tenant,
+> provided storage with quotas, and a Compose test environment with HTTPS (see the
+> [M6 exit report](docs/planning/m6-exit-report.md); nothing is hosted for real).
+> Installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today

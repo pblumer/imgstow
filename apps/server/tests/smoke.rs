@@ -928,13 +928,30 @@ fn a_catalog_of_m4_is_taken_over() {
 /// sound: its backup passes SQLite's integrity check.
 #[test]
 fn confirmed_changes_survive_a_crash_with_two_people() {
+    crash_with_two_people(None);
+}
+
+/// The same with the catalog in PostgreSQL (M6 step 7): the killed server's
+/// session and its advisory lock end with its connections, a new server
+/// takes the catalog over, and the catalog backs up with `pg_dump`.
+#[test]
+fn confirmed_changes_survive_a_crash_on_postgres() {
+    let Some(database) = postgres_database("crash") else {
+        return;
+    };
+    let created = backup_command_on(Some(&database), &["create-database".as_ref()]);
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    crash_with_two_people(Some(&database));
+}
+
+fn crash_with_two_people(database: Option<&str>) {
     let data = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
     for name in ["exif-full-rot6.jpg", "exif-south-west.jpg", "iptc-latin1.jpg"] {
         std::fs::copy(fixtures.join(name), media.path().join(name)).unwrap();
     }
-    let mut server = start(data.path(), media.path());
+    let mut server = start_on(database, data.path(), media.path(), &[]);
     let setup = server.setup.clone().unwrap();
     let reply = http(
         &server,
@@ -1073,7 +1090,7 @@ fn confirmed_changes_survive_a_crash_with_two_people() {
     );
     drop(server);
 
-    let server = start(data.path(), media.path());
+    let server = start_on(database, data.path(), media.path(), &[]);
     let anna = sign_in(&server, "anna", "a long password");
     let page = http(&server, "GET", &assets_path, Some(&anna), None).json();
     for id in &ids {

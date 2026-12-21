@@ -2555,6 +2555,7 @@ dependencies = [
  "bytes",
  "clap",
  "dunce",
+ "futures-util",
  "http-body-util",
  "hyper-rustls",
  "hyper-util",

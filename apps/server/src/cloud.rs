@@ -136,7 +136,11 @@ pub async fn create_tenant(
     imgstow_catalog::operator::check_slug(slug)?;
     let dir = tenant_dir(data_dir, slug);
     if dir.exists() {
-        bail!("{} exists already; a tenant's folder is never reused", dir.display());
+        bail!(
+            "{} exists already; a tenant's folder is never reused (if `tenant create {slug}` was \
+             interrupted, remove what it left with `tenant discard {slug}`)",
+            dir.display()
+        );
     }
     private_dir(&data_dir.join("tenants"))?;
     private_dir(&dir)?;
@@ -147,21 +151,49 @@ pub async fn create_tenant(
             return Err(err.into());
         }
     };
-    write_secret(&dir.join(PASSWORD_FILE), created.password.expose())?;
-    for sub in ["data", "media", "backups"] {
-        private_dir(&dir.join(sub))?;
+    let finished = async {
+        write_secret(&dir.join(PASSWORD_FILE), created.password.expose())?;
+        for sub in ["data", "media", "backups"] {
+            private_dir(&dir.join(sub))?;
+        }
+        // The schema is made now, with the tenant's own role.
+        let catalog =
+            imgstow_catalog::PostgresCatalog::connect_with(operator.tenant_options(&created.tenant, &created.password))
+                .await?;
+        catalog.close().await;
+        let setup = AccessKey::generate();
+        write_secret(&dir.join(SETUP_FILE), setup.expose_secret())?;
+        // Served only now, with everything in place.
+        let tenant = operator.activate(slug).await?;
+        anyhow::Ok((tenant, setup))
     }
-    // The schema is made now, with the tenant's own role.
-    let catalog =
-        imgstow_catalog::PostgresCatalog::connect_with(operator.tenant_options(&created.tenant, &created.password))
-            .await?;
-    catalog.close().await;
-    let setup = AccessKey::generate();
-    write_secret(&dir.join(SETUP_FILE), setup.expose_secret())?;
-    Ok(CreatedTenant {
-        setup_url: format!("https://{}/#setup={}", created.tenant.host, setup.expose_secret()),
-        tenant: created.tenant,
-    })
+    .await;
+    match finished {
+        Ok((tenant, setup)) => Ok(CreatedTenant {
+            setup_url: format!("https://{}/#setup={}", tenant.host, setup.expose_secret()),
+            tenant,
+        }),
+        Err(err) => {
+            // Nothing half-made stays: the name can be used again.
+            if let Err(cleanup) = discard_tenant(data_dir, operator, slug).await {
+                tracing::error!(tenant = slug, error = %format!("{cleanup:#}"), "cannot remove an unfinished tenant");
+            }
+            Err(err)
+        }
+    }
+}
+
+/// Removes a tenant whose creation did not finish (an error or a crash in
+/// `tenant create`): its database, role, entry and folder. A tenant that was
+/// ever served is refused.
+pub async fn discard_tenant(data_dir: &Path, operator: &Operator, slug: &str) -> anyhow::Result<()> {
+    imgstow_catalog::operator::check_slug(slug)?;
+    operator.discard(slug).await?;
+    let dir = tenant_dir(data_dir, slug);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).with_context(|| format!("cannot remove {}", dir.display()))?;
+    }
+    Ok(())
 }
 
 /// Settings of the cloud host.

@@ -112,6 +112,8 @@ imgstow-server tenant create familie-muster --host familie-muster.photos.example
 imgstow-server tenant list
 imgstow-server tenant disable familie-muster   # not served within 15 s; data kept
 imgstow-server tenant enable familie-muster
+# Only if `tenant create` was interrupted (status `creating`): remove what it left.
+imgstow-server tenant discard familie-muster
 
 # Serve every active tenant behind the reverse proxy that terminates TLS;
 # the proxy asks at --tls-ask before it gets a certificate (ADR 0067):

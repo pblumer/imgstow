@@ -881,3 +881,138 @@ async fn quotas_limit_the_provided_storage() {
     assert!(refused.text.contains("requests of today"), "{}", refused.text);
     f.cloud.close().await;
 }
+
+/// Separation at scale (M6 step 7): eight tenants work at the same time, each
+/// with its own administrator and library. Each sees only its own library;
+/// every session is refused at every other host, and every library id at
+/// every other tenant.
+#[tokio::test]
+async fn many_tenants_at_once_see_only_their_own() {
+    use futures_util::future::join_all;
+    let Some(f) = fixture().await else {
+        return;
+    };
+    const COUNT: usize = 8;
+    let mut tenants = Vec::new();
+    for i in 0..COUNT {
+        let mut tenant = f.tenant(&format!("t{i}")).await;
+        f.set_up(&mut tenant, &format!("admin{i}")).await;
+        tenants.push(tenant);
+    }
+
+    // All at once: each makes its library and reads its list a few times.
+    let libraries: Vec<String> = join_all(tenants.iter().map(|t| {
+        let f = &f;
+        async move {
+            let created = f
+                .call(
+                    t,
+                    "POST",
+                    "/api/v1/libraries",
+                    Some(json!({ "name": format!("Library of {}", t.slug) })),
+                )
+                .await;
+            assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+            for _ in 0..5 {
+                let list = f.call(t, "GET", "/api/v1/libraries", None).await;
+                assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+                let names: Vec<&str> = list
+                    .body
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|l| l["name"].as_str().unwrap())
+                    .collect();
+                assert_eq!(names, [format!("Library of {}", t.slug)], "{}", t.slug);
+            }
+            created.body["id"].as_str().unwrap().to_owned()
+        }
+    }))
+    .await;
+
+    // Every pair, also at the same time.
+    let pairs: Vec<(usize, usize)> = (0..COUNT)
+        .flat_map(|i| (0..COUNT).filter(move |&j| j != i).map(move |j| (i, j)))
+        .collect();
+    join_all(pairs.iter().map(|&(i, j)| {
+        let (f, tenants, libraries) = (&f, &tenants, &libraries);
+        async move {
+            let (own, other) = (&tenants[i], &tenants[j]);
+            let session = send(&f.router, &other.host, "GET", "/api/v1/libraries", &own.cookie, None).await;
+            assert_eq!(
+                session.status,
+                StatusCode::UNAUTHORIZED,
+                "{}'s session at {}",
+                own.slug,
+                other.slug
+            );
+            let reach = f
+                .call(
+                    other,
+                    "GET",
+                    &format!("/api/v1/libraries/{}/assets", libraries[i]),
+                    None,
+                )
+                .await;
+            assert!(
+                reach.status.is_client_error(),
+                "{}'s library at {}: {}",
+                own.slug,
+                other.slug,
+                reach.status
+            );
+            assert!(!reach.text.contains(&format!("Library of {}", own.slug)));
+        }
+    }))
+    .await;
+    f.cloud.close().await;
+}
+
+/// A creation interrupted after the registry entry (a crash in `tenant
+/// create`) leaves a tenant that is `creating`: it is never served, its name
+/// is not taken over by accident, and `discard` removes database, role,
+/// entry and folder so that the name can be used again. A served tenant
+/// cannot be discarded.
+#[tokio::test]
+async fn an_interrupted_creation_is_never_served_and_can_be_discarded() {
+    use imgstow_server::cloud::discard_tenant;
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let slug = slug("half");
+    let host = format!("{slug}.photos.test");
+    // As far as a crash got: the entry, the database and role, a folder.
+    let half = f.operator.create(&slug, &host).await.unwrap();
+    assert_eq!(half.tenant.status, TenantStatus::Creating);
+    std::fs::create_dir_all(tenant_dir(f.data.path(), &slug)).unwrap();
+    f.cloud.refresh().await.unwrap();
+    let reply = send(&f.router, &host, "GET", "/api/v1/health", "", None).await;
+    assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST);
+    assert!(f.operator.set_status(&slug, TenantStatus::Active).await.is_err());
+    let again = create_tenant(f.data.path(), &f.operator, &slug, &host).await;
+    let message = format!("{:#}", again.err().unwrap());
+    assert!(message.contains("tenant discard"), "{message}");
+
+    discard_tenant(f.data.path(), &f.operator, &slug).await.unwrap();
+    assert!(!tenant_dir(f.data.path(), &slug).exists());
+    assert!(f.operator.find(&slug).await.is_err());
+    let mut tenant = Tenant {
+        setup: create_tenant(f.data.path(), &f.operator, &slug, &host)
+            .await
+            .unwrap()
+            .setup_url
+            .split("#setup=")
+            .nth(1)
+            .unwrap()
+            .to_owned(),
+        slug: slug.clone(),
+        host: host.clone(),
+        cookie: String::new(),
+    };
+    f.cloud.refresh().await.unwrap();
+    f.set_up(&mut tenant, "admin").await;
+    let refused = discard_tenant(f.data.path(), &f.operator, &slug).await;
+    assert!(refused.is_err(), "a served tenant was discarded");
+    assert!(tenant_dir(f.data.path(), &slug).join("database-password").exists());
+    f.cloud.close().await;
+}

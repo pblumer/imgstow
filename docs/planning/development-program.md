@@ -38,7 +38,7 @@ Last update: 2026-12-20 (M3 plan).
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m5-exit-report.md](m5-exit-report.md); OIDC and publishing the image stated as limitations by decision; open items listed there |
-| M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | In Progress (plan, see [M6 plan](#m6-plan)) |
+| M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m6-exit-report.md](m6-exit-report.md); nothing deployed or published, by decision; open items listed there |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
 
 ### M1 plan (done)
@@ -567,9 +567,14 @@ desktop, the family server and SQLite stay as they are. Order:
    x86_64 and ARM64 with two tenants through Caddy. Handbook
    `docs/operations/cloud.md`. The server image carries the PostgreSQL
    client 17.
-7. Robustness and the M6 exit report: migration and crash tests on
+7. DONE — Robustness and the M6 exit report: migration and crash tests on
    PostgreSQL, cross-tenant tests at scale, the gate checked criterion by
    criterion.
+   Delivered: the two-person crash test runs on PostgreSQL as well; an
+   operator registry of schema 0001 is migrated forward; eight tenants at
+   once with every pair checked; a tenant is served only once its creation
+   finished, a failed creation is rolled back and an interrupted one removed
+   with `tenant discard`. Report: [m6-exit-report.md](m6-exit-report.md).
 
 ## Requirements
 
@@ -580,7 +585,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
 | DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | Verified: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060), backup and restore (ADR 0061), crash and upgrade tests (M5 exit report); image not published until M7 |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
-| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage and BYOS with a prefix and key per tenant (ADR 0065); quotas (ADR 0066); the Compose profile with two tenants through Caddy, smoke-tested in CI (ADR 0067) |
+| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | Verified (M6 exit report): same SPA verified in Chromium, the browser E2E suite also on PostgreSQL; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage and BYOS with a prefix and key per tenant (ADR 0065); quotas (ADR 0066); the Compose profile with two tenants through Caddy, smoke-tested in CI (ADR 0067) |
 
 ### Architecture (§3, §4)
 
@@ -670,7 +675,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Verified (ADR 0055; every library route as stranger, viewer and editor; foreign ids in bodies) |
 | IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Verified (ADR 0055, 0056, 0057; API leak tests, E2E `19-accounts`, `20-share-links`) |
 | IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
-| IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Implemented: a database, role and application per tenant, routing by host, one-time setup link (ADR 0064); `apps/server/tests/cloud.rs` checks every protected route, sessions, setup tokens, share links, folders and database access across tenants; quotas with provided storage (M6 step 5) |
+| IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Verified: a database, role and application per tenant, routing by host, one-time setup link (ADR 0064); `apps/server/tests/cloud.rs` checks every protected route, sessions, setup tokens, share links, folders and database access across tenants, eight tenants at once, and the Compose smoke across two tenants through Caddy; quotas with provided storage (ADR 0066) |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |
 | SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation, timeouts, pixel/byte limits, untrusted libvips loaders blocked (ADR 0019); per-process memory caps and sandboxing planned |

@@ -43,6 +43,7 @@ Open the setup link in a browser that trusts `caddy-root.crt`. The household's f
 | List with status and quotas | `tenant list` |
 | Stop serving (data kept) | `tenant disable <name>` |
 | Serve again | `tenant enable <name>` |
+| Clean up an interrupted creation | `tenant discard <name>` (only while `creating`) |
 | Quotas | `tenant quota <name> --storage-mb N --requests-per-day N` (`none`: unlimited) |
 | Provided storage | `tenant storage <name> --endpoint … --bucket … --prefix …` (key from the environment) |
 
@@ -50,6 +51,7 @@ Things to keep in mind:
 - **Setup links.** A setup link is shown once. Pass it on through a channel you trust: whoever opens it first becomes the household's administrator.
 - **Applying changes.** Changes to status and quotas apply within 15 seconds. New provided storage applies when the tenant next opens: disable and enable the tenant, or restart the server.
 - **Certificates.** Caddy gets a certificate for a host only after the server has confirmed that the host belongs to an active tenant. A disabled tenant's host gets no new certificate. One that Caddy already holds is answered with 421.
+- **Unfinished tenants.** A tenant is served only once `tenant create` has finished every step. If a step fails, everything already made is removed again. After a crash the tenant stays `creating` and is never served; `tenant discard` removes its database, role, entry and folder, so the name can be used again.
 - **Deleting a tenant.** This is not available yet. Disable the tenant instead.
 
 ## Provided storage and its keys
