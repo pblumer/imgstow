@@ -1,0 +1,46 @@
+# Arch Linux package of imgstow (ADR 0069): the desktop app and the headless
+# server, using the distribution's libvips and FFmpeg. Built from a source
+# archive of the repository: `packaging/arch/build.sh` makes it from the
+# checkout and runs makepkg.
+pkgname=imgstow
+pkgver=0.1.0beta.0
+pkgrel=1
+pkgdesc='Photo and video library: desktop app and headless server'
+arch=('x86_64')
+url='https://github.com/pblumer/imgstow'
+license=('AGPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'libvips' 'ffmpeg' 'hicolor-icon-theme')
+makedepends=('cargo' 'nodejs' 'npm')
+optdepends=('postgresql: a catalog in PostgreSQL instead of SQLite')
+options=('!lto' '!debug')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  # rustup, if used, takes the toolchain pinned in rust-toolchain.toml.
+  (cd apps/web && npm ci && npm run build)
+  # No build paths in the binaries.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug"
+  cargo build --release --locked -p imgstow-server
+  # A release app, not Tauri's development mode (what `tauri build` adds).
+  cargo build --release --locked -p imgstow-desktop --features tauri/custom-protocol
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  ./target/release/imgstow-desktop --self-test "$srcdir/self-test.json"
+  grep -q '"ok": true' "$srcdir/self-test.json"
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/imgstow-desktop "$pkgdir/usr/bin/imgstow-desktop"
+  install -Dm755 target/release/imgstow-server "$pkgdir/usr/bin/imgstow-server"
+  install -Dm644 packaging/linux/imgstow.desktop "$pkgdir/usr/share/applications/imgstow.desktop"
+  install -Dm644 apps/desktop/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/imgstow.png"
+  install -Dm644 apps/desktop/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/imgstow.png"
+  install -Dm644 apps/desktop/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/imgstow.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

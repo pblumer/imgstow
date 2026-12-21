@@ -1,0 +1,348 @@
+# Release artefacts (ADR 0068, ADR 0069). Every artefact is built, installed
+# and smoke-tested on its platform. Pull requests that touch packaging run it
+# as a check; a tag `v*` also pushes the server image to GHCR and attaches
+# everything to a DRAFT pre-release, which the owner publishes. Nothing is
+# signed: there are no certificates (macOS gets an ad-hoc signature, which
+# Apple silicon needs to run the app at all).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "packaging/**"
+      - "scripts/version.mjs"
+      - "apps/desktop/**"
+      - "deploy/docker/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  TAURI_CLI: "@tauri-apps/cli@2.13.1"
+
+jobs:
+  version:
+    name: version (one everywhere, matching the tag)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then node scripts/version.mjs check "$REF_NAME"; else node scripts/version.mjs check; fi
+          echo "version=$(node -p "require('./apps/web/package.json').version")" >> "$GITHUB_OUTPUT"
+
+  server:
+    # The headless server for Linux, built on Ubuntu 24.04 (glibc 2.39 or newer).
+    name: server binary (linux ${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          cargo build --release --locked -p imgstow-server
+      - name: Archive
+        run: |
+          name="imgstow-server-$VERSION-linux-$ARCH"
+          mkdir -p "dist/$name"
+          cp target/release/imgstow-server LICENSE README.md "dist/$name/"
+          cp -r docs/operations "dist/$name/docs"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+      - name: Smoke test (unpacked, with media tools)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-tools ffmpeg
+          packaging/smoke-server.sh "dist/imgstow-server-$VERSION-linux-$ARCH.tar.gz" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  deb:
+    # The desktop app as a .deb for Debian and Ubuntu, depending on the
+    # distribution's libvips and FFmpeg.
+    name: desktop .deb (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles deb
+      - name: Install and smoke test (media tools come with the package)
+        run: |
+          deb=$(ls target/release/bundle/deb/*.deb)
+          dpkg-deb --info "$deb"
+          sudo apt-get install -y "./$deb"
+          packaging/smoke-desktop.sh "$(command -v imgstow-desktop)" "$VERSION" tools
+          sudo apt-get remove -y imgstow
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb-${{ matrix.arch }}
+          path: target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  arch:
+    name: Arch Linux package (x86_64)
+    needs: version
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Install build and runtime dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git rustup nodejs npm webkit2gtk-4.1 gtk3 \
+            libvips ffmpeg hicolor-icon-theme
+          useradd -m builder
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build with makepkg (runs the self-test in check())
+        run: |
+          chown -R builder: .
+          su builder -c 'rustup toolchain install && packaging/arch/build.sh "$PWD/dist"'
+      - name: Install and smoke test
+        run: |
+          pacman -U --noconfirm dist/imgstow-*.pkg.tar.zst
+          pacman -Qi imgstow
+          su builder -c "packaging/smoke-desktop.sh /usr/bin/imgstow-desktop $VERSION tools"
+          su builder -c "packaging/smoke-server.sh /usr/bin/imgstow-server $VERSION"
+          pacman -R --noconfirm imgstow
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-x86_64
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  windows:
+    # Early beta: unsigned, media tools installed by the user (winget).
+    name: desktop MSI (Windows x86_64, unsigned)
+    needs: version
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build (MSI version mapped, ADR 0069)
+        shell: bash
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          msi=$(node scripts/version.mjs msi)
+          echo "MSI version $msi for $VERSION"
+          echo "{\"bundle\":{\"windows\":{\"wix\":{\"version\":\"$msi\"}}}}" > "$RUNNER_TEMP/msi.json"
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles msi --config "$RUNNER_TEMP/msi.json"
+      - name: Install and smoke test (without media tools)
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v `"$env:RUNNER_TEMP\install.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 50; exit 1 }
+          $exe = (Get-ChildItem "$env:ProgramFiles\imgstow" -Filter *.exe -Recurse | Where-Object { $_.Name -notlike 'uninstall*' } | Select-Object -First 1).FullName
+          Write-Output "installed: $exe"
+          bash packaging/smoke-desktop.sh "$exe" "$env:VERSION" none
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-x86_64
+          path: target/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+  macos:
+    # Early beta: universal (Apple silicon and Intel), ad-hoc signed, not
+    # notarized; media tools installed by the user (Homebrew).
+    name: desktop DMG (macOS universal, unsigned)
+    needs: version
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the pinned Rust toolchain with both targets
+        run: |
+          rustup toolchain install && rustc --version
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: |
+          (cd apps/web && npm ci && npm run build)
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --target universal-apple-darwin --bundles dmg
+      - name: Open the image and smoke test (without media tools)
+        run: |
+          dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          hdiutil attach -nobrowse -mountpoint /tmp/imgstow-dmg "$dmg"
+          exe=$(ls /tmp/imgstow-dmg/*.app/Contents/MacOS/* | head -n 1)
+          archs=$(lipo -archs "$exe"); echo "$archs"
+          [[ " $archs " == *" x86_64 "* && " $archs " == *" arm64 "* ]]
+          codesign --verify --verbose "$(dirname "$(dirname "$(dirname "$exe")")")"
+          packaging/smoke-desktop.sh "$exe" "$VERSION" any
+          hdiutil detach /tmp/imgstow-dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg-universal
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  image:
+    # The server image on GHCR, only for a tag: one image per architecture,
+    # built natively, then one multi-architecture tag. No `latest`.
+    name: server image to GHCR (${{ matrix.arch }})
+    if: github.ref_type == 'tag'
+    needs: [version, server]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/imgstow-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and smoke test
+        run: |
+          docker build -f deploy/docker/Dockerfile \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.licenses=AGPL-3.0-only \
+            -t "$IMAGE:$VERSION-${{ matrix.arch }}" .
+          deploy/docker/smoke.sh "$IMAGE:$VERSION-${{ matrix.arch }}"
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+          docker logout ghcr.io
+
+  image-manifest:
+    name: server image to GHCR (both architectures)
+    if: github.ref_type == 'tag'
+    needs: [version, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/imgstow-server
+    steps:
+      - env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          docker logout ghcr.io
+
+  draft:
+    # Only for a tag: a draft pre-release with every artefact and their
+    # SHA-256 sums. Publishing it is the owner's step.
+    name: draft pre-release
+    if: github.ref_type == 'tag'
+    needs: [version, server, deb, arch, windows, macos, image-manifest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the artefacts
+        run: |
+          gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir artefacts
+          mkdir dist && find artefacts -type f -exec mv {} dist/ \;
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - name: Draft the pre-release
+        run: |
+          notes="docs/release/notes-$VERSION.md"
+          [ -f "$notes" ] || { echo "missing $notes"; exit 1; }
+          gh release create "$TAG" dist/* --repo "${{ github.repository }}" \
+            --draft --prerelease --verify-tag --title "imgstow $VERSION (beta)" --notes-file "$notes"

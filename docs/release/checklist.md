@@ -15,12 +15,12 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Headless server binary for Linux x86_64 and ARM64 | Open (step 2) | — |
-| Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Open (step 2) | Image built and smoke-tested in CI (ADR 0058, 0067); not yet published |
+| Headless server binary for Linux x86_64 and ARM64 | Done | `release.yml` job `server`: archive unpacked and smoke-tested (ADR 0069) |
+| Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Open (step 7) | Jobs `image` and `image-manifest` run on the tag; until then the image is built and smoke-tested in CI (ADR 0058, 0069). The package starts private on GHCR: the owner makes it public |
 | Compose examples without real passwords, buckets, keys or addresses | Done | `deploy/compose`, `deploy/cloud`; passwords without defaults |
-| Linux: Arch package and .deb using the distribution's libvips and FFmpeg | Open (step 2) | — |
-| Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Open (step 2) | — |
-| Every artefact installed and smoke-tested in CI | Open (step 2) | — |
+| Linux: Arch package and .deb using the distribution's libvips and FFmpeg | Done | Jobs `arch` and `deb` (x86_64, arm64): installed, self-test with every tool found (ADR 0069) |
+| Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Done | Jobs `windows` and `macos`: installed or mounted, self-test; `docs/operations/desktop.md` |
+| Every artefact installed and smoke-tested in CI | Done | `release.yml` on every packaging change and on the tag |
 | Signing and notarization | Blocked: no certificates; signing needs the owner's separate approval | Release notes say so |
 | Media tools bundled (own LGPL builds) | Blocked: owner decision 2026-12-22, after the beta (LEG-02) | ADR 0068 |
 

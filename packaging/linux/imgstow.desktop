@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=imgstow
+GenericName=Photo and video library
+GenericName[de]=Foto- und Videobibliothek
+Comment=Browse, organise and back up photos and videos
+Comment[de]=Fotos und Videos durchsuchen, ordnen und sichern
+Exec=imgstow-desktop
+Icon=imgstow
+Terminal=false
+Categories=Graphics;Photography;

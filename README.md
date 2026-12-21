@@ -202,6 +202,7 @@ docs/                specification, planning, architecture, ADRs, security, desi
 - [Architecture overview](docs/architecture/overview.md),
   [data model](docs/architecture/data-model.md), [ADRs](docs/adr/README.md)
 - [Threat model](docs/security/threat-model.md), [security policy](SECURITY.md)
+- [Installing the desktop app](docs/operations/desktop.md) (Linux packages, Windows and macOS early beta, media tools)
 - [Running the server](docs/operations/server.md) (remote mode, TLS, Docker, updates)
 - [Backup and restore](docs/operations/backup.md) (what a backup holds, 3-2-1, restoring on another machine)
 - [Design concept and wireframes](docs/design/design-concept.md)
