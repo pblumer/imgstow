@@ -408,15 +408,17 @@ async fn tenants_reach_nothing_of_each_other() {
     let mut crossed = f.operator.find(&ben.slug).await.unwrap();
     let ben_password = std::fs::read_to_string(tenant_dir(f.data.path(), &ben.slug).join("database-password")).unwrap();
     crossed.database = anna_record.database.clone();
-    let refused = imgstow_catalog::PostgresCatalog::connect_with(
-        f.operator
+    // A bare connection: nothing after it (such as migrations) may be what
+    // is refused.
+    let refused = sqlx::ConnectOptions::connect(
+        &f.operator
             .tenant_options(&crossed, &imgstow_application::s3::Secret::new(ben_password)),
     )
     .await;
-    let Err(err) = refused else {
+    let Err(err): Result<sqlx::PgConnection, _> = refused else {
         panic!("Ben's role connected to Anna's database")
     };
-    assert!(err.to_string().contains("permission denied"), "{err}");
+    assert!(err.to_string().contains("permission denied for database"), "{err}");
 
     // Hosts without a tenant: the same answer, whatever the reason.
     for host in [

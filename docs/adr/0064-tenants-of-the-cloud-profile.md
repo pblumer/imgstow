@@ -87,3 +87,19 @@ The operator commands are `create`, `list`, `disable` and `enable`. None of them
 - Quotas and provided storage per tenant come in M6 step 5.
 - The Compose profile, with TLS for many hosts, comes in step 6.
 - Deleting a tenant is not offered yet. Disabling keeps the data.
+
+## Correction (2026-12-21, found by the Compose smoke test of ADR 0067)
+
+`REVOKE ALL ON DATABASE … FROM PUBLIC` revoked nothing. The operator is only a member of the tenant's role without `INHERIT`, so it could not act as the database's owner. PostgreSQL warned, and PUBLIC kept `CONNECT`.
+
+A tenant's role could therefore connect to another tenant's database. It could not read anything there: the tables belong to their owner and grant nothing to PUBLIC. The test missed this because the connection succeeded, and only the migrations that followed were refused.
+
+The fix:
+- The operator now takes the tenant's role for the `REVOKE`, on a connection that is closed afterwards and never returned to the pool.
+- The test opens a bare connection and expects "permission denied for database".
+
+Tenants created before the fix keep PUBLIC's `CONNECT` until it is revoked by hand:
+```sql
+REVOKE ALL ON DATABASE imgstow_t_<name> FROM PUBLIC
+```
+Run this as a superuser or as the tenant's role. No such installation is known outside tests.
