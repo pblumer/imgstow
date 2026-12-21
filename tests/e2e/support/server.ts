@@ -1,6 +1,6 @@
 // Starts an imgstow server for one spec file: a temporary folder with the
-// reproducible media, a fresh data folder, a random loopback port and a new
-// access key read from the server's sign-in link.
+// reproducible media, a fresh data folder, a random loopback port and the
+// one-time setup link the new server prints (ADR 0054).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -17,8 +17,8 @@ const fixtures = join(repo, 'tests/fixtures/media');
 export interface Server {
   /** Base URL, e.g. http://127.0.0.1:41234 */
   url: string;
-  /** Sign-in link with the access key in the fragment. */
-  loginUrl: string;
+  /** Setup link of the new server, with the one-time setup token in the fragment. */
+  setupUrl: string;
   /** Allowed media root of the server; everything below lives in it. */
   root: string;
   /** Referenced folder with photos and videos. */
@@ -57,9 +57,10 @@ export async function startServer(): Promise<Server> {
   const data = join(root, 'data');
   layout(media, card);
   const bin = process.env.IMGSTOW_SERVER_BIN ?? join(repo, 'target/debug/imgstow-server');
-  // Without IMGSTOW_ACCESS_KEY the server makes a new key and prints the link.
+  // Without IMGSTOW_SETUP_TOKEN the server makes a new token and prints the link.
   const env = { ...process.env, RUST_LOG: 'warn' };
   delete env.IMGSTOW_ACCESS_KEY;
+  delete env.IMGSTOW_SETUP_TOKEN;
   const child: ChildProcess = spawn(
     bin,
     ['--data-dir', data, '--bind', '127.0.0.1:0', '--media-root', root],
@@ -67,20 +68,20 @@ export async function startServer(): Promise<Server> {
   );
   let stderr = '';
   child.stderr!.on('data', (chunk) => (stderr += chunk));
-  const loginUrl = await new Promise<string>((resolveUrl, reject) => {
+  const setupUrl = await new Promise<string>((resolveUrl, reject) => {
     const timer = setTimeout(() => reject(new Error(`server did not start: ${stderr}`)), 20_000);
     child.once('exit', (code) => reject(new Error(`server exited with ${code}: ${stderr}`)));
     createInterface({ input: child.stdout! }).on('line', (line) => {
-      if (/^http:\/\/127\.0\.0\.1:\d+\/#key=/.test(line.trim())) {
+      if (/^http:\/\/127\.0\.0\.1:\d+\/#setup=/.test(line.trim())) {
         clearTimeout(timer);
         resolveUrl(line.trim());
       }
     });
   });
-  const url = loginUrl.slice(0, loginUrl.indexOf('/#'));
+  const url = setupUrl.slice(0, setupUrl.indexOf('/#'));
   return {
     url,
-    loginUrl,
+    setupUrl,
     root,
     media,
     card,
@@ -110,11 +111,33 @@ export function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-/** Signs in with the link and sets up the library with the media folder. */
-export async function setUpLibrary(page: Page, server: Server): Promise<void> {
+/** The first administrator every spec creates. */
+export const ADMIN = { name: 'Anna', username: 'anna', password: 'anna e2e password' };
+
+/** Opens the setup link and creates the first administrator. */
+export async function setUpAdmin(page: Page, server: Server): Promise<void> {
   // A fresh load: a change of the #fragment alone would not reload the app.
   await page.goto('about:blank');
-  await page.goto(server.loginUrl);
+  await page.goto(server.setupUrl);
+  await expect(page.getByRole('heading', { name: 'Set up imgstow' })).toBeVisible();
+  await page.getByLabel('Your name').fill(ADMIN.name);
+  await page.getByLabel('User name').fill(ADMIN.username);
+  await page.getByLabel('Password', { exact: true }).fill(ADMIN.password);
+  await page.getByLabel('Repeat the password').fill(ADMIN.password);
+  await page.getByRole('button', { name: 'Create administrator' }).click();
+}
+
+/** Signs in with an account on the sign-in page. */
+export async function signIn(page: Page, username: string, password: string): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.getByLabel('User name').fill(username);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** Creates the administrator and sets up the library with the media folder. */
+export async function setUpLibrary(page: Page, server: Server): Promise<void> {
+  await setUpAdmin(page, server);
   await page.getByLabel('Library name').fill('Family');
   await page.locator('#onboarding-folder').fill(server.media);
   await page.getByRole('button', { name: 'Add folder and start scanning' }).click();

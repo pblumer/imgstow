@@ -6,7 +6,9 @@
   import { LOCALES, type Locale } from '../lib/messages';
   import { THUMB_MAX, THUMB_MIN, type Theme } from '../lib/settings';
   import Dialog from './Dialog.svelte';
+  import AccountSettings from './AccountSettings.svelte';
   import MapTilesSettings from './MapTilesSettings.svelte';
+  import UsersSettings from './UsersSettings.svelte';
 
   /** Where the source of this build is available (AGPL-3.0 section 13). */
   const SOURCE_URL = 'https://github.com/pblumer/imgstow';
@@ -74,6 +76,8 @@
 </script>
 
 <Dialog bind:this={dialog} title={app.t('top.settings')}>
+  <AccountSettings />
+  <UsersSettings />
   <fieldset>
     <legend>{app.t('settings.theme')}</legend>
     {#each themes as theme (theme)}

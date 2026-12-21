@@ -2305,6 +2305,95 @@ impl CatalogRepository for SqliteCatalog {
             .map_err(db_err)?;
         Ok(())
     }
+
+    async fn count_users(&self) -> AppResult<u64> {
+        crate::accounts::count(&self.pool).await
+    }
+
+    async fn create_user(
+        &self,
+        user: &imgstow_application::accounts::NewUserRecord,
+        first: bool,
+    ) -> AppResult<imgstow_application::accounts::User> {
+        crate::accounts::create(&self.pool, user, first).await
+    }
+
+    async fn user_record_by_name(&self, key: &str) -> AppResult<Option<imgstow_application::accounts::UserRecord>> {
+        crate::accounts::by_name(&self.pool, key).await
+    }
+
+    async fn user_record(
+        &self,
+        id: imgstow_domain::UserId,
+    ) -> AppResult<Option<imgstow_application::accounts::UserRecord>> {
+        crate::accounts::by_id(&self.pool, id).await
+    }
+
+    async fn list_users(&self) -> AppResult<Vec<imgstow_application::accounts::User>> {
+        crate::accounts::list(&self.pool).await
+    }
+
+    async fn update_user(
+        &self,
+        id: imgstow_domain::UserId,
+        revision: u64,
+        update: &imgstow_application::accounts::UserUpdate,
+    ) -> AppResult<imgstow_application::accounts::User> {
+        crate::accounts::update(&self.pool, id, revision, update).await
+    }
+
+    async fn set_password(
+        &self,
+        id: imgstow_domain::UserId,
+        password_hash: &str,
+        keep: Option<imgstow_domain::SessionId>,
+    ) -> AppResult<()> {
+        crate::accounts::set_password(&self.pool, id, password_hash, keep).await
+    }
+
+    async fn create_session(
+        &self,
+        session: &imgstow_application::accounts::SessionRecord,
+        token_hash: &str,
+        max_per_user: usize,
+    ) -> AppResult<()> {
+        crate::accounts::create_session(&self.pool, session, token_hash, max_per_user).await
+    }
+
+    async fn session_by_token(
+        &self,
+        token_hash: &str,
+    ) -> AppResult<
+        Option<(
+            imgstow_application::accounts::SessionRecord,
+            imgstow_application::accounts::UserRecord,
+        )>,
+    > {
+        crate::accounts::session_by_token(&self.pool, token_hash).await
+    }
+
+    async fn touch_session(&self, id: imgstow_domain::SessionId, at: OffsetDateTime) -> AppResult<()> {
+        crate::accounts::touch_session(&self.pool, id, at).await
+    }
+
+    async fn delete_session(&self, id: imgstow_domain::SessionId) -> AppResult<()> {
+        crate::accounts::delete_session(&self.pool, id).await
+    }
+
+    async fn delete_sessions_of(
+        &self,
+        user: imgstow_domain::UserId,
+        keep: Option<imgstow_domain::SessionId>,
+    ) -> AppResult<u64> {
+        crate::accounts::delete_sessions_of(&self.pool, user, keep).await
+    }
+
+    async fn list_sessions(
+        &self,
+        user: imgstow_domain::UserId,
+    ) -> AppResult<Vec<imgstow_application::accounts::SessionRecord>> {
+        crate::accounts::list_sessions(&self.pool, user).await
+    }
 }
 
 impl SqliteCatalog {

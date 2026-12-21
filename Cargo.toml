@@ -79,6 +79,7 @@ hex = "0.4.3"
 http-body-util = "0.1.5"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 subtle = "2.6.1"
+argon2 = "0.6.0"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
 tauri-plugin-dialog = "2.9.0"
@@ -129,3 +130,11 @@ unimplemented = "deny"
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# Password hashing is deliberately slow; unoptimised it takes seconds per
+# sign-in in debug builds and tests (ADR 0054).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

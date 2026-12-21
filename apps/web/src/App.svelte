@@ -12,6 +12,7 @@
   import Onboarding from './components/Onboarding.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import Setup from './components/Setup.svelte';
   import SignIn from './components/SignIn.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import Viewer from './components/Viewer.svelte';
@@ -68,6 +69,8 @@
   </div>
 {:else if app.phase === 'signin'}
   <SignIn />
+{:else if app.phase === 'setup'}
+  <Setup />
 {:else if app.phase === 'onboarding'}
   <Onboarding />
 {:else}

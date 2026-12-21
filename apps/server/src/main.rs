@@ -4,11 +4,14 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
-use imgstow_server::{HostOptions, Limits, start};
+use imgstow_server::{HostAuth, HostOptions, Limits, start};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+/// Access keys of earlier versions; the server now signs in with accounts.
 const KEY_ENV: &str = "IMGSTOW_ACCESS_KEY";
+/// Optional setup token for the first administrator (for example in a container).
+const SETUP_ENV: &str = "IMGSTOW_SETUP_TOKEN";
 
 /// Headless imgstow: serves the web interface and the API on the loopback interface.
 #[derive(Debug, Parser)]
@@ -77,11 +80,17 @@ async fn main() -> anyhow::Result<()> {
         media_roots.push(canonical);
     }
 
-    // The key is read from the environment, never from the command line,
+    if std::env::var_os(KEY_ENV).is_some() {
+        tracing::warn!("{KEY_ENV} is no longer used: the server signs in with accounts (ADR 0054)");
+    }
+    // The token is read from the environment, never from the command line,
     // where other local users could see it in the process list.
-    let (access_key, key_from_env) = match std::env::var(KEY_ENV) {
-        Ok(value) => (AccessKey::from_secret(&value).map_err(anyhow::Error::msg)?, true),
-        Err(_) => (AccessKey::generate(), false),
+    let (setup_token, token_from_env) = match std::env::var(SETUP_ENV) {
+        Ok(value) => (
+            Some(AccessKey::from_secret(&value).map_err(|e| anyhow::anyhow!("{SETUP_ENV}: {e}"))?),
+            true,
+        ),
+        Err(_) => (None, false),
     };
 
     let host = start(
@@ -90,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
             bind: args.bind,
             folder_policy: FolderPolicy::AllowList(media_roots),
             tools_dir: args.tools_dir,
-            access_key,
+            auth: HostAuth::Accounts { setup_token },
             limits: Limits {
                 scan_workers: args.scan_workers.map(usize::from),
                 thumbnail_workers: args.thumbnail_workers.map(usize::from),
@@ -112,11 +121,18 @@ async fn main() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION"),
         host.base_url()
     );
-    if key_from_env {
-        println!("Sign in with the access key from {KEY_ENV}.");
-    } else {
-        println!("Open this link to sign in (it contains a new access key; do not share it):");
-        println!("{}", host.login_url());
+    match host.setup_url() {
+        Some(_) if token_from_env => {
+            println!("No account yet: create the first administrator with the setup token from {SETUP_ENV}.");
+        }
+        Some(url) => {
+            println!(
+                "No account yet. Open this link to create the first administrator \
+                 (it contains a one-time setup token; do not share it):"
+            );
+            println!("{url}");
+        }
+        None => println!("Sign in at {}", host.login_url()),
     }
     host.wait().await
 }

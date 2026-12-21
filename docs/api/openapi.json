@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "imgstow API",
-    "description": "Local and self-hosted HTTP API of imgstow. State-changing requests need the header `X-Imgstow-Request: 1`; all endpoints except health and session need the session cookie.",
+    "description": "Local and self-hosted HTTP API of imgstow. State-changing requests need the header `X-Imgstow-Request: 1`; all endpoints except health, session and setup need the session cookie.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -10,6 +10,183 @@
     "version": "0.1.0-m0"
   },
   "paths": {
+    "/api/v1/account": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The signed-in account.",
+        "operationId": "get_account",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/password": {
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Changes the own password. Every other session of the account ends.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "400": {
+            "description": "The new password is too short or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The current password is not right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/sessions": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The own sessions, newest first.",
+        "operationId": "list_account_sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Ends one of the own sessions (for example on a lost device).",
+        "operationId": "revoke_account_session",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/albums/{album_id}": {
       "delete": {
         "tags": [
@@ -6189,7 +6366,7 @@
         "tags": [
           "session"
         ],
-        "summary": "Whether the request carries a valid session.",
+        "summary": "Whether the request carries a valid session, and how to sign in.",
         "operationId": "session_state",
         "responses": {
           "200": {
@@ -6207,7 +6384,7 @@
         "tags": [
           "session"
         ],
-        "summary": "Exchanges the access key for a session cookie (`HttpOnly`, `SameSite=Strict`).",
+        "summary": "Signs in: with the access key (desktop) or a user name and password\n(server). Sets the session cookie (`HttpOnly`, `SameSite=Strict`).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -6224,7 +6401,7 @@
             "description": "Signed in; the session cookie is set"
           },
           "401": {
-            "description": "Wrong access key",
+            "description": "Wrong access key, user name or password",
             "content": {
               "application/json": {
                 "schema": {
@@ -6333,6 +6510,67 @@
             "session": []
           }
         ]
+      }
+    },
+    "/api/v1/setup": {
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Creates the first administrator of a server without accounts and signs\nthem in. Works once, with the setup token the server printed.",
+        "operationId": "setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The first administrator; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong or used setup token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server is set up already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/smart-albums/{smart_album_id}": {
@@ -6927,6 +7165,290 @@
           },
           "503": {
             "description": "The managed folder is not reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Every account of the server (administrators).",
+        "operationId": "list_users",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Creates an account (administrators).",
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user name is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Changes an account: name, administrator, disabled (administrators). One\nenabled administrator always remains.",
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed elsewhere, or no administrator would be left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/password": {
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sets a new password for an account (administrators); its sessions end.",
+        "operationId": "reset_user_password",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/sessions": {
+      "delete": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Ends every session of an account (administrators).",
+        "operationId": "revoke_user_sessions",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9742,13 +10264,26 @@
       },
       "LoginRequest": {
         "type": "object",
-        "required": [
-          "access_key"
-        ],
         "properties": {
           "access_key": {
-            "type": "string",
-            "description": "The access key printed by the server or handed over by the desktop host."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The access key handed over by the desktop host (access key only)."
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "User name and password (accounts only)."
           }
         }
       },
@@ -10010,6 +10545,30 @@
           "embedded"
         ]
       },
+      "NewAccount": {
+        "type": "object",
+        "description": "A new account (setup or by an administrator).",
+        "required": [
+          "username",
+          "display_name",
+          "password"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "description": "Ignored for the first administrator, who always is one."
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "OfflinePinRequest": {
         "type": "object",
         "description": "Pins or unpins media and albums for offline use.",
@@ -10144,6 +10703,32 @@
           "online",
           "offline"
         ]
+      },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "properties": {
+          "current_password": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string"
+          }
+        }
+      },
+      "PasswordReset": {
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "properties": {
+          "new_password": {
+            "type": "string"
+          }
+        }
       },
       "PhotoEncoding": {
         "type": "object",
@@ -10613,14 +11198,100 @@
         },
         "additionalProperties": false
       },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a signed-in session of an account (ADR 0054)."
+      },
+      "SessionInfo": {
+        "type": "object",
+        "description": "A session as its user sees it.",
+        "required": [
+          "id",
+          "created_at",
+          "last_seen_at",
+          "expires_at",
+          "client",
+          "current"
+        ],
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The session of this request."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The latest time the session can last to, if it keeps being used."
+          },
+          "id": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SessionState": {
         "type": "object",
         "required": [
-          "authenticated"
+          "authenticated",
+          "method",
+          "setup_required"
         ],
         "properties": {
           "authenticated": {
             "type": "boolean"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SignInMethod"
+          },
+          "setup_required": {
+            "type": "boolean",
+            "description": "The server has no account yet: the first administrator is created\nwith the setup token the server printed."
+          },
+          "user": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/User",
+                "description": "The signed-in account (accounts only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SetupRequest": {
+        "type": "object",
+        "required": [
+          "setup_token",
+          "username",
+          "display_name",
+          "password"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "setup_token": {
+            "type": "string",
+            "description": "The one-time token the server printed at its start."
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -10632,6 +11303,14 @@
           "pending",
           "current",
           "failed"
+        ]
+      },
+      "SignInMethod": {
+        "type": "string",
+        "description": "How this host signs people in.",
+        "enum": [
+          "access_key",
+          "accounts"
         ]
       },
       "SimilarGroup": {
@@ -11680,6 +12359,88 @@
           }
         }
       },
+      "User": {
+        "type": "object",
+        "description": "An account as shown to its user and to administrators.",
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "is_admin",
+          "disabled",
+          "created_at",
+          "revision"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disabled": {
+            "type": "boolean",
+            "description": "Disabled accounts cannot sign in and have no sessions."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "description": "Administrators manage accounts (and, from M5 step 2, libraries)."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "For optimistic concurrency of changes.",
+            "minimum": 0
+          },
+          "username": {
+            "type": "string",
+            "description": "The name to sign in with."
+          }
+        }
+      },
+      "UserChanges": {
+        "type": "object",
+        "description": "Changes of an account by an administrator.",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Disabling ends every session of the account."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_admin": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The revision the change is based on.",
+            "minimum": 0
+          }
+        }
+      },
+      "UserId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a server account (ADR 0054)."
+      },
       "ValueCount": {
         "type": "object",
         "required": [
@@ -11941,7 +12702,11 @@
     },
     {
       "name": "session",
-      "description": "Sign-in with the access key"
+      "description": "Sign-in with the access key (desktop) or an account (server), and the server's first administrator"
+    },
+    {
+      "name": "accounts",
+      "description": "The own account and sessions, and account management by administrators (server)"
     },
     {
       "name": "libraries",

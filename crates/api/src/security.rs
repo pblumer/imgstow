@@ -1,8 +1,14 @@
 //! Request guards for a local or self-hosted API.
 //!
-//! M0 authentication model (see the threat model): a random access key is
-//! created by the host (server or desktop) and exchanged once for a session
-//! cookie. The cookie is `HttpOnly` and `SameSite=Strict`; state-changing
+//! Two ways to sign in (see the threat model and ADR 0054):
+//! - **Access key** (desktop): a random key is created by the host and
+//!   exchanged once for a session cookie; sessions live in memory.
+//! - **Accounts** (server): user name and password, sessions kept in the
+//!   catalog as hashes; the first administrator is created once with a
+//!   setup token the host prints. Failed sign-ins are limited per address
+//!   and per account.
+//!
+//! The cookie is `HttpOnly` and `SameSite=Strict`; state-changing
 //! requests additionally need a custom header (which forces a CORS preflight
 //! that this API never answers) and, when the browser sends one, an allowed
 //! `Origin`. Every request must carry an allowed `Host` header, which defeats
@@ -14,9 +20,12 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use imgstow_application::accounts::{Actor, SessionPolicy, User};
+use imgstow_domain::SessionId;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -29,6 +38,14 @@ pub const SESSION_COOKIE: &str = "imgstow_session";
 const MAX_SESSIONS: usize = 64;
 const LOGIN_FAILURE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_LOGIN_FAILURES: usize = 10;
+/// Failed sign-ins (and setup attempts) one address may make in the window.
+const MAX_ADDRESS_FAILURES: usize = 20;
+const ADDRESS_FAILURE_WINDOW: Duration = Duration::from_secs(5 * 60);
+/// Failed sign-ins to one account in the window, from anywhere.
+const MAX_ACCOUNT_FAILURES: usize = 10;
+const ACCOUNT_FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// Addresses and accounts remembered by the limits at most.
+const MAX_THROTTLED_KEYS: usize = 10_000;
 
 /// Secret that grants a session. 256 random bits, shown as 64 hex digits.
 #[derive(Clone)]
@@ -83,16 +100,29 @@ impl fmt::Debug for AccessKey {
     }
 }
 
+/// How people sign in.
+#[derive(Debug, Clone)]
+pub enum AuthMode {
+    /// Desktop: one access key handed over by the host.
+    AccessKey(AccessKey),
+    /// Server: accounts. `setup_token` creates the first administrator
+    /// while the server has no account.
+    Accounts {
+        setup_token: Option<AccessKey>,
+        policy: SessionPolicy,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct SecurityConfig {
-    pub access_key: AccessKey,
+    pub auth: AuthMode,
     /// Accepted `Host` header values, compared case-insensitively, e.g. `127.0.0.1:8787`.
     pub allowed_hosts: Vec<String>,
     /// Accepted `Origin` values on state-changing requests, e.g. `http://127.0.0.1:8787`.
     pub allowed_origins: Vec<String>,
     /// Adds `Secure` to the session cookie. Required behind TLS.
     pub secure_cookies: bool,
-    /// Sessions expire after this much inactivity.
+    /// Access-key sessions expire after this much inactivity.
     pub session_idle_timeout: Duration,
 }
 
@@ -108,11 +138,84 @@ impl SecurityConfig {
         let hosts = vec![format!("{literal}:{port}"), format!("localhost:{port}")];
         let origins = hosts.iter().map(|h| format!("http://{h}")).collect();
         Self {
-            access_key,
+            auth: AuthMode::AccessKey(access_key),
             allowed_hosts: hosts,
             allowed_origins: origins,
             secure_cookies: false,
             session_idle_timeout: Duration::from_secs(7 * 24 * 3600),
+        }
+    }
+
+    /// Signs in with accounts instead of the access key (server).
+    #[must_use]
+    pub fn with_accounts(mut self, setup_token: Option<AccessKey>, policy: SessionPolicy) -> Self {
+        self.auth = AuthMode::Accounts { setup_token, policy };
+        self
+    }
+}
+
+/// Who a request is from, for the handlers (inserted by [`require_session`]).
+#[derive(Debug, Clone)]
+pub struct Identity {
+    pub actor: Actor,
+    /// The account and the session (accounts only).
+    pub user: Option<User>,
+    pub session: Option<SessionId>,
+}
+
+/// Failures per key (an address or an account) in a sliding window.
+struct Throttle {
+    window: Duration,
+    max: usize,
+    failures: Mutex<HashMap<String, VecDeque<Instant>>>,
+}
+
+impl Throttle {
+    fn new(window: Duration, max: usize) -> Self {
+        Self {
+            window,
+            max,
+            failures: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn blocked(&self, key: &str) -> bool {
+        let now = Instant::now();
+        let mut failures = self.failures.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(times) = failures.get_mut(key) else {
+            return false;
+        };
+        while times.front().is_some_and(|t| now.duration_since(*t) > self.window) {
+            times.pop_front();
+        }
+        if times.is_empty() {
+            failures.remove(key);
+            return false;
+        }
+        times.len() >= self.max
+    }
+
+    fn fail(&self, key: &str) {
+        let now = Instant::now();
+        let mut failures = self.failures.lock().unwrap_or_else(|p| p.into_inner());
+        if failures.len() >= MAX_THROTTLED_KEYS && !failures.contains_key(key) {
+            let window = self.window;
+            failures.retain(|_, times| times.back().is_some_and(|t| now.duration_since(*t) <= window));
+            if failures.len() >= MAX_THROTTLED_KEYS {
+                // Under a flood of addresses: forget the oldest keys.
+                let oldest = failures
+                    .iter()
+                    .min_by_key(|(_, times)| times.back().copied())
+                    .map(|(k, _)| k.clone());
+                if let Some(oldest) = oldest {
+                    failures.remove(&oldest);
+                }
+            }
+        }
+        let times = failures.entry(key.to_owned()).or_default();
+        times.push_back(now);
+        while times.len() > self.max {
+            times.pop_front();
         }
     }
 }
@@ -126,6 +229,10 @@ pub struct Sessions {
     /// SHA-256 of the session token -> last use.
     active: Mutex<HashMap<[u8; 32], Instant>>,
     failures: Mutex<VecDeque<Instant>>,
+    /// The setup token while the server has no account.
+    setup_token: Mutex<Option<AccessKey>>,
+    by_address: Throttle,
+    by_account: Throttle,
 }
 
 pub enum LoginError {
@@ -135,11 +242,75 @@ pub enum LoginError {
 
 impl Sessions {
     pub fn new(config: SecurityConfig) -> Self {
+        let setup_token = match &config.auth {
+            AuthMode::Accounts { setup_token, .. } => setup_token.clone(),
+            AuthMode::AccessKey(_) => None,
+        };
         Self {
             config,
             app: None,
             active: Mutex::new(HashMap::new()),
             failures: Mutex::new(VecDeque::new()),
+            setup_token: Mutex::new(setup_token),
+            by_address: Throttle::new(ADDRESS_FAILURE_WINDOW, MAX_ADDRESS_FAILURES),
+            by_account: Throttle::new(ACCOUNT_FAILURE_WINDOW, MAX_ACCOUNT_FAILURES),
+        }
+    }
+
+    /// The session policy when the server uses accounts.
+    pub fn accounts(&self) -> Option<SessionPolicy> {
+        match &self.config.auth {
+            AuthMode::Accounts { policy, .. } => Some(*policy),
+            AuthMode::AccessKey(_) => None,
+        }
+    }
+
+    /// Whether `candidate` is the (still unused) setup token.
+    pub fn setup_token_matches(&self, candidate: &str) -> bool {
+        self.setup_token
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .is_some_and(|t| t.verify(candidate))
+    }
+
+    /// The setup token cannot be used again.
+    pub fn consume_setup_token(&self) {
+        *self.setup_token.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Whether sign-in attempts from `address`, or for `account`, are
+    /// refused for now after too many failures.
+    pub fn throttled(&self, address: &str, account: Option<&str>) -> bool {
+        self.by_address.blocked(address) || account.is_some_and(|a| self.by_account.blocked(a))
+    }
+
+    pub fn record_failure(&self, address: &str, account: Option<&str>) {
+        self.by_address.fail(address);
+        if let Some(account) = account {
+            self.by_account.fail(account);
+        }
+    }
+
+    /// The identity of a session token, if it is valid.
+    pub async fn identify(&self, token: &str) -> Result<Option<Identity>, ApiError> {
+        match (self.accounts(), &self.app) {
+            (None, _) => Ok(self.touch(token).then_some(Identity {
+                actor: Actor::Local,
+                user: None,
+                session: None,
+            })),
+            (Some(policy), Some(app)) => Ok(app.authenticate(token, policy).await?.map(|(user, session)| Identity {
+                actor: Actor::User {
+                    id: user.id,
+                    admin: user.is_admin,
+                },
+                user: Some(user),
+                session: Some(session),
+            })),
+            (Some(_), None) => Err(ApiError::from(imgstow_application::AppError::Internal(
+                "accounts need the application".into(),
+            ))),
         }
     }
 
@@ -154,6 +325,9 @@ impl Sessions {
 
     /// Exchanges the access key for a new session token.
     pub fn login(&self, key: &str) -> Result<String, LoginError> {
+        let AuthMode::AccessKey(access_key) = &self.config.auth else {
+            return Err(LoginError::InvalidKey);
+        };
         let now = Instant::now();
         let mut failures = self.failures.lock().unwrap_or_else(|p| p.into_inner());
         while failures
@@ -165,7 +339,7 @@ impl Sessions {
         if failures.len() >= MAX_LOGIN_FAILURES {
             return Err(LoginError::TooManyAttempts);
         }
-        if !self.config.access_key.verify(key) {
+        if !access_key.verify(key) {
             failures.push_back(now);
             return Err(LoginError::InvalidKey);
         }
@@ -212,7 +386,10 @@ impl Sessions {
     }
 
     pub fn session_cookie(&self, token: &str) -> HeaderValue {
-        let max_age = self.config.session_idle_timeout.as_secs();
+        let max_age = match self.accounts() {
+            Some(policy) => u64::try_from(policy.absolute.whole_seconds()).unwrap_or(0),
+            None => self.config.session_idle_timeout.as_secs(),
+        };
         let secure = if self.config.secure_cookies { "; Secure" } else { "" };
         HeaderValue::from_str(&format!(
             "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
@@ -310,11 +487,42 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
     response
 }
 
-/// Inner guard for protected API routes.
-pub async fn require_session(State(sessions): State<Arc<Sessions>>, request: Request, next: Next) -> Response {
-    match session_token(request.headers()) {
-        Some(token) if sessions.touch(&token) => next.run(request).await,
-        _ => ApiError::unauthenticated().into_response(),
+/// Inner guard for protected API routes: adds the [`Identity`] of the session.
+pub async fn require_session(State(sessions): State<Arc<Sessions>>, mut request: Request, next: Next) -> Response {
+    let Some(token) = session_token(request.headers()) else {
+        return ApiError::unauthenticated().into_response();
+    };
+    match sessions.identify(&token).await {
+        Ok(Some(identity)) => {
+            request.extensions_mut().insert(identity);
+            next.run(request).await
+        }
+        Ok(None) => ApiError::unauthenticated().into_response(),
+        Err(err) => err.into_response(),
+    }
+}
+
+/// The address a request came from, for the sign-in limits. Unknown when the
+/// host serves without connection information (tests).
+#[derive(Debug, Clone, Copy)]
+pub struct ClientAddr(pub Option<IpAddr>);
+
+impl ClientAddr {
+    pub fn key(self) -> String {
+        self.0.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string())
+    }
+}
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientAddr {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(
+            parts
+                .extensions
+                .get::<axum::extract::ConnectInfo<SocketAddr>>()
+                .map(|c| c.0.ip()),
+        ))
     }
 }
 

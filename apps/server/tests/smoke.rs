@@ -1,5 +1,6 @@
 //! Starts the real `imgstow-server` binary and runs the M0 slice over TCP:
-//! sign-in with the printed link, library, folder, scan, timeline, thumbnail.
+//! the first administrator with the printed setup link, library, folder,
+//! scan, timeline, thumbnail; then a restart signs in with the account.
 //! Thumbnails need libvips; without it the test accepts 503 unless
 //! `IMGSTOW_REQUIRE_MEDIA_TOOLS=1`.
 
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 struct Server {
     child: Child,
     addr: SocketAddr,
-    key: String,
+    /// The one-time setup token, while the server has no account.
+    setup: Option<String>,
 }
 
 impl Drop for Server {
@@ -30,27 +32,28 @@ fn start(data: &Path, media: &Path) -> Server {
         .arg("--media-root")
         .arg(media)
         .env_remove("IMGSTOW_ACCESS_KEY")
+        .env_remove("IMGSTOW_SETUP_TOKEN")
         .env("RUST_LOG", "warn")
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
         .expect("server starts");
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut login_url = None;
+    let mut url = None;
     for line in lines.by_ref() {
         let line = line.unwrap();
-        if line.contains("/#key=") {
-            login_url = Some(line);
+        if line.contains("/#setup=") || line.starts_with("Sign in at ") {
+            url = Some(line.trim_start_matches("Sign in at ").to_owned());
             break;
         }
     }
-    let login_url = login_url.expect("server prints a sign-in link");
-    let rest = login_url.strip_prefix("http://").unwrap();
-    let (addr, key) = rest.split_once("/#key=").unwrap();
+    let url = url.expect("server prints a setup or sign-in link");
+    let rest = url.strip_prefix("http://").unwrap();
+    let (addr, fragment) = rest.split_once('/').unwrap();
     Server {
         child,
         addr: addr.parse().unwrap(),
-        key: key.to_owned(),
+        setup: fragment.strip_prefix("#setup=").map(str::to_owned),
     }
 }
 
@@ -145,14 +148,36 @@ fn headless_server_runs_the_media_slice() {
     assert_eq!(reply.status, 200);
     assert_eq!(http(&server, "GET", "/api/v1/libraries", None, None).status, 401);
 
+    let setup = server.setup.clone().expect("a new server prints a setup link");
+    let wrong = http(
+        &server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(
+            json!({ "setup_token": "0".repeat(64), "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
+    );
+    assert_eq!(wrong.status, 401);
     let reply = http(
         &server,
         "POST",
-        "/api/v1/session",
+        "/api/v1/setup",
         None,
-        Some(json!({ "access_key": server.key })),
+        Some(
+            json!({ "setup_token": setup, "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
     );
-    assert_eq!(reply.status, 204);
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    assert_eq!(reply.json()["is_admin"], true);
+    let again = http(
+        &server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(json!({ "setup_token": setup, "username": "eve", "display_name": "Eve", "password": "a long password" })),
+    );
+    assert_eq!(again.status, 409, "the setup works once");
     let cookie = reply
         .header("set-cookie")
         .unwrap()
@@ -255,6 +280,39 @@ fn headless_server_runs_the_media_slice() {
         "original unchanged"
     );
     assert!(data.path().join("catalog.sqlite3").exists());
+
+    // After a restart there is no setup link; the account signs in.
+    drop(server);
+    let server = start(data.path(), media.path());
+    assert!(server.setup.is_none());
+    let state = http(&server, "GET", "/api/v1/session", None, None).json();
+    assert_eq!(state["method"], "accounts");
+    assert_eq!(state["setup_required"], false);
+    let wrong = http(
+        &server,
+        "POST",
+        "/api/v1/session",
+        None,
+        Some(json!({ "username": "anna", "password": "not the password" })),
+    );
+    assert_eq!(wrong.status, 401);
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/session",
+        None,
+        Some(json!({ "username": "Anna", "password": "a long password" })),
+    );
+    assert_eq!(reply.status, 204);
+    let cookie = reply
+        .header("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let libraries = http(&server, "GET", "/api/v1/libraries", Some(&cookie), None).json();
+    assert_eq!(libraries[0]["name"], "Smoke");
 }
 
 #[test]

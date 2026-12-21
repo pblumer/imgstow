@@ -1,8 +1,20 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { Api, ApiError, accessKeyFromHash, eventsUrl, isActive, mergeJobs, upsertJob, type TimelineQuery } from './api';
+import {
+  Api,
+  ApiError,
+  accessKeyFromHash,
+  eventsUrl,
+  isActive,
+  mergeJobs,
+  setupTokenFromHash,
+  upsertJob,
+  type TimelineQuery,
+} from './api';
 import type {
+  SignInMethod,
+  User,
   OfflineStatus,
   RootUsage,
   StorageFilter,
@@ -73,7 +85,7 @@ export interface PendingChange {
   items: AssetVersion[];
 }
 
-export type Phase = 'loading' | 'unreachable' | 'signin' | 'onboarding' | 'ready';
+export type Phase = 'loading' | 'unreachable' | 'signin' | 'setup' | 'onboarding' | 'ready';
 
 /** Items per page; pages are aligned to multiples of PAGE. */
 const PAGE = 200;
@@ -101,6 +113,12 @@ export class AppState {
   readonly api = new Api();
 
   phase = $state<Phase>('loading');
+  /** How this host signs people in: the desktop's access key or accounts (server). */
+  signInMethod = $state<SignInMethod>('access_key');
+  /** The signed-in account (server only). */
+  user = $state<User | null>(null);
+  /** The one-time setup token from the setup link of a new server. */
+  setupToken = $state<string | null>(null);
   settings = $state<Settings>(readStoredSettings());
   locale = $derived<Locale>(this.settings.locale ?? detectLocale(navigator.languages));
 
@@ -231,6 +249,12 @@ export class AppState {
   async start(): Promise<void> {
     this.phase = 'loading';
     try {
+      const setup = setupTokenFromHash(location.hash);
+      if (setup) {
+        // Like the key: out of the address bar and history at once.
+        history.replaceState(null, '', location.pathname + location.search);
+        this.setupToken = setup;
+      }
       const key = accessKeyFromHash(location.hash);
       if (key) {
         // Remove the key from the address bar and history before anything else.
@@ -242,8 +266,10 @@ export class AppState {
         }
       }
       const session = await this.api.session();
+      this.signInMethod = session.method;
+      this.user = session.user ?? null;
       if (!session.authenticated) {
-        this.phase = 'signin';
+        this.phase = session.method === 'accounts' && session.setup_required ? 'setup' : 'signin';
         return;
       }
       await this.loadAfterSignIn();
@@ -265,18 +291,56 @@ export class AppState {
     return null;
   }
 
+  /** Signs in with an account (server). Returns an error text, or null on success. */
+  async signInAccount(username: string, password: string): Promise<string | null> {
+    try {
+      await this.api.signInAccount(username.trim(), password);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return this.t('signin.wrongPassword');
+      if (err instanceof ApiError && err.status === 429) return this.t('signin.tooManyAccount');
+      return this.describeError(err);
+    }
+    await this.loadAfterSignIn();
+    return null;
+  }
+
+  /** Creates the first administrator of a new server. Returns an error text, or null. */
+  async setUpServer(token: string, username: string, displayName: string, password: string): Promise<string | null> {
+    try {
+      await this.api.setUp(token.trim(), username.trim(), displayName.trim(), password);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return this.t('setup.invalidToken');
+      if (err instanceof ApiError && err.status === 429) return this.t('signin.tooManyAccount');
+      if (err instanceof ApiError && err.status === 409) {
+        this.phase = 'signin';
+        return null;
+      }
+      return this.describeError(err);
+    }
+    this.setupToken = null;
+    await this.loadAfterSignIn();
+    return null;
+  }
+
   async signOut(): Promise<void> {
     this.stopPolling();
     this.disconnectEvents();
     try {
       await this.api.signOut();
     } finally {
+      this.user = null;
       this.phase = 'signin';
     }
   }
 
   private async loadAfterSignIn(): Promise<void> {
-    const [system, libraries] = await Promise.all([this.api.system(), this.api.libraries()]);
+    const [system, libraries, session] = await Promise.all([
+      this.api.system(),
+      this.api.libraries(),
+      this.api.session(),
+    ]);
+    this.signInMethod = session.method;
+    this.user = session.user ?? null;
     this.system = system;
     this.libraries = libraries;
     const first = libraries[0];

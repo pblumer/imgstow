@@ -79,6 +79,8 @@ id_type!(
 );
 id_type!(EditVariantId, "Identifier of an edit variant of an asset.");
 id_type!(EditPresetId, "Identifier of an edit preset.");
+id_type!(UserId, "Identifier of a server account (ADR 0054).");
+id_type!(SessionId, "Identifier of a signed-in session of an account (ADR 0054).");
 
 #[cfg(test)]
 mod tests {

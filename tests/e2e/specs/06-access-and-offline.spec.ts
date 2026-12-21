@@ -1,5 +1,5 @@
-// Rights and an offline folder (QA-04: Rechte, offline). Without the access
-// key nothing is shown; folders outside the allowed media root are refused;
+// Rights and an offline folder (QA-04: Rechte, offline). Without the setup
+// token nobody becomes administrator; folders outside the allowed media root are refused;
 // a folder that disappears is shown as offline and nothing is lost.
 import { copyFileSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,12 +21,16 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-test('without the key the app asks to sign in and rejects a wrong key', async () => {
+test('without the setup token nobody becomes administrator', async () => {
   await page.goto(server.url);
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await page.getByLabel('Access key').fill('not-the-key-not-the-key-not-the-key');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toContainText('This access key is not valid.');
+  await expect(page.getByRole('heading', { name: 'Set up imgstow' })).toBeVisible();
+  await page.getByLabel('Setup token').fill('not-the-token-not-the-token-not-the-token');
+  await page.getByLabel('Your name').fill('Eve');
+  await page.getByLabel('User name').fill('eve');
+  await page.getByLabel('Password', { exact: true }).fill('eve tries her luck');
+  await page.getByLabel('Repeat the password').fill('eve tries her luck');
+  await page.getByRole('button', { name: 'Create administrator' }).click();
+  await expect(page.getByRole('alert')).toContainText('This setup token is not valid.');
   const api = await page.request.get(`${server.url}/api/v1/libraries`);
   expect(api.status()).toBe(401);
 });

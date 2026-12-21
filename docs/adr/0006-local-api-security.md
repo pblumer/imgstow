@@ -1,6 +1,6 @@
 # 0006 Local API security: access key, session cookie, request guards
 
-- Status: Accepted
+- Status: Accepted; for the server, sign-in with the access key is replaced by accounts (ADR 0054, 2026-12-21); the desktop keeps it
 - Date: 2026-12-17
 - Requirements: SEC-01.1, IAM-01.1, IAM-01.5, API-01
 

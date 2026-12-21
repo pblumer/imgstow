@@ -4,6 +4,7 @@
 //! the headless server. Hosts create an [`App`], a [`SecurityConfig`] and call
 //! [`router`].
 
+pub mod accounts;
 pub mod edits;
 pub mod error;
 pub mod offline;
@@ -23,7 +24,7 @@ use imgstow_application::App;
 use std::sync::Arc;
 
 pub use openapi::ApiDoc;
-pub use security::{AccessKey, SecurityConfig, Sessions};
+pub use security::{AccessKey, AuthMode, SecurityConfig, Sessions};
 
 /// Largest accepted JSON request body.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -47,6 +48,20 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
     let protected = Router::new()
         .route("/system", get(routes::system))
         .route("/system/metrics", get(routes::metrics))
+        .route("/account", get(accounts::get_account))
+        .route("/account/password", put(accounts::change_password))
+        .route("/account/sessions", get(accounts::list_account_sessions))
+        .route(
+            "/account/sessions/{session_id}",
+            axum::routing::delete(accounts::revoke_account_session),
+        )
+        .route("/users", get(accounts::list_users).post(accounts::create_user))
+        .route("/users/{user_id}", patch(accounts::update_user))
+        .route("/users/{user_id}/password", put(accounts::reset_user_password))
+        .route(
+            "/users/{user_id}/sessions",
+            axum::routing::delete(accounts::revoke_user_sessions),
+        )
         .route("/libraries", get(routes::list_libraries).post(routes::create_library))
         .route("/libraries/{library_id}", patch(routes::update_library))
         .route(
@@ -242,8 +257,11 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/health", get(routes::health))
         .route(
             "/session",
-            get(routes::session_state).post(routes::login).delete(routes::logout),
+            get(accounts::session_state)
+                .post(accounts::login)
+                .delete(accounts::logout),
         )
+        .route("/setup", post(accounts::setup))
         .merge(protected)
         .fallback(routes::api_not_found);
 

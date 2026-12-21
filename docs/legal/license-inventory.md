@@ -50,6 +50,7 @@ License expressions of the third-party crates linked into the server binary (cou
 | CC0-1.0 (`notify` 9.0.1) with MIT OR Apache-2.0 (`notify-types`), ISC (`inotify`, `inotify-sys`; Linux), MIT (`kqueue`, `kqueue-sys`; BSD), Zlib OR Apache-2.0 OR MIT (`objc2-core-services`; macOS), BSL-1.0 (`xxhash-rust`), MIT OR Apache-2.0 (`windows-sys`, `windows-link`; Windows) | +10; storage crate, folder watcher since M1 (ADR 0031), approved by the owner |
 | Apache-2.0 (`aws-sdk-s3`, `aws-sigv4`, `aws-smithy-*`, `aws-runtime`, `aws-credential-types`; 18 crates), Apache-2.0 AND ISC (`ring`), ISC (`rustls-webpki`, `untrusted`), Apache-2.0 OR ISC OR MIT (`rustls`, `hyper-rustls`, `rustls-native-certs`), MIT (`h2`, `lru`, `base64-simd`, `vsimd`, `outref`, `spin`, …), MIT OR Apache-2.0 (`hmac`, `md-5`, `crc-fast`, `ipnet`, …) | +56 in M4 step 1; S3 storage (ADR 0047). TLS through rustls with ring; the AWS-LC default of the SDK is switched off |
 | MIT (`zip` 9, deflate only), MIT OR Apache-2.0 (`tar`, `typed-path`, `filetime`), CC0-1.0 OR MIT-0 OR Apache-2.0 (`constant_time_eq`); `flate2` and `zlib-rs` were already linked | +5 in M4 step 5; Google Takeout archives (ADR 0051). No encryption, bzip2, lzma or zstd support compiled in |
+| MIT OR Apache-2.0 (`argon2` 0.6, `blake2`, `password-hash`, `phc`), Apache-2.0 OR MIT (`base64ct`) | +5 in M5 step 1; password hashing of server accounts (ADR 0054) |
 
 Additional licenses only in the desktop app (Tauri, WebView glue):
 

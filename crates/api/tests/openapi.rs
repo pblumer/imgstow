@@ -26,7 +26,7 @@ fn committed_openapi_document_matches_the_code() {
 #[test]
 fn every_protected_operation_declares_the_session_scheme() {
     let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
-    let public = ["/api/v1/health", "/api/v1/session"];
+    let public = ["/api/v1/health", "/api/v1/session", "/api/v1/setup"];
     for (path, item) in doc["paths"].as_object().unwrap() {
         for (method, op) in item.as_object().unwrap() {
             let secured = op.get("security").is_some();

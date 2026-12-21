@@ -329,7 +329,7 @@ artefacts (M7); TLS through a reverse proxy and, for a NAS without one, built
 into the server. The desktop keeps its account-free single-user mode
 (IAM-01.1). Order:
 
-1. Accounts and sessions (IAM-01.2, IAM-01.5): users in the catalog,
+1. DONE — Accounts and sessions (IAM-01.2, IAM-01.5, ADR 0054): users in the catalog,
    passwords hashed with Argon2id (RustCrypto `argon2`, no own crypto);
    sessions kept server-side as hashed tokens, rotated at login, with idle
    and absolute expiry, revocable by the user and the administrator; a
@@ -337,6 +337,16 @@ into the server. The desktop keeps its account-free single-user mode
    default password); login rate limits per account and address; password
    change and account management. The server switches from the access key to
    accounts; an existing single-user server becomes the first administrator's.
+   Delivered: Argon2id with OWASP parameters, hashing bounded to four at a
+   time and equally slow for unknown accounts; sessions as SHA-256 of a
+   256-bit token, 7 days idle and 30 days absolute, rotated at sign-in, at
+   most 20 per account, ended by sign-out, the session list, a password
+   change and administrators; setup link with a one-time token (or
+   `IMGSTOW_SETUP_TOKEN`), checked once in one transaction; administrators
+   manage accounts and one enabled administrator always remains; 429 after
+   20 failures per address or 10 per account; web setup and sign-in pages,
+   «Account» and «Accounts» in the settings; the desktop keeps its access
+   key. Until step 2, every account sees every library.
 2. Roles per library and their enforcement (IAM-01.3): administrator, editor
    and viewer with explicit rights to import, download, create, change, share
    and delete; physical deletion and storage configuration for
@@ -474,10 +484,10 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | IAM-01.1 | Local single user without account; OS user controls access | M0 | | Implemented (per-start access key, ADR 0006) |
-| IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Planned |
+| IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Verified (ADR 0054; API, smoke and browser tests) |
 | IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Planned |
 | IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Planned |
-| IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: CSRF guards and login rate limit exist |
+| IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
 | IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |

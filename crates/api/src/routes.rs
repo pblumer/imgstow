@@ -3,7 +3,7 @@
 
 use crate::ApiState;
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery, ApiResult, ErrorBody};
-use crate::security::{LoginError, session_token};
+use crate::security::session_token;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -58,73 +58,6 @@ pub async fn health() -> Json<Health> {
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION.into(),
     })
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SessionState {
-    pub authenticated: bool,
-}
-
-/// Whether the request carries a valid session.
-#[utoipa::path(get, path = "/api/v1/session", tag = "session",
-    responses((status = 200, body = SessionState)))]
-pub async fn session_state(State(state): State<ApiState>, headers: HeaderMap) -> Json<SessionState> {
-    let authenticated = session_token(&headers).is_some_and(|t| state.sessions.touch(&t));
-    Json(SessionState { authenticated })
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct LoginRequest {
-    /// The access key printed by the server or handed over by the desktop host.
-    pub access_key: String,
-}
-
-/// Exchanges the access key for a session cookie (`HttpOnly`, `SameSite=Strict`).
-#[utoipa::path(post, path = "/api/v1/session", tag = "session",
-    request_body = LoginRequest,
-    responses(
-        (status = 204, description = "Signed in; the session cookie is set"),
-        (status = 401, body = ErrorBody, description = "Wrong access key"),
-        (status = 429, body = ErrorBody, description = "Too many failed attempts"),
-    ))]
-pub async fn login(State(state): State<ApiState>, ApiJson(body): ApiJson<LoginRequest>) -> ApiResult<Response> {
-    match state.sessions.login(&body.access_key) {
-        Ok(token) => {
-            tracing::info!("session created");
-            let mut response = StatusCode::NO_CONTENT.into_response();
-            response
-                .headers_mut()
-                .insert(header::SET_COOKIE, state.sessions.session_cookie(&token));
-            Ok(response)
-        }
-        Err(LoginError::InvalidKey) => {
-            tracing::warn!("sign-in with a wrong access key");
-            Err(ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "unauthenticated",
-                "the access key is not valid",
-            ))
-        }
-        Err(LoginError::TooManyAttempts) => Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too_many_requests",
-            "too many failed sign-in attempts; wait a minute",
-        )),
-    }
-}
-
-/// Ends the current session.
-#[utoipa::path(delete, path = "/api/v1/session", tag = "session",
-    responses((status = 204, description = "Signed out")))]
-pub async fn logout(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-    if let Some(token) = session_token(&headers) {
-        state.sessions.logout(&token);
-    }
-    let mut response = StatusCode::NO_CONTENT.into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, state.sessions.clear_cookie());
-    response
 }
 
 // ----- system ------------------------------------------------------------------
@@ -713,7 +646,7 @@ pub async fn library_events(
     let sessions = state.sessions.clone();
     let stream = futures_util::stream::unfold((events, sessions, token), |(mut events, sessions, token)| async move {
         let delivery = events.next().await?;
-        if !sessions.touch(&token) {
+        if !matches!(sessions.identify(&token).await, Ok(Some(_))) {
             return None;
         }
         let event = match delivery {
