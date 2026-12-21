@@ -337,6 +337,11 @@ async fn only_administrators_manage_accounts() {
     )
     .await;
     assert_eq!(create.status, StatusCode::FORBIDDEN);
+    // A backup holds every account's password hash: administrators only (ADR 0061).
+    let backups = tempfile::tempdir().unwrap();
+    let backup = post(&env, "/api/v1/backups", Some(&ben), json!({ "target": backups.path() })).await;
+    assert_eq!(backup.status, StatusCode::FORBIDDEN);
+    assert_eq!(std::fs::read_dir(backups.path()).unwrap().count(), 0);
 
     let users = get(&env, "/api/v1/users", Some(&anna)).await.json();
     let names: Vec<&str> = users

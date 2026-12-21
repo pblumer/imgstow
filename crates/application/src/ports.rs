@@ -551,6 +551,10 @@ pub trait CatalogRepository: Send + Sync {
 
     async fn append_audit(&self, action: &str, subject: &str, details: serde_json::Value) -> AppResult<()>;
 
+    /// Writes a consistent snapshot of the whole catalog to `target` (which
+    /// must not exist) and summarizes the written file (ADR 0061).
+    async fn snapshot_to(&self, target: &std::path::Path) -> AppResult<crate::backup::SnapshotSummary>;
+
     // Server accounts and sessions (IAM-01.2, ADR 0054).
     async fn count_users(&self) -> AppResult<u64>;
     /// Fails with a conflict when the user name is taken, or with `first`

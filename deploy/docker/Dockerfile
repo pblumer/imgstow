@@ -51,8 +51,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 imgstow \
  && useradd --system --uid 10001 --gid imgstow --home-dir /data --shell /usr/sbin/nologin imgstow \
- && mkdir -p /data /media \
- && chown imgstow:imgstow /data \
+ && mkdir -p /data /media /backups \
+ && chown imgstow:imgstow /data /backups \
  && chmod 700 /data
 COPY --from=server /imgstow-server /usr/local/bin/imgstow-server
 COPY LICENSE /usr/share/doc/imgstow/LICENSE

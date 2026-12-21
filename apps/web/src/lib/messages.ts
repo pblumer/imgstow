@@ -104,6 +104,22 @@ export const en = {
   'role.viewer': 'Viewer',
   'role.editor': 'Editor',
   'role.admin': 'Administrator',
+  'backup.title': 'Backup',
+  'backup.lead':
+    'Saves the catalog with all libraries, accounts, ratings, tags, albums, edits and settings into a new folder on the machine running imgstow. Each backup is checked: size, SHA-256 and the rows of every table are written to its manifest.',
+  'backup.notIncludedCredentials':
+    'Not included: S3 credentials (enter them again after a restore, under the rules of the storage) and sessions (everyone signs in again).',
+  'backup.notIncludedOriginals':
+    'Not included: your original photos and videos. They stay in their folders and buckets; back those up separately.',
+  'backup.rule321':
+    'Keep three copies on two kinds of storage, one of them in another place (3-2-1). A backup next to the catalog does not survive a broken disk.',
+  'backup.target': 'Folder for the backup',
+  'backup.create': 'Back up now',
+  'backup.busy': 'Backing up…',
+  'backup.done': 'Backup written and checked:',
+  'backup.summary': '{size} · {tables} tables · {rows} rows',
+  'backup.restoreHint':
+    'To restore it on this or another machine, stop imgstow and run «imgstow-server restore <folder> --data-dir <new folder>».',
   'users.title': 'Accounts',
   'users.lead': 'Everyone in the family gets an account of their own. Administrators manage the accounts.',
   'users.add': 'Add account',
@@ -1104,6 +1120,11 @@ export const en = {
   'rules.excludeHint': 'Files or whole folders, for example Private or **/Exports/**',
   'rules.note': 'Media already in the catalog that are left out stay as they are; they are not marked missing. The rules apply from the next scan.',
   'rules.save': 'Save',
+  'rules.credentials': 'Credentials',
+  'rules.credentialsLead':
+    'Enter the access key again after a restore, which does not bring credentials back, or when the key was changed. imgstow checks it by listing the bucket and keeps it beside the catalog, never in it.',
+  'rules.credentialsSave': 'Check and save credentials',
+  'rules.credentialsSaved': 'Credentials checked and saved. Scan the storage to see its current state.',
   'rules.auto': 'Rescan automatically',
   'rules.autoOff': 'No, only when asked',
   'rules.auto15': 'Every 15 minutes',
@@ -1224,6 +1245,22 @@ export const deCH: Messages = {
   'role.viewer': 'Betrachter',
   'role.editor': 'Bearbeiter',
   'role.admin': 'Administrator',
+  'backup.title': 'Sicherung',
+  'backup.lead':
+    'Speichert den Katalog mit allen Mediatheken, Konten, Bewertungen, Schlagwörtern, Alben, Bearbeitungen und Einstellungen in einen neuen Ordner auf dem Rechner, auf dem imgstow läuft. Jede Sicherung wird geprüft: Grösse, SHA-256 und die Zeilen jeder Tabelle stehen in ihrem Manifest.',
+  'backup.notIncludedCredentials':
+    'Nicht enthalten: S3-Zugangsdaten (nach dem Wiederherstellen in den Regeln der Ablage neu eingeben) und Sitzungen (alle melden sich neu an).',
+  'backup.notIncludedOriginals':
+    'Nicht enthalten: deine Originalfotos und -videos. Sie bleiben in ihren Ordnern und Buckets; sichere sie separat.',
+  'backup.rule321':
+    'Bewahre drei Kopien auf zwei Arten von Speicher auf, eine davon an einem anderen Ort (3-2-1). Eine Sicherung neben dem Katalog übersteht keinen Plattendefekt.',
+  'backup.target': 'Ordner für die Sicherung',
+  'backup.create': 'Jetzt sichern',
+  'backup.busy': 'Sichere…',
+  'backup.done': 'Sicherung geschrieben und geprüft:',
+  'backup.summary': '{size} · {tables} Tabellen · {rows} Zeilen',
+  'backup.restoreHint':
+    'Zum Wiederherstellen auf diesem oder einem anderen Rechner imgstow beenden und «imgstow-server restore <Ordner> --data-dir <neuer Ordner>» ausführen.',
   'users.title': 'Konten',
   'users.lead': 'Alle in der Familie erhalten ein eigenes Konto. Administratoren verwalten die Konten.',
   'users.add': 'Konto hinzufügen',
@@ -2224,6 +2261,11 @@ export const deCH: Messages = {
   'rules.excludeHint': 'Dateien oder ganze Ordner, zum Beispiel Privat oder **/Exporte/**',
   'rules.note': 'Medien, die schon im Katalog sind und nun ausgelassen werden, bleiben unverändert; sie werden nicht als fehlend markiert. Die Regeln gelten ab dem nächsten Scan.',
   'rules.save': 'Speichern',
+  'rules.credentials': 'Zugangsdaten',
+  'rules.credentialsLead':
+    'Gib den Zugriffsschlüssel neu ein, nach dem Wiederherstellen einer Sicherung (sie enthält keine Zugangsdaten) oder wenn der Schlüssel geändert wurde. imgstow prüft ihn, indem es den Bucket auflistet, und bewahrt ihn neben dem Katalog auf, nie darin.',
+  'rules.credentialsSave': 'Zugangsdaten prüfen und speichern',
+  'rules.credentialsSaved': 'Zugangsdaten geprüft und gespeichert. Durchsuche die Ablage, um ihren aktuellen Stand zu sehen.',
   'rules.auto': 'Automatisch erneut scannen',
   'rules.autoOff': 'Nein, nur auf Wunsch',
   'rules.auto15': 'Alle 15 Minuten',

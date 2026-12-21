@@ -65,6 +65,8 @@ import type {
   DuplicateResolution,
   DuplicateSummary,
   MapSettings,
+  BackupReport,
+  S3CredentialsRequest,
   MapTiles,
   MapView,
   SimilarLevel,
@@ -465,6 +467,14 @@ export class Api {
   }
   setMapTiles(tiles: MapTiles): Promise<MapSettings> {
     return this.request('PUT', '/settings/map', tiles);
+  }
+  /** Writes a backup of the catalog into a new folder below `target` (ADR 0061). */
+  createBackup(target: string): Promise<BackupReport> {
+    return this.request('POST', '/backups', { target });
+  }
+  /** Enters the credentials of an S3 storage again, e.g. after a restore (ADR 0061). */
+  setS3Credentials(folder: string, credentials: S3CredentialsRequest): Promise<StorageRoot> {
+    return this.request('PUT', `/folders/${encodeURIComponent(folder)}/s3-credentials`, credentials);
   }
   similarSummary(library: string, level: SimilarLevel): Promise<SimilarSummary> {
     return this.request('GET', `/libraries/${encodeURIComponent(library)}/similar/summary?level=${level}`);

@@ -344,6 +344,56 @@ export type AutoScanRequest = {
  */
 export type Availability = "unknown" | "online" | "offline";
 
+export type BackupFile = {
+  name: string;
+  /**
+   * SHA-256, lowercase hex.
+   */
+  sha256: string;
+  size: number;
+};
+
+/**
+ * `manifest.json` of a backup.
+ */
+export type BackupManifest = {
+  catalog: BackupFile;
+  created_at: string;
+  format: number;
+  /**
+   * imgstow version that wrote the backup.
+   */
+  imgstow_version: string;
+  /**
+   * What the backup leaves out on purpose, for people reading it.
+   */
+  not_included: string[];
+  schema_version: number;
+  /**
+   * Rows per table of the snapshot (without sessions).
+   */
+  tables: Record<string, never>;
+};
+
+/**
+ * A backup that was written.
+ */
+export type BackupReport = {
+  manifest: BackupManifest;
+  /**
+   * The backup folder on the machine of the service.
+   */
+  path: string;
+};
+
+export type BackupRequest = {
+  /**
+   * Folder on the machine of the service, allowed by its folder policy;
+   * the backup goes into a new folder inside it.
+   */
+  target: string;
+};
+
 /**
  * Outcome of a batch change: every requested asset is in exactly one list.
  */
@@ -1629,6 +1679,15 @@ export type S3Connection = {
    */
   prefix: string;
   region: string;
+};
+
+/**
+ * New credentials for an S3 root, for example after a restore, which does
+ * not bring them back (ADR 0061).
+ */
+export type S3CredentialsRequest = {
+  access_key_id: string;
+  secret_access_key: string;
 };
 
 /**

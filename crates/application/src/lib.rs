@@ -7,6 +7,7 @@
 pub mod access;
 pub mod accounts;
 pub mod apply_export;
+pub mod backup;
 pub mod duplicates;
 pub mod edit;
 pub mod error;

@@ -28,11 +28,17 @@ impl Drop for Server {
 }
 
 fn start(data: &Path, media: &Path) -> Server {
+    start_with(data, media, &[])
+}
+
+fn start_with(data: &Path, media: &Path, extra: &[&std::ffi::OsStr]) -> Server {
     let mut child = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
         .args(["--bind", "127.0.0.1:0", "--data-dir"])
         .arg(data)
         .arg("--media-root")
         .arg(media)
+        .args(extra)
+        .env_remove("IMGSTOW_BACKUP_ROOT")
         .env_remove("IMGSTOW_ACCESS_KEY")
         .env_remove("IMGSTOW_SETUP_TOKEN")
         .env("RUST_LOG", "warn")
@@ -483,4 +489,264 @@ fn a_new_data_directory_is_private_to_the_user() {
     let _server = start(&data, media.path());
     let mode = std::fs::metadata(&data).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o700);
+}
+
+/// Signs in and returns the session cookie.
+fn sign_in(server: &Server, username: &str, password: &str) -> String {
+    let reply = http(
+        server,
+        "POST",
+        "/api/v1/session",
+        None,
+        Some(json!({ "username": username, "password": password })),
+    );
+    assert!(
+        matches!(reply.status, 200 | 204),
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    reply
+        .header("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+/// Runs a backup command of the binary and returns its output.
+fn backup_command(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args(args)
+        .env_remove("IMGSTOW_DATA_DIR")
+        .env("RUST_LOG", "warn")
+        .output()
+        .expect("command runs")
+}
+
+/// OPS-01.1/OPS-01.2 (ADR 0061): a library with media, ratings, tags and an
+/// album is backed up through the API, checked, restored into a new data
+/// directory and opened by a new server, which shows the same.
+#[test]
+fn a_backup_restores_into_a_new_installation() {
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for name in ["exif-full-rot6.jpg", "exif-south-west.jpg", "iptc-latin1.jpg"] {
+        std::fs::copy(fixtures.join(name), media.path().join(name)).unwrap();
+    }
+    let backup_root = tempfile::tempdir().unwrap();
+    let backups = backup_root.path().join("nightly");
+    std::fs::create_dir(&backups).unwrap();
+
+    let server = start_with(
+        data.path(),
+        media.path(),
+        &["--backup-root".as_ref(), backup_root.path().as_os_str()],
+    );
+    let setup = server.setup.clone().unwrap();
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(
+            json!({ "setup_token": setup, "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
+    );
+    assert_eq!(reply.status, 201);
+    let cookie = sign_in(&server, "anna", "a long password");
+    let cookie = Some(cookie.as_str());
+    let library_id = http(
+        &server,
+        "POST",
+        "/api/v1/libraries",
+        cookie,
+        Some(json!({ "name": "Family" })),
+    )
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/folders"),
+        cookie,
+        Some(json!({ "path": media.path() })),
+    )
+    .json();
+    let job = http(
+        &server,
+        "POST",
+        &format!("/api/v1/folders/{}/scans", folder["id"].as_str().unwrap()),
+        cookie,
+        None,
+    )
+    .json();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let job = http(
+            &server,
+            "GET",
+            &format!("/api/v1/jobs/{}", job["id"].as_str().unwrap()),
+            cookie,
+            None,
+        )
+        .json();
+        if job["status"] != "running" {
+            assert_eq!(job["status"], "succeeded", "{job}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let assets_path = format!("/api/v1/libraries/{library_id}/assets");
+    let page = http(&server, "GET", &assets_path, cookie, None).json();
+    assert_eq!(page["total"], 3);
+    let first = page["items"][0].clone();
+    let reply = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/assets/changes"),
+        cookie,
+        Some(json!({
+            "items": [{ "id": first["id"], "revision": first["revision"] }],
+            "rating": 4,
+            "add_tags": ["Holiday / Lake"],
+        })),
+    );
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let album = http(
+        &server,
+        "POST",
+        &format!("/api/v1/libraries/{library_id}/albums"),
+        cookie,
+        Some(json!({ "name": "Best of", "kind": "album" })),
+    )
+    .json();
+    let reply = http(
+        &server,
+        "POST",
+        &format!("/api/v1/albums/{}/items", album["id"].as_str().unwrap()),
+        cookie,
+        Some(json!({ "add": [first["id"]] })),
+    );
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let before = http(&server, "GET", &assets_path, cookie, None).json();
+
+    // Only backup roots and media roots, never other folders.
+    let outside = tempfile::tempdir().unwrap();
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/backups",
+        cookie,
+        Some(json!({ "target": outside.path() })),
+    );
+    assert_eq!(reply.status, 403, "{}", String::from_utf8_lossy(&reply.body));
+    let reply = http(
+        &server,
+        "POST",
+        "/api/v1/backups",
+        cookie,
+        Some(json!({ "target": backups })),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    let report = reply.json();
+    let folder = std::path::PathBuf::from(report["path"].as_str().unwrap());
+    assert!(folder.starts_with(dunce::canonicalize(&backups).unwrap()));
+    let manifest = &report["manifest"];
+    assert_eq!(manifest["tables"]["assets"], 3);
+    assert_eq!(manifest["tables"]["users"], 1);
+    assert!(
+        manifest["tables"].get("user_sessions").is_none(),
+        "sessions are not part of a backup"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(folder.join("catalog.sqlite3"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "the catalog holds password hashes");
+    }
+    drop(server);
+
+    let check = backup_command(&["check-backup".as_ref(), folder.as_os_str()]);
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    assert!(String::from_utf8_lossy(&check.stdout).contains("is sound"));
+
+    // A changed snapshot is found before anything is restored.
+    let tampered = tempfile::tempdir().unwrap();
+    for name in ["catalog.sqlite3", "manifest.json"] {
+        std::fs::copy(folder.join(name), tampered.path().join(name)).unwrap();
+    }
+    let mut bytes = std::fs::read(tampered.path().join("catalog.sqlite3")).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(tampered.path().join("catalog.sqlite3"), bytes).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let refused = backup_command(&[
+        "restore".as_ref(),
+        tampered.path().as_os_str(),
+        "--data-dir".as_ref(),
+        empty.path().as_os_str(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("does not match the manifest"));
+    assert!(!empty.path().join("catalog.sqlite3").exists());
+
+    // Never over an existing catalog.
+    let refused = backup_command(&[
+        "restore".as_ref(),
+        folder.as_os_str(),
+        "--data-dir".as_ref(),
+        data.path().as_os_str(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("already holds a catalog"));
+
+    let restored = tempfile::tempdir().unwrap();
+    let target = restored.path().join("data");
+    let done = backup_command(&[
+        "restore".as_ref(),
+        folder.as_os_str(),
+        "--data-dir".as_ref(),
+        target.as_os_str(),
+    ]);
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    assert!(String::from_utf8_lossy(&done.stdout).contains("every row count matches"));
+
+    // The new installation: no setup link, the old session is gone, the
+    // account signs in and finds everything as it was.
+    let server = start(&target, media.path());
+    assert!(server.setup.is_none(), "the restored accounts are there");
+    let old = http(&server, "GET", &assets_path, cookie, None);
+    assert_eq!(old.status, 401, "sessions are not restored");
+    let cookie = sign_in(&server, "anna", "a long password");
+    let cookie = Some(cookie.as_str());
+    let after = http(&server, "GET", &assets_path, cookie, None).json();
+    assert_eq!(after, before);
+    let detail = http(
+        &server,
+        "GET",
+        &format!("/api/v1/assets/{}", first["id"].as_str().unwrap()),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(detail["rating"], 4);
+    assert!(detail["tags"].to_string().contains("Lake"), "{detail}");
+    let albums = http(
+        &server,
+        "GET",
+        &format!("/api/v1/libraries/{library_id}/albums"),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(albums[0]["name"], "Best of");
+    assert_eq!(albums[0]["count"], 1, "{albums}");
 }

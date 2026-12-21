@@ -68,6 +68,8 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - API on loopback, or for other machines over HTTPS with built-in TLS or behind a reverse
   proxy; a session cookie, Host/Origin checks and OpenAPI 3.1. A server image for x86_64
   and ARM64 and a Compose example with Caddy ([server guide](docs/operations/server.md)).
+- Checked backups of the catalog from the settings, and an offline restore into a new
+  installation that compares hashes and row counts ([backup guide](docs/operations/backup.md)).
 
 ## Requirements
 
@@ -189,6 +191,7 @@ docs/                specification, planning, architecture, ADRs, security, desi
   [data model](docs/architecture/data-model.md), [ADRs](docs/adr/README.md)
 - [Threat model](docs/security/threat-model.md), [security policy](SECURITY.md)
 - [Running the server](docs/operations/server.md) (remote mode, TLS, Docker, updates)
+- [Backup and restore](docs/operations/backup.md) (what a backup holds, 3-2-1, restoring on another machine)
 - [Design concept and wireframes](docs/design/design-concept.md)
 - [License inventory](docs/legal/license-inventory.md),
   [API (OpenAPI 3.1)](docs/api/openapi.json)

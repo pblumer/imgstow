@@ -133,6 +133,7 @@ fn main() {
                 bind: ([127, 0, 0, 1], 0).into(),
                 remote: None,
                 folder_policy: FolderPolicy::AnyLocalFolder,
+                backup_roots: Vec::new(),
                 tools_dir,
                 auth: imgstow_server::HostAuth::AccessKey(AccessKey::generate()),
                 limits: imgstow_server::Limits::default(),

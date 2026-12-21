@@ -39,6 +39,7 @@ async fn host(data: &Path, tls: bool) -> RunningHost {
             bind: ([127, 0, 0, 1], 0).into(),
             remote,
             folder_policy: FolderPolicy::AllowList(vec![data.to_path_buf()]),
+            backup_roots: Vec::new(),
             tools_dir: None,
             auth: HostAuth::Accounts {
                 setup_token: Some(AccessKey::generate()),

@@ -3,6 +3,7 @@
 //! and web UI until shutdown.
 
 pub mod probe;
+pub mod restore;
 pub mod tls;
 
 use anyhow::{Context, bail};
@@ -32,6 +33,8 @@ pub struct HostOptions {
     /// How people reach a server from other machines; `None`: this machine only.
     pub remote: Option<Remote>,
     pub folder_policy: FolderPolicy,
+    /// Folders for backups besides the folder policy (canonical; ADR 0061).
+    pub backup_roots: Vec<PathBuf>,
     /// Directory with bundled media tools, searched before `PATH`.
     pub tools_dir: Option<PathBuf>,
     pub auth: HostAuth,
@@ -226,7 +229,7 @@ pub async fn build_app(
 /// An existing directory is left as it is, with a warning when other users can
 /// read it: it may have been chosen deliberately, and imgstow does not change
 /// permissions of folders it did not create.
-fn prepare_data_dir(data_dir: &Path) -> anyhow::Result<()> {
+pub(crate) fn prepare_data_dir(data_dir: &Path) -> anyhow::Result<()> {
     if !data_dir.exists() {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -300,6 +303,7 @@ pub async fn start(
         options.s3_endpoints,
     )
     .await?;
+    app.set_backup_roots(options.backup_roots);
     let listener = tokio::net::TcpListener::bind(options.bind)
         .await
         .with_context(|| format!("cannot listen on {}", options.bind))?;

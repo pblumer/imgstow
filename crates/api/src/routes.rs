@@ -2227,3 +2227,54 @@ pub async fn motion_video(
 ) -> ApiResult<Response> {
     stream_video(state.app.motion_video_file(asset).await?, &headers).await
 }
+
+// ----- backups -----------------------------------------------------------------
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BackupRequest {
+    /// Folder on the machine of the service, allowed by its folder policy;
+    /// the backup goes into a new folder inside it.
+    pub target: String,
+}
+
+/// Writes a backup of the whole catalog (all libraries, accounts and
+/// settings, without credentials and sessions) into a new folder (ADR 0061).
+/// Administrators of the server only.
+#[utoipa::path(post, path = "/api/v1/backups", tag = "system",
+    request_body = BackupRequest,
+    responses(
+        (status = 201, body = imgstow_application::backup::BackupReport),
+        (status = 400, body = ErrorBody, description = "The folder cannot be written"),
+        (status = 403, body = ErrorBody, description = "Not an administrator, or the folder is not allowed"),
+    ),
+    security(("session" = [])))]
+pub async fn create_backup(
+    State(state): State<ApiState>,
+    ApiJson(request): ApiJson<BackupRequest>,
+) -> ApiResult<(StatusCode, Json<imgstow_application::backup::BackupReport>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(state.app.create_backup(&request.target).await?),
+    ))
+}
+
+/// Replaces the credentials of an S3 storage (ADR 0061): a restored catalog
+/// has none, and keys get rotated. They are checked by listing the objects,
+/// then kept in the secret store beside the catalog; never returned.
+#[utoipa::path(put, path = "/api/v1/folders/{folder_id}/s3-credentials", tag = "libraries",
+    params(("folder_id" = StorageRootId, Path)),
+    request_body = imgstow_application::s3::S3CredentialsRequest,
+    responses(
+        (status = 200, body = StorageRoot),
+        (status = 400, body = ErrorBody, description = "Not an S3 storage, or invalid credentials"),
+        (status = 404, body = ErrorBody),
+        (status = 503, body = ErrorBody, description = "The bucket cannot be reached or listed with these credentials"),
+    ),
+    security(("session" = [])))]
+pub async fn set_s3_credentials(
+    State(state): State<ApiState>,
+    ApiPath(folder): ApiPath<StorageRootId>,
+    ApiJson(request): ApiJson<imgstow_application::s3::S3CredentialsRequest>,
+) -> ApiResult<Json<StorageRoot>> {
+    Ok(Json(state.app.set_s3_credentials(folder, request).await?))
+}

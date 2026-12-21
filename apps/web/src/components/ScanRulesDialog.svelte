@@ -14,6 +14,11 @@
   const intervals = [15, 60, 360, 1440];
   let error = $state<string | null>(null);
   let busy = $state(false);
+  // New credentials of an S3 storage (ADR 0061); the secret is not kept.
+  let accessKey = $state('');
+  let secretKey = $state('');
+  let keyError = $state<string | null>(null);
+  let keySaved = $state(false);
 
   const scanning = $derived(!!folder && app.activeJobs.some((j) => j.storage_root_id === folder!.id));
 
@@ -24,7 +29,29 @@
     auto = target.auto_scan_minutes ? String(target.auto_scan_minutes) : '';
     error = null;
     busy = false;
+    accessKey = '';
+    secretKey = '';
+    keyError = null;
+    keySaved = false;
     dialog.open();
+  }
+
+  async function saveCredentials(event: SubmitEvent) {
+    event.preventDefault();
+    if (!folder) return;
+    busy = true;
+    keyError = null;
+    keySaved = false;
+    try {
+      await app.api.setS3Credentials(folder.id, { access_key_id: accessKey.trim(), secret_access_key: secretKey });
+      keySaved = true;
+      accessKey = '';
+    } catch (err) {
+      keyError = app.describeError(err);
+    } finally {
+      secretKey = '';
+      busy = false;
+    }
   }
 
   async function save(thenScan: boolean) {
@@ -82,6 +109,27 @@
       <button class="button quiet" type="button" onclick={() => dialog.close()}>{app.t('common.cancel')}</button>
     </div>
   </form>
+  {#if folder?.provider === 's3' && app.can('storage')}
+    <form class="form keys" onsubmit={saveCredentials} autocomplete="off">
+      <h3>{app.t('rules.credentials')}</h3>
+      <p class="note">{app.t('rules.credentialsLead')}</p>
+      <label class="field">
+        <span>{app.t('s3.accessKey')}</span>
+        <input bind:value={accessKey} required spellcheck="false" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>{app.t('s3.secretKey')}</span>
+        <input type="password" bind:value={secretKey} required autocomplete="new-password" />
+      </label>
+      {#if keyError}<p class="error-text" role="alert">{keyError}</p>{/if}
+      {#if keySaved}<p class="note" role="status">{app.t('rules.credentialsSaved')}</p>{/if}
+      <div class="actions">
+        <button class="button" type="submit" disabled={busy || !accessKey.trim() || !secretKey}>
+          {app.t('rules.credentialsSave')}
+        </button>
+      </div>
+    </form>
+  {/if}
 </Dialog>
 
 <style>
@@ -90,6 +138,15 @@
     margin: 0;
     color: var(--muted);
     font-size: 13px;
+  }
+  .keys {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+  }
+  .keys h3 {
+    margin: 0;
+    font-size: 14px;
   }
   textarea {
     font-family: var(--font-mono, ui-monospace, monospace);
