@@ -531,6 +531,12 @@ export class Api {
   addS3Root(library: string, request: S3RootRequest): Promise<StorageRoot> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/s3-roots`, request);
   }
+  /** Managed storage in the storage the operator provides (ADR 0065). */
+  addProvidedStorage(library: string, displayName: string | null): Promise<StorageRoot> {
+    return this.request('POST', `/libraries/${encodeURIComponent(library)}/provided-storage`, {
+      display_name: displayName,
+    });
+  }
   addManagedFolder(library: string, path: string): Promise<StorageRoot> {
     return this.request('POST', `/libraries/${encodeURIComponent(library)}/managed-folders`, { path });
   }

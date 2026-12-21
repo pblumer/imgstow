@@ -4,6 +4,11 @@
 //!
 //! Faults can be injected: the next requests (of one operation, or any) are
 //! answered with `503 SlowDown`, as a busy service does (M4 robustness).
+//!
+//! Further keys can be limited to a prefix, as a provider's access policy
+//! limits the key of each tenant (ADR 0065): such a key reaches only objects
+//! below its prefix and lists only within it; everything else is
+//! `AccessDenied`.
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
@@ -21,13 +26,73 @@ struct Faults {
     operation: Arc<Mutex<Option<String>>>,
     requests: Arc<AtomicU64>,
     refused: Arc<AtomicU64>,
+    /// Access key -> the only prefix it reaches.
+    prefixes: Arc<std::collections::HashMap<String, String>>,
+}
+
+/// The value of a query parameter, percent-decoded.
+fn query_value(query: &str, name: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (key == name).then(|| percent_decode(value))
+    })
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let escaped = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        match escaped {
+            Some(b) => {
+                out.push(b);
+                i += 3;
+            }
+            None => {
+                out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+impl Faults {
+    /// Whether a key limited to `prefix` may make this request.
+    fn within(prefix: &str, cx: &s3s::access::S3AccessContext<'_>) -> bool {
+        match cx.s3_path() {
+            s3s::path::S3Path::Root => false,
+            s3s::path::S3Path::Bucket { .. } => {
+                let query = cx.uri().query().unwrap_or("");
+                match cx.s3_op().name() {
+                    "ListObjectsV2" | "ListObjects" => {
+                        query_value(query, "prefix").is_some_and(|p| p.starts_with(prefix))
+                    }
+                    "HeadBucket" | "GetBucketLocation" => true,
+                    _ => false,
+                }
+            }
+            s3s::path::S3Path::Object { key, .. } => {
+                key.starts_with(prefix) && !cx.headers().contains_key("x-amz-copy-source")
+            }
+        }
+    }
 }
 
 #[async_trait::async_trait]
 impl s3s::access::S3Access for Faults {
     async fn check(&self, cx: &mut s3s::access::S3AccessContext<'_>) -> s3s::S3Result<()> {
-        if cx.credentials().is_none() {
+        let Some(credentials) = cx.credentials() else {
             return Err(s3s::s3_error!(AccessDenied, "Signature is required"));
+        };
+        if let Some(prefix) = self.prefixes.get(&credentials.access_key)
+            && !Self::within(prefix, cx)
+        {
+            return Err(s3s::s3_error!(AccessDenied, "this key reaches only its own prefix"));
         }
         self.requests.fetch_add(1, Ordering::SeqCst);
         let only = self.operation.lock().expect("faults").clone();
@@ -70,12 +135,27 @@ impl Drop for TestServer {
 
 impl TestServer {
     pub async fn start() -> Self {
+        Self::start_with_keys(&[]).await
+    }
+
+    /// Starts with further keys `(access key, secret key, prefix)`, each
+    /// limited to its prefix; the test key reaches everything.
+    pub async fn start_with_keys(keys: &[(&str, &str, &str)]) -> Self {
         use hyper_util::rt::{TokioExecutor, TokioIo};
         let dir = tempfile::tempdir().expect("temporary folder");
         let fs = s3s_fs::FileSystem::new(dir.path()).expect("s3s-fs");
         let mut builder = s3s::service::S3ServiceBuilder::new(fs);
-        builder.set_auth(s3s::auth::SimpleAuth::from_single(ACCESS_KEY, SECRET_KEY));
-        let faults = Faults::default();
+        let mut auth = s3s::auth::SimpleAuth::from_single(ACCESS_KEY, SECRET_KEY);
+        let mut prefixes = std::collections::HashMap::new();
+        for (access, secret, prefix) in keys {
+            auth.register((*access).to_owned(), (*secret).into());
+            prefixes.insert((*access).to_owned(), (*prefix).to_owned());
+        }
+        builder.set_auth(auth);
+        let faults = Faults {
+            prefixes: Arc::new(prefixes),
+            ..Faults::default()
+        };
         builder.set_access(faults.clone());
         let service = builder.build();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("port");

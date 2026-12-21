@@ -94,6 +94,8 @@ pub struct SystemInfo {
     pub media_roots: Vec<String>,
     /// External media tools and whether they were found.
     pub tools: Vec<ToolStatus>,
+    /// The operator provides storage that libraries can use (ADR 0065).
+    pub provided_storage: bool,
 }
 
 /// Version, folder policy and media tool status.
@@ -114,6 +116,7 @@ pub async fn system(State(state): State<ApiState>) -> Json<SystemInfo> {
         folder_policy,
         media_roots,
         tools: state.app.media_tools().await,
+        provided_storage: state.app.provides_storage(),
     })
 }
 
@@ -240,6 +243,37 @@ pub async fn add_s3_root(
     ApiJson(body): ApiJson<imgstow_application::s3::S3RootRequest>,
 ) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
     let root = state.app.add_s3_root(library, body).await?;
+    Ok((StatusCode::CREATED, Json(root)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddProvidedStorage {
+    /// Shown name; defaults to the prefix.
+    #[serde(default)]
+    pub display_name: Option<String>,
+}
+
+/// Gives the library managed storage in the storage the operator provides
+/// (ADR 0065): a prefix of its own below the installation's, reached with the
+/// operator's key, which is never shown. Imports can then copy into it.
+#[utoipa::path(post, path = "/api/v1/libraries/{library_id}/provided-storage", tag = "libraries",
+    params(("library_id" = LibraryId, Path)),
+    request_body = AddProvidedStorage,
+    responses(
+        (status = 201, body = StorageRoot),
+        (status = 404, body = ErrorBody, description = "Unknown library"),
+        (status = 409, body = ErrorBody, description = "The library uses the provided storage already"),
+        (status = 422, body = ErrorBody, description = "This installation provides no storage"),
+        (status = 503, body = ErrorBody, description = "The storage cannot be reached"),
+    ),
+    security(("session" = [])))]
+pub async fn add_provided_storage(
+    State(state): State<ApiState>,
+    ApiPath(library): ApiPath<LibraryId>,
+    ApiJson(body): ApiJson<AddProvidedStorage>,
+) -> ApiResult<(StatusCode, Json<StorageRoot>)> {
+    let root = state.app.add_provided_root(library, body.display_name).await?;
     Ok((StatusCode::CREATED, Json(root)))
 }
 

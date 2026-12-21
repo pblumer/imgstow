@@ -501,3 +501,207 @@ async fn tenant_names_and_hosts_are_unique() {
     assert_eq!(tenants[0].status, TenantStatus::Active);
     f.cloud.close().await;
 }
+
+/// Waits for a job to end and returns its status.
+async fn finish(f: &Fixture, tenant: &Tenant, job: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let reply = f.call(tenant, "GET", &format!("/api/v1/jobs/{job}"), None).await;
+        let status = reply.body["status"].as_str().unwrap_or("").to_owned();
+        if status != "running" && status != "queued" {
+            return status;
+        }
+        assert!(Instant::now() < deadline, "job {job} did not finish");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// ADR 0065 (STO, DEP-04): each tenant's libraries get managed storage below
+/// the tenant's own prefix of the provided bucket, reached with a key of its
+/// own that reaches nothing else; a tenant's own buckets follow the cloud
+/// endpoint policy.
+#[tokio::test]
+async fn provided_storage_keeps_each_tenant_in_its_prefix() {
+    use imgstow_application::s3::{ProvidedStorage, Secret};
+    use imgstow_storage_s3::testing::TestServer;
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let mut anna = f.tenant("anna").await;
+    let mut ben = f.tenant("ben").await;
+    let without = f.tenant("carla").await;
+    let s3 = TestServer::start_with_keys(&[
+        ("anna-key", "anna-secret-0123456789", "tenants/anna/"),
+        ("ben-key", "ben-secret-0123456789", "tenants/ben/"),
+    ])
+    .await;
+    s3.create_bucket("provided").await;
+    for (tenant, key, prefix) in [(&anna, "anna", "tenants/anna"), (&ben, "ben", "tenants/ben")] {
+        imgstow_server::cloud::set_provided_storage(
+            f.data.path(),
+            &tenant.slug,
+            &ProvidedStorage {
+                endpoint: Some(s3.endpoint()),
+                region: String::new(),
+                bucket: "provided".into(),
+                prefix: prefix.into(),
+                path_style: Some(true),
+                access_key_id: format!("{key}-key"),
+                secret_access_key: Secret::new(format!("{key}-secret-0123456789")),
+            },
+        )
+        .unwrap();
+    }
+    let file = tenant_dir(f.data.path(), &anna.slug).join("provided-storage.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    f.set_up(&mut anna, "anna").await;
+    f.set_up(&mut ben, "ben").await;
+    let system = f.call(&anna, "GET", "/api/v1/system", None).await;
+    assert_eq!(system.body["provided_storage"], true, "{}", system.text);
+    assert!(!system.text.contains("anna-secret"), "the key is never shown");
+
+    // Anna's library gets its prefix below hers, once.
+    let library = f
+        .call(&anna, "POST", "/api/v1/libraries", Some(json!({ "name": "Family" })))
+        .await;
+    let library_id = library.body["id"].as_str().unwrap().to_owned();
+    let root = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/provided-storage"),
+            Some(json!({ "display_name": "Our photos" })),
+        )
+        .await;
+    assert_eq!(root.status, StatusCode::CREATED, "{}", root.text);
+    assert_eq!(root.body["connection"]["prefix"], format!("tenants/anna/{library_id}/"));
+    assert_eq!(root.body["access_mode"], "read_write");
+    assert!(!root.text.contains("anna-secret"));
+    let again = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/provided-storage"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.text);
+
+    // An import copies into it.
+    let source = tenant_dir(f.data.path(), &anna.slug).join("media/card");
+    std::fs::create_dir_all(&source).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for name in ["exif-full-rot6.jpg", "no-exif.png"] {
+        std::fs::copy(fixtures.join(name), source.join(name)).unwrap();
+    }
+    let import = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/imports"),
+            Some(json!({ "source": source, "target_root_id": root.body["id"], "layout": "flat" })),
+        )
+        .await;
+    assert!(import.status.is_success(), "{}", import.text);
+    let plan = import.body["plan_job_id"].as_str().unwrap().to_owned();
+    assert_eq!(finish(&f, &anna, &plan).await, "succeeded");
+    let started = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/imports/{}/start", import.body["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert!(started.status.is_success(), "{}", started.text);
+    let copy = started.body["copy_job_id"].as_str().unwrap().to_owned();
+    assert_eq!(finish(&f, &anna, &copy).await, "succeeded");
+    let assets = f
+        .call(&anna, "GET", &format!("/api/v1/libraries/{library_id}/assets"), None)
+        .await;
+    assert_eq!(assets.body["total"], 2, "{}", assets.text);
+
+    // Anna's key reaches nothing of Ben's prefix, not even to list it.
+    let ben_library = f
+        .call(&ben, "POST", "/api/v1/libraries", Some(json!({ "name": "Ben" })))
+        .await;
+    let ben_library_id = ben_library.body["id"].as_str().unwrap().to_owned();
+    let ben_root = f
+        .call(
+            &ben,
+            "POST",
+            &format!("/api/v1/libraries/{ben_library_id}/provided-storage"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(ben_root.status, StatusCode::CREATED, "{}", ben_root.text);
+    assert_eq!(
+        ben_root.body["connection"]["prefix"],
+        format!("tenants/ben/{ben_library_id}/")
+    );
+    let crossing = f
+        .call(
+            &anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/s3-roots"),
+            Some(json!({
+                "endpoint": s3.endpoint(),
+                "bucket": "provided",
+                "prefix": format!("tenants/ben/{ben_library_id}"),
+                "path_style": true,
+                "access_key_id": "anna-key",
+                "secret_access_key": "anna-secret-0123456789",
+            })),
+        )
+        .await;
+    assert_eq!(crossing.status, StatusCode::FORBIDDEN, "{}", crossing.text);
+
+    // Own buckets (BYOS): public HTTPS endpoints only.
+    for endpoint in [
+        "http://10.0.0.5:9000",
+        "https://10.0.0.5",
+        "http://s3.example.com",
+        "http://127.0.0.2:9000",
+    ] {
+        let reply = f
+            .call(
+                &anna,
+                "POST",
+                &format!("/api/v1/libraries/{library_id}/s3-roots"),
+                Some(json!({
+                    "endpoint": endpoint,
+                    "bucket": "mine",
+                    "access_key_id": "own-key",
+                    "secret_access_key": "own-secret-0123456789",
+                })),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::FORBIDDEN, "{endpoint}: {}", reply.text);
+    }
+
+    // A tenant without provided storage is told so.
+    let mut carla = without;
+    f.set_up(&mut carla, "carla").await;
+    let system = f.call(&carla, "GET", "/api/v1/system", None).await;
+    assert_eq!(system.body["provided_storage"], false);
+    let library = f
+        .call(&carla, "POST", "/api/v1/libraries", Some(json!({ "name": "C" })))
+        .await;
+    let reply = f
+        .call(
+            &carla,
+            "POST",
+            &format!(
+                "/api/v1/libraries/{}/provided-storage",
+                library.body["id"].as_str().unwrap()
+            ),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", reply.text);
+    f.cloud.close().await;
+}

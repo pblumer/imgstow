@@ -29,6 +29,15 @@
     dialog.open();
   }
 
+  const provided = $derived(app.system?.provided_storage === true);
+
+  async function useProvided() {
+    busy = true;
+    error = await app.addProvidedStorage(name.trim() || null);
+    busy = false;
+    if (!error) dialog.close();
+  }
+
   const ready = $derived(bucket.trim() !== '' && accessKey.trim() !== '' && secretKey !== '');
 
   async function submit(event: SubmitEvent) {
@@ -55,6 +64,15 @@
 
 <Dialog bind:this={dialog} title={app.t('s3.addTitle')}>
   <form onsubmit={submit} class="form" autocomplete="off">
+    {#if provided}
+      <p class="hint">{app.t('s3.providedIntro')}</p>
+      <div class="actions">
+        <button class="button primary" type="button" onclick={useProvided} disabled={busy}>
+          {app.t('s3.useProvided')}
+        </button>
+      </div>
+      <p class="hint">{app.t('s3.orOwn')}</p>
+    {/if}
     <p class="hint">{app.t('s3.intro')}</p>
     <div class="field">
       <label for="s3-endpoint">{app.t('s3.endpoint')}</label>

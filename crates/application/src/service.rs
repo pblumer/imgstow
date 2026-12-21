@@ -58,6 +58,8 @@ pub(crate) struct Inner {
     pub(crate) metrics: crate::metrics::Metrics,
     /// Folders for backups besides the folder policy (ADR 0061).
     pub(crate) backup_roots: std::sync::OnceLock<Vec<PathBuf>>,
+    /// Storage the operator provides to this installation (ADR 0065).
+    pub(crate) provided_storage: std::sync::OnceLock<crate::s3::ProvidedStorage>,
     /// Renders since the cache size was last checked; a check is running when
     /// `cache_check` is set.
     pub(crate) renders_since_check: std::sync::atomic::AtomicU64,
@@ -118,6 +120,7 @@ impl App {
                 thumbnail_slots: Arc::new(Semaphore::new(slots)),
                 metrics: crate::metrics::Metrics::default(),
                 backup_roots: std::sync::OnceLock::new(),
+                provided_storage: std::sync::OnceLock::new(),
                 renders_since_check: std::sync::atomic::AtomicU64::new(0),
                 cache_check: std::sync::atomic::AtomicBool::new(false),
                 events: tokio::sync::broadcast::channel(crate::events::EVENT_BUFFER).0,

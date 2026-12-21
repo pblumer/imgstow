@@ -66,6 +66,10 @@ pub struct S3Options {
     /// first; a single larger original is still downloaded.
     pub cache_budget_bytes: u64,
     pub endpoints: EndpointPolicy,
+    /// Endpoints the operator chose (provided storage, ADR 0065): reached
+    /// even where [`S3Options::endpoints`] would refuse them, for example a
+    /// storage service in the operator's private network.
+    pub trusted_endpoints: Vec<String>,
     /// Objects per listing request (1–1000; S3's maximum is 1000).
     pub list_page_size: i32,
 }
@@ -80,6 +84,7 @@ impl S3Options {
             part_size: 16 << 20,
             cache_budget_bytes: 2 << 30,
             endpoints: EndpointPolicy::default(),
+            trusted_endpoints: Vec::new(),
             list_page_size: 1000,
         }
     }
@@ -147,14 +152,24 @@ impl S3Storage {
     }
 
     fn build_client(&self, connection: &S3Connection, credentials: &S3Credentials) -> AppResult<Client> {
+        let trusted = connection
+            .endpoint
+            .as_ref()
+            .is_some_and(|e| self.options.trusted_endpoints.contains(e));
+        let policy = if trusted {
+            EndpointPolicy {
+                allow_private: true,
+                allow_http: true,
+            }
+        } else {
+            self.options.endpoints
+        };
         if let Some(endpoint) = &connection.endpoint {
-            self.options.endpoints.check_endpoint(endpoint)?;
+            policy.check_endpoint(endpoint)?;
         }
         let http = aws_smithy_http_client::Builder::new()
             .tls_provider(tls::Provider::Rustls(tls::rustls_provider::CryptoMode::Ring))
-            .build_with_resolver(endpoint::GuardedResolver {
-                policy: self.options.endpoints,
-            });
+            .build_with_resolver(endpoint::GuardedResolver { policy });
         let timeouts = aws_sdk_s3::config::timeout::TimeoutConfig::builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(60))

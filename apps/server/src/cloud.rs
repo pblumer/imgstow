@@ -43,14 +43,53 @@ pub const REFRESH: Duration = Duration::from_secs(15);
 /// - `media/`: the folder its libraries may use until provided storage
 ///   (M6 step 5);
 /// - `backups/`: where its administrators may write backups;
-/// - `database-password` and, until the first administrator exists,
-///   `setup-token` (both 0600).
+/// - `database-password`, `provided-storage.json` (the tenant's provided
+///   storage with its key, ADR 0065) and, until the first administrator
+///   exists, `setup-token` (all 0600).
 pub fn tenant_dir(data_dir: &Path, slug: &str) -> PathBuf {
     data_dir.join("tenants").join(slug)
 }
 
 const PASSWORD_FILE: &str = "database-password";
 const SETUP_FILE: &str = "setup-token";
+const PROVIDED_FILE: &str = "provided-storage.json";
+
+/// Gives a tenant provided storage (operator command, ADR 0065): a prefix of
+/// the operator's bucket with a key that reaches only that prefix. Takes
+/// effect when the tenant is next opened.
+pub fn set_provided_storage(
+    data_dir: &Path,
+    slug: &str,
+    provided: &imgstow_application::s3::ProvidedStorage,
+) -> anyhow::Result<()> {
+    imgstow_catalog::operator::check_slug(slug)?;
+    let dir = tenant_dir(data_dir, slug);
+    if !dir.is_dir() {
+        bail!("there is no tenant {slug} in {}", data_dir.display());
+    }
+    provided.check()?;
+    let json = serde_json::json!({
+        "endpoint": provided.endpoint,
+        "region": provided.region,
+        "bucket": provided.bucket,
+        "prefix": provided.prefix,
+        "path_style": provided.path_style,
+        "access_key_id": provided.access_key_id,
+        "secret_access_key": provided.secret_access_key.expose(),
+    });
+    write_secret(&dir.join(PROVIDED_FILE), &serde_json::to_string_pretty(&json)?)
+}
+
+/// The provided storage of a tenant, if the operator gave it one.
+fn provided_storage(dir: &Path) -> anyhow::Result<Option<imgstow_application::s3::ProvidedStorage>> {
+    match std::fs::read(dir.join(PROVIDED_FILE)) {
+        Ok(bytes) => Ok(Some(
+            serde_json::from_slice(&bytes).context("provided-storage.json is not valid")?,
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).context("cannot read provided-storage.json"),
+    }
+}
 
 /// Creates a folder readable by the server's user only (Unix: 0700).
 fn private_dir(path: &Path) -> anyhow::Result<()> {
@@ -282,6 +321,7 @@ impl Cloud {
                 options: Box::new(self.inner.operator.tenant_options(&tenant, &password)),
                 password,
             },
+            provided_storage(&dir)?,
             FolderPolicy::AllowList(vec![media]),
             options.tools_dir.as_deref(),
             options.limits,

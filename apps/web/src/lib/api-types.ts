@@ -13,6 +13,13 @@ export type AddFolder = {
   path: string;
 };
 
+export type AddProvidedStorage = {
+  /**
+   * Shown name; defaults to the prefix.
+   */
+  display_name?: string | null;
+};
+
 /**
  * An album or album folder.
  */
@@ -2062,6 +2069,10 @@ export type SystemInfo = {
    * Folders below which libraries may reference media (only for `allow_list`).
    */
   media_roots: string[];
+  /**
+   * The operator provides storage that libraries can use (ADR 0065).
+   */
+  provided_storage: boolean;
   /**
    * External media tools and whether they were found.
    */

@@ -698,6 +698,19 @@ export class AppState {
     }
   }
 
+  /** Gives the library managed storage in the provided storage (ADR 0065). */
+  async addProvidedStorage(name: string | null): Promise<string | null> {
+    const library = this.libraryId;
+    if (!library) return null;
+    try {
+      const root = await this.api.addProvidedStorage(library, name);
+      this.folders = [...this.folders, root];
+      return null;
+    } catch (err) {
+      return this.describeError(err);
+    }
+  }
+
   async scan(folder: string): Promise<void> {
     try {
       const job = await this.api.startScan(folder);

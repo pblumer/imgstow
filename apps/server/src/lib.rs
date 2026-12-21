@@ -183,6 +183,7 @@ pub enum CatalogSource<'a> {
 pub async fn build_app(
     data_dir: &Path,
     source: CatalogSource<'_>,
+    provided: Option<imgstow_application::s3::ProvidedStorage>,
     folder_policy: FolderPolicy,
     tools_dir: Option<&Path>,
     limits: Limits,
@@ -202,9 +203,14 @@ pub async fn build_app(
     let metadata = MediaMetadataReader::new(MetadataTools::discover(tools_dir));
     let renderer = MediaRenderer::detect(RenderTools::discover(tools_dir)).await;
     // Credentials of S3 roots live beside the catalog, never in it (ADR 0047).
+    let trusted_endpoints = match &provided {
+        Some(p) => p.check()?.into_iter().collect(),
+        None => Vec::new(),
+    };
     let s3 = S3Storage::new(S3Options {
         cache_budget_bytes: limits.originals_cache_mb.saturating_mul(1024 * 1024),
         endpoints: s3_endpoints,
+        trusted_endpoints,
         ..S3Options::new(data_dir.join("secrets"), data_dir.join("cache").join("originals"))
     });
     let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(Arc::new(s3));
@@ -229,6 +235,9 @@ pub async fn build_app(
             upload_dir: Some(data_dir.join("uploads")),
         },
     );
+    if let Some(provided) = provided {
+        app.set_provided_storage(provided);
+    }
     app.recover().await?;
     // Measures the cache and brings it within the budget, in the background.
     app.check_cache_budget();
@@ -325,6 +334,7 @@ pub async fn start(
             .database_url
             .as_ref()
             .map_or(CatalogSource::Sqlite, CatalogSource::PostgresUrl),
+        None,
         options.folder_policy,
         options.tools_dir.as_deref(),
         options.limits,
