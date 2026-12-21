@@ -1,7 +1,7 @@
 // Server accounts and library roles (IAM-01.2/.3, ADR 0054/0055): the
 // administrator adds an account and lets it into the library as a viewer,
 // the new person signs in and changes their password, sees but does not
-// change, becomes an editor, wrong passwords are refused, and a disabled
+// change except their own stars and favourite, becomes an editor, wrong passwords are refused, and a disabled
 // account is signed out at once.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, count, setUpLibrary, signIn, startServer, type Server } from '../support/server';
@@ -74,7 +74,24 @@ test('a viewer looks but does not change, an editor may', async () => {
   await expect(ben.getByRole('button', { name: 'Add folder' })).toHaveCount(0);
   await expect(ben.getByRole('button', { name: 'New album' })).toHaveCount(0);
 
+  // A viewer's stars and favourite are their own (ADR 0056); flags are not.
+  const benDetails = ben.getByRole('complementary', { name: 'Details' });
+  await ben.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await benDetails.getByRole('button', { name: '4 stars' }).click();
+  await benDetails.getByRole('button', { name: 'Favourite' }).click();
+  await expect(benDetails.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(benDetails.getByRole('button', { name: 'Pick' })).toBeDisabled();
+  await ben.reload();
+  await ben.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await expect(benDetails.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'true');
+  const annaDetails = anna.getByRole('complementary', { name: 'Details' });
+  await anna.reload();
+  await anna.getByRole('option', { name: /^no-exif\.png/ }).click();
+  await expect(annaDetails.getByRole('button', { name: 'Favourite' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(annaDetails.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'false');
+
   const settings = await openSettings(anna);
+  await settings.getByText('People in this library').click();
   const people = settings.getByRole('list', { name: 'People in this library' });
   await people
     .getByRole('listitem')
@@ -107,6 +124,7 @@ test('Ben changes his password and does not manage accounts', async () => {
 
 test('a disabled account is signed out at once', async () => {
   const settings = await openSettings(anna);
+  await settings.getByText('Accounts', { exact: true }).click();
   const list = settings.getByRole('list', { name: 'Accounts' });
   await list.getByRole('listitem').filter({ hasText: 'Ben' }).getByRole('button', { name: 'Disable' }).click();
   await expect(list).toContainText('disabled');

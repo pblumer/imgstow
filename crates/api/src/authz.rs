@@ -85,7 +85,8 @@ pub const RULES: &[(&str, &str, Rule)] = &[
     ("GET", "/libraries/{library_id}/events", In(View)),
     ("GET", "/libraries/{library_id}/assets", In(View)),
     ("GET", "/libraries/{library_id}/timeline", In(View)),
-    ("POST", "/libraries/{library_id}/assets/changes", In(Change)),
+    // Viewers set their own stars and favourites; the rest is checked inside.
+    ("POST", "/libraries/{library_id}/assets/changes", In(View)),
     ("GET", "/libraries/{library_id}/tags", In(View)),
     ("GET", "/libraries/{library_id}/albums", In(View)),
     ("POST", "/libraries/{library_id}/albums", In(Create)),

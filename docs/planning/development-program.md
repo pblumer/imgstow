@@ -364,11 +364,19 @@ into the server. The desktop keeps its account-free single-user mode
    exports and presets now check them); «People in this library» in the
    settings, the role in the top bar and actions hidden by role. Edit
    presets stay server-wide.
-3. Private and shared libraries, personal marks (IAM-01.4): libraries private
+3. DONE — Private and shared libraries, personal marks (IAM-01.4): libraries private
    to one user or shared with members; personal favourites and ratings per
    user (how they meet the XMP sidecar decided in an ADR); shared albums;
    leak tests over thumbnails, search, EXIF, downloads, URLs, API metadata,
    job progress and caches.
+   Delivered (ADR 0056, owner decision of 2026-12-21): a library with one
+   member is private, with several shared, its albums with it (ADR 0055);
+   own stars and favourites per account in the catalog, the shared value
+   where an account has none, used by timeline, map, filters and smart
+   albums; viewers set only their own, editors also the shared marks that
+   alone go into XMP sidecars and exports; flags and tags stay shared. The
+   leak checks are the access tests of step 2 over every route plus
+   `stars_and_favourites_are_personal`.
 4. Share links (IAM-01.4): album links, read-only, with expiry, revocation
    and the right to download chosen per link; off until a user decides to
    share; tokens stored hashed; a link shows only its album's media, with
@@ -495,7 +503,7 @@ into the server. The desktop keeps its account-free single-user mode
 | IAM-01.1 | Local single user without account; OS user controls access | M0 | | Implemented (per-start access key, ADR 0006) |
 | IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Verified (ADR 0054; API, smoke and browser tests) |
 | IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Verified (ADR 0055; every library route as stranger, viewer and editor; foreign ids in bodies) |
-| IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Planned |
+| IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | In Progress: private and shared libraries, personal stars and favourites (ADR 0055, 0056); share links in M5 step 4 |
 | IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
 | IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |

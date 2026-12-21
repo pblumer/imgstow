@@ -628,3 +628,115 @@ async fn every_library_keeps_an_administrator_and_members_can_leave() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// Personal marks (IAM-01.4, ADR 0056): a viewer's stars and favourite stay
+/// its own; an editor's also set the shared marks, which others see until
+/// they set their own.
+#[tokio::test]
+async fn stars_and_favourites_are_personal() {
+    let world = world().await;
+    let library = &world.ids["library_id"];
+    let asset = world.ids["asset_id"].clone();
+    let members = format!("/api/v1/libraries/{library}/members");
+    let changes = format!("/api/v1/libraries/{library}/assets/changes");
+    let assets = format!("/api/v1/libraries/{library}/assets");
+    let detail = format!("/api/v1/assets/{asset}");
+    let set_role = |role: &'static str| {
+        send(
+            &world.router,
+            "PUT",
+            &members,
+            &world.anna,
+            Some(json!({ "username": "ben", "role": role })),
+        )
+    };
+    let marks = |cookie: &str| {
+        let cookie = cookie.to_owned();
+        let detail = detail.clone();
+        let router = world.router.clone();
+        async move {
+            let (status, body) = send(&router, "GET", &detail, &cookie, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            (
+                body["rating"].as_u64().unwrap(),
+                body["favorite"].as_bool().unwrap(),
+                body["revision"].as_u64().unwrap(),
+            )
+        }
+    };
+    let favourites = |cookie: &str| {
+        let cookie = cookie.to_owned();
+        let uri = format!("{assets}?favorite=true");
+        let router = world.router.clone();
+        async move {
+            let (_, body) = send(&router, "GET", &uri, &cookie, None).await;
+            body["items"].as_array().unwrap().len()
+        }
+    };
+    let (_, _, revision) = marks(&world.anna).await;
+
+    // Ben as viewer: his marks are his own, the medium is unchanged.
+    assert_eq!(set_role("viewer").await.0, StatusCode::OK);
+    let (status, body) = send(
+        &world.router,
+        "POST",
+        &changes,
+        &world.ben,
+        Some(json!({ "items": [{ "id": asset, "revision": revision }], "rating": 4, "favorite": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["updated"].as_array().unwrap().len(), 1);
+    assert_eq!(marks(&world.ben).await, (4, true, revision));
+    assert_eq!(marks(&world.anna).await, (0, false, revision));
+    assert_eq!(favourites(&world.ben).await, 1);
+    assert_eq!(favourites(&world.anna).await, 0);
+    let (_, page) = send(
+        &world.router,
+        "GET",
+        &format!("{assets}?min_rating=4"),
+        &world.anna,
+        None,
+    )
+    .await;
+    assert!(page["items"].as_array().unwrap().is_empty(), "{page}");
+    // Flags and tags are the library's: not for viewers.
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &changes,
+        &world.ben,
+        Some(json!({ "items": [{ "id": asset, "revision": revision }], "flag": "pick" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Ben as editor: his stars also become the shared ones Anna sees.
+    assert_eq!(set_role("editor").await.0, StatusCode::OK);
+    let (status, body) = send(
+        &world.router,
+        "POST",
+        &changes,
+        &world.ben,
+        Some(json!({ "items": [{ "id": asset, "revision": revision }], "rating": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (rating, favorite, after) = marks(&world.ben).await;
+    assert_eq!((rating, favorite), (2, true), "his favourite stays his own");
+    assert!(after > revision);
+    assert_eq!(marks(&world.anna).await, (2, false, after));
+
+    // Anna's own stars from now on are hers; Ben keeps his.
+    let (status, _) = send(
+        &world.router,
+        "POST",
+        &changes,
+        &world.anna,
+        Some(json!({ "items": [{ "id": asset, "revision": after }], "rating": 5 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(marks(&world.anna).await.0, 5);
+    assert_eq!(marks(&world.ben).await.0, 2);
+}
