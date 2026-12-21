@@ -3,8 +3,8 @@
 This guide covers the headless server (`imgstow-server`) in a family or home
 network: how other machines reach it, how to run it with Docker Compose, and
 how to update it. Decisions: ADR 0054 (accounts) and ADR 0058 (remote mode,
-TLS, image). Backup and restore follow in M5 step 8. Until then, stop the
-server and copy the data directory.
+TLS, image). Backups of the catalog and restoring them are described in
+[backup.md](backup.md) (ADR 0061).
 
 ## How the server can be reached
 
@@ -71,7 +71,7 @@ and Caddy's certificates in `caddy-data`.
 ## Updating
 
 1. Read the release notes. The catalog is migrated forward at the first start of a new version. An older version refuses a catalog that a newer one migrated ("migration … was previously applied but is missing"), so going back needs the copy from step 2.
-2. Stop the server and copy the data directory (or the `imgstow-data` volume), for example `docker run --rm -v imgstow_imgstow-data:/data -v "$PWD":/backup debian:trixie-slim tar -C /data -czf /backup/imgstow-data.tgz .`.
+2. Make a backup (Settings → Backup, see [backup.md](backup.md)). To be able to go back to the old version without a restore, also stop the server and copy the data directory (or the `imgstow-data` volume), for example `docker run --rm -v imgstow_imgstow-data:/data -v "$PWD":/backup debian:trixie-slim tar -C /data -czf /backup/imgstow-data.tgz .`.
 3. Update the repository, rebuild and start: `git pull && docker compose up -d --build`.
 4. Check `docker compose logs imgstow` and the health address `https://<domain>/api/v1/health`, which shows the version.
 

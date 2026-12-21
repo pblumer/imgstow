@@ -24,6 +24,7 @@ mod repo;
 mod share;
 mod similar;
 mod smart;
+mod snapshot;
 mod transfers;
 mod trash;
 
@@ -161,6 +162,26 @@ impl SqliteCatalog {
             .await
             .map_err(|e| AppError::Internal(format!("catalog backup failed: {e}")))?;
         Ok(())
+    }
+
+    /// The newest schema version this build knows (its last migration).
+    pub fn latest_schema_version() -> i64 {
+        MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
+    }
+
+    /// Reads a snapshot file (a backup's catalog) without changing it.
+    pub async fn summarize_snapshot(path: &Path) -> AppResult<imgstow_application::backup::SnapshotSummary> {
+        snapshot::summarize(path).await
+    }
+
+    /// Ends every session: a restored catalog starts without signed-in
+    /// people (ADR 0061).
+    pub async fn end_all_sessions(&self) -> AppResult<u64> {
+        let done = sqlx::query("DELETE FROM user_sessions")
+            .execute(&self.pool)
+            .await
+            .map_err(convert::db_err)?;
+        Ok(done.rows_affected())
     }
 
     /// Runs SQLite's integrity check and returns its findings (empty if ok).

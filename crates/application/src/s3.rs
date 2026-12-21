@@ -130,14 +130,11 @@ impl S3RootRequest {
         };
         let bucket = validate_bucket(self.bucket.trim())?;
         let prefix = validate_prefix(&self.prefix)?;
-        let key_id = self.access_key_id.trim();
-        if key_id.is_empty() || key_id.len() > 128 || !key_id.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(invalid("the access key id is missing or not valid"));
+        let credentials = S3CredentialsRequest {
+            access_key_id: self.access_key_id,
+            secret_access_key: self.secret_access_key,
         }
-        let secret = self.secret_access_key.expose();
-        if secret.is_empty() || secret.len() > 256 || !secret.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(invalid("the secret access key is missing or not valid"));
-        }
+        .validate()?;
         let path_style = self.path_style.unwrap_or(endpoint.is_some());
         let connection = S3Connection {
             endpoint,
@@ -153,11 +150,33 @@ impl S3RootRequest {
                 .trim_end_matches('/')
                 .to_owned(),
         };
-        let credentials = S3Credentials {
+        Ok((connection, credentials, display))
+    }
+}
+
+/// New credentials for an S3 root, for example after a restore, which does
+/// not bring them back (ADR 0061).
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct S3CredentialsRequest {
+    pub access_key_id: String,
+    #[schema(value_type = String, format = Password)]
+    pub secret_access_key: Secret,
+}
+
+impl S3CredentialsRequest {
+    pub fn validate(self) -> AppResult<S3Credentials> {
+        let key_id = self.access_key_id.trim();
+        if key_id.is_empty() || key_id.len() > 128 || !key_id.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(invalid("the access key id is missing or not valid"));
+        }
+        let secret = self.secret_access_key.expose();
+        if secret.is_empty() || secret.len() > 256 || !secret.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(invalid("the secret access key is missing or not valid"));
+        }
+        Ok(S3Credentials {
             access_key_id: key_id.to_owned(),
             secret_access_key: self.secret_access_key,
-        };
-        Ok((connection, credentials, display))
+        })
     }
 }
 
@@ -308,6 +327,27 @@ impl App {
                     "prefix": connection.prefix,
                 }),
             )
+            .await?;
+        Ok(root)
+    }
+
+    /// Replaces the credentials of an S3 root (ADR 0061): after a restore,
+    /// which leaves them out, or when a key was rotated. The provider checks
+    /// that the objects can be listed with them before keeping them.
+    pub async fn set_s3_credentials(
+        &self,
+        root_id: StorageRootId,
+        request: S3CredentialsRequest,
+    ) -> AppResult<StorageRoot> {
+        let root = self.require_root(root_id).await?;
+        let Some(connection) = root.connection.clone() else {
+            return Err(AppError::InvalidInput("this storage has no credentials".into()));
+        };
+        let credentials = request.validate()?;
+        self.inner.storage.connect_s3(&connection, &credentials).await?;
+        self.inner
+            .catalog
+            .append_audit("storage_root.credentials", &root_id.to_string(), json!({}))
             .await?;
         Ok(root)
     }

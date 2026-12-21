@@ -1,7 +1,7 @@
 //! `imgstow-server`: headless imgstow for a PC or home server.
 
 use anyhow::{Context, bail};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
 use imgstow_server::{HostAuth, HostOptions, Limits, PublicAddress, Remote, TlsFiles, start};
@@ -15,11 +15,14 @@ const SETUP_ENV: &str = "IMGSTOW_SETUP_TOKEN";
 
 /// Headless imgstow: serves the web interface and the API on the loopback interface.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// Directory for the catalog and the thumbnail cache (local disk, not a network share).
-    #[arg(long, env = "IMGSTOW_DATA_DIR")]
-    data_dir: PathBuf,
+    #[arg(long, env = "IMGSTOW_DATA_DIR", required = true)]
+    data_dir: Option<PathBuf>,
 
     /// Address to listen on. Other than loopback only with --public-url and either
     /// --tls-cert/--tls-key or --trusted-proxy (ADR 0058).
@@ -52,6 +55,10 @@ struct Args {
     #[arg(long = "media-root", required = true)]
     media_roots: Vec<PathBuf>,
 
+    /// Folder for backups of the catalog (ADR 0061), besides the media roots. Repeat for several folders.
+    #[arg(long = "backup-root", env = "IMGSTOW_BACKUP_ROOT", value_delimiter = ',')]
+    backup_roots: Vec<PathBuf>,
+
     /// Directory with bundled media tools (vipsthumbnail, vipsheader, ffmpeg, ffprobe),
     /// searched before PATH.
     #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
@@ -82,6 +89,60 @@ struct Args {
     s3_allow_http: bool,
 }
 
+/// Backups (ADR 0061); without a command the server runs.
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Checks a backup folder (manifest, SHA-256, integrity, rows) without changing anything.
+    CheckBackup {
+        /// The backup folder (imgstow-backup-…).
+        backup: PathBuf,
+    },
+    /// Restores a backup into a new, empty data directory. Stop the server first.
+    Restore {
+        /// The backup folder (imgstow-backup-…).
+        backup: PathBuf,
+        /// The new data directory; must not hold a catalog yet.
+        #[arg(long, env = "IMGSTOW_DATA_DIR")]
+        data_dir: PathBuf,
+    },
+}
+
+/// Runs a backup command and prints what it found.
+async fn run_command(command: Command) -> anyhow::Result<()> {
+    match command {
+        Command::CheckBackup { backup } => {
+            let checked = imgstow_server::restore::check_backup(&backup).await?;
+            let m = &checked.manifest;
+            println!(
+                "Backup of imgstow {} from {} is sound: catalog {} bytes, SHA-256 {}, schema {}, {} tables with {} rows.",
+                m.imgstow_version,
+                m.created_at,
+                m.catalog.size,
+                m.catalog.sha256,
+                m.schema_version,
+                m.tables.len(),
+                m.tables.values().sum::<u64>()
+            );
+        }
+        Command::Restore { backup, data_dir } => {
+            let report = imgstow_server::restore::restore(&backup, &data_dir).await?;
+            println!(
+                "Restored the backup of {} into {}: schema {} (backup {}), {} tables, every row count matches.",
+                report.manifest.created_at,
+                data_dir.display(),
+                report.schema_version,
+                report.manifest.schema_version,
+                report.tables.len()
+            );
+            println!(
+                "Sessions ended: {}. Enter S3 credentials again under Storage; thumbnails are made again.",
+                report.sessions_ended
+            );
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -91,7 +152,10 @@ async fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
-    let args = Args::parse();
+    let mut args = Args::parse();
+    if let Some(command) = args.command.take() {
+        return run_command(command).await;
+    }
 
     let mut media_roots = Vec::new();
     for root in &args.media_roots {
@@ -101,6 +165,15 @@ async fn main() -> anyhow::Result<()> {
             bail!("media root {} is not a folder", root.display());
         }
         media_roots.push(canonical);
+    }
+    let mut backup_roots = Vec::new();
+    for root in &args.backup_roots {
+        let canonical =
+            dunce::canonicalize(root).with_context(|| format!("backup root {} does not exist", root.display()))?;
+        if !canonical.is_dir() {
+            bail!("backup root {} is not a folder", root.display());
+        }
+        backup_roots.push(canonical);
     }
 
     if std::env::var_os(KEY_ENV).is_some() {
@@ -130,10 +203,11 @@ async fn main() -> anyhow::Result<()> {
     };
     let host = start(
         HostOptions {
-            data_dir: args.data_dir,
+            data_dir: args.data_dir.context("--data-dir is required")?,
             bind: args.bind,
             remote,
             folder_policy: FolderPolicy::AllowList(media_roots),
+            backup_roots,
             tools_dir: args.tools_dir,
             auth: HostAuth::Accounts { setup_token },
             limits: Limits {

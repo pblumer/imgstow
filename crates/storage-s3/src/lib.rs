@@ -1056,7 +1056,14 @@ impl StorageProvider for S3Storage {
     async fn connect_s3(&self, connection: &S3Connection, credentials: &S3Credentials) -> AppResult<()> {
         let client = self.build_client(connection, credentials)?;
         self.probe(&client, connection).await?;
-        self.secrets.put(&connection.credential_id, credentials).await
+        self.secrets.put(&connection.credential_id, credentials).await?;
+        // Clients made with earlier credentials of this root are dropped.
+        let prefix = format!("{}:", connection.credential_id);
+        self.clients
+            .lock()
+            .expect("clients")
+            .retain(|key, _| !key.starts_with(&prefix));
+        Ok(())
     }
 
     async fn forget_credentials(&self, credential_id: &str) -> AppResult<()> {

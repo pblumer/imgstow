@@ -1377,6 +1377,61 @@
         ]
       }
     },
+    "/api/v1/backups": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Writes a backup of the whole catalog (all libraries, accounts and\nsettings, without credentials and sessions) into a new folder (ADR 0061).\nAdministrators of the server only.",
+        "operationId": "create_backup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The folder cannot be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or the folder is not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/edit-presets": {
       "get": {
         "tags": [
@@ -2103,6 +2158,80 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/folders/{folder_id}/s3-credentials": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Replaces the credentials of an S3 storage (ADR 0061): a restored catalog\nhas none, and keys get rotated. They are checked by listing the objects,\nthen kept in the secret store beside the catalog; never returned.",
+        "operationId": "set_s3_credentials",
+        "parameters": [
+          {
+            "name": "folder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StorageRootId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/S3CredentialsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an S3 storage, or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The bucket cannot be reached or listed with these credentials",
             "content": {
               "application/json": {
                 "schema": {
@@ -9224,6 +9353,111 @@
           "offline"
         ]
       },
+      "BackupFile": {
+        "type": "object",
+        "required": [
+          "name",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256, lowercase hex."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "BackupManifest": {
+        "type": "object",
+        "description": "`manifest.json` of a backup.",
+        "required": [
+          "format",
+          "imgstow_version",
+          "created_at",
+          "catalog",
+          "schema_version",
+          "tables",
+          "not_included"
+        ],
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/BackupFile"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "imgstow_version": {
+            "type": "string",
+            "description": "imgstow version that wrote the backup."
+          },
+          "not_included": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the backup leaves out on purpose, for people reading it."
+          },
+          "schema_version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tables": {
+            "type": "object",
+            "description": "Rows per table of the snapshot (without sessions).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BackupReport": {
+        "type": "object",
+        "description": "A backup that was written.",
+        "required": [
+          "path",
+          "manifest"
+        ],
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/BackupManifest"
+          },
+          "path": {
+            "type": "string",
+            "description": "The backup folder on the machine of the service."
+          }
+        }
+      },
+      "BackupRequest": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Folder on the machine of the service, allowed by its folder policy;\nthe backup goes into a new folder inside it."
+          }
+        }
+      },
       "BatchUpdateResult": {
         "type": "object",
         "description": "Outcome of a batch change: every requested asset is in exactly one list.",
@@ -12113,6 +12347,23 @@
           },
           "region": {
             "type": "string"
+          }
+        }
+      },
+      "S3CredentialsRequest": {
+        "type": "object",
+        "description": "New credentials for an S3 root, for example after a restore, which does\nnot bring them back (ADR 0061).",
+        "required": [
+          "access_key_id",
+          "secret_access_key"
+        ],
+        "properties": {
+          "access_key_id": {
+            "type": "string"
+          },
+          "secret_access_key": {
+            "type": "string",
+            "format": "password"
           }
         }
       },

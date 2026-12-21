@@ -110,6 +110,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             post(routes::purge_preview).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
         .route("/settings/map", get(routes::map_settings).put(routes::set_map_settings))
+        .route("/backups", axum::routing::post(routes::create_backup))
         .route("/libraries/{library_id}/map", get(routes::map))
         .route("/libraries/{library_id}/similar", get(routes::similar_groups))
         .route("/libraries/{library_id}/similar/summary", get(routes::similar_summary))
@@ -223,6 +224,7 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         .route("/jobs/{job_id}/resume", post(routes::resume_job))
         .route("/folders/{folder_id}/scan-filter", put(routes::set_scan_filter))
         .route("/folders/{folder_id}/auto-scan", put(routes::set_auto_scan))
+        .route("/folders/{folder_id}/s3-credentials", put(routes::set_s3_credentials))
         .route("/jobs/{job_id}/issues", get(routes::job_issues))
         .route("/assets/{asset_id}", get(routes::get_asset))
         .route("/assets/{asset_id}/thumbnail", get(routes::thumbnail))

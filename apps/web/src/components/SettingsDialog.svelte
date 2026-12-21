@@ -12,6 +12,7 @@
   import ServersSettings from './ServersSettings.svelte';
   import { isDesktopMain } from '../lib/platform';
   import UsersSettings from './UsersSettings.svelte';
+  import BackupSettings from './BackupSettings.svelte';
 
   /** Where the source of this build is available (AGPL-3.0 section 13). */
   const SOURCE_URL = 'https://github.com/pblumer/imgstow';
@@ -82,6 +83,7 @@
   <AccountSettings />
   <UsersSettings />
   <MembersSettings />
+  <BackupSettings />
   {#if isDesktopMain()}
     <ServersSettings />
   {/if}

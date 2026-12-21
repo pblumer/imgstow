@@ -16,10 +16,15 @@ services:
       IMGSTOW_PUBLIC_URL: https://${IMGSTOW_DOMAIN:?set IMGSTOW_DOMAIN in .env}
       # Only Caddy (fixed address below) may name the client.
       IMGSTOW_TRUSTED_PROXIES: 172.30.87.2
+      # Backups of the catalog go below this folder (Settings, Backup).
+      IMGSTOW_BACKUP_ROOT: /backups
     command: ["--media-root", "/media"]
     volumes:
-      # Catalog, thumbnails and sessions: back this volume up.
+      # Catalog, thumbnails and sessions.
       - imgstow-data:/data
+      # Backups of the catalog (docs/operations/backup.md). Copy them to
+      # another disk and another place as well.
+      - ${IMGSTOW_BACKUPS:-./backups}:/backups
       # Your photos and videos. imgstow writes XMP sidecars and managed
       # libraries here, so it is mounted writable.
       - ${IMGSTOW_MEDIA:?set IMGSTOW_MEDIA in .env}:/media

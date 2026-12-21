@@ -481,3 +481,76 @@ async fn an_import_stopped_by_a_failing_bucket_continues_without_duplicates() {
     assert_eq!(page.items.len(), 5);
     assert!(page.items.iter().all(|a| a.available), "{:?}", page.items);
 }
+
+/// ADR 0061: a backup leaves S3 credentials out. In the restored catalog the
+/// root is kept (same id, same media); it cannot be read until its
+/// credentials are entered again, wrong ones are refused, right ones are
+/// kept beside the catalog and the root works again.
+#[tokio::test]
+async fn a_restored_catalog_gets_its_s3_credentials_again() {
+    use imgstow_application::s3::S3CredentialsRequest;
+
+    let server = TestServer::start().await;
+    server.create_bucket("family").await;
+    let first = tempfile::tempdir().unwrap();
+    let (app, _) = s3_app(first.path()).await;
+    let library = app.create_library("Family").await.unwrap().id;
+    let mut request = managed_request(&server, "2024");
+    request.managed = false;
+    let root = app.add_s3_root(library, request).await.unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let report = app.create_backup(backups.path().to_str().unwrap()).await.unwrap();
+    let snapshot = std::fs::read(PathBuf::from(&report.path).join("catalog.sqlite3")).unwrap();
+    assert!(
+        !String::from_utf8_lossy(&snapshot).contains(SECRET_KEY),
+        "no secret in a backup"
+    );
+    assert!(
+        !std::fs::read_dir(&report.path)
+            .unwrap()
+            .any(|e| e.unwrap().file_name().to_string_lossy().contains("secret")),
+        "the secret store is not part of a backup"
+    );
+
+    // The new installation: the catalog only, without `secrets/`.
+    let second = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(second.path().join("db")).unwrap();
+    std::fs::write(second.path().join("db/catalog.sqlite3"), &snapshot).unwrap();
+    let (app, _) = s3_app(second.path()).await;
+    let roots = app.list_storage_roots(library).await.unwrap();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0].id, root.id, "the same root, so its media keep their place");
+
+    let scan = app.start_scan(root.id).await.unwrap();
+    let job = wait_job(&app, scan.id).await;
+    assert_ne!(
+        job.status,
+        JobStatus::Succeeded,
+        "without credentials nothing is read: {job:?}"
+    );
+
+    let wrong = app
+        .set_s3_credentials(
+            root.id,
+            S3CredentialsRequest {
+                access_key_id: ACCESS_KEY.into(),
+                secret_access_key: Secret::new("not-the-secret-key-0000000"),
+            },
+        )
+        .await;
+    assert!(wrong.is_err(), "wrong credentials are refused");
+    assert!(!second.path().join("secrets").join(format!("{}.json", root.id)).exists());
+
+    app.set_s3_credentials(
+        root.id,
+        S3CredentialsRequest {
+            access_key_id: ACCESS_KEY.into(),
+            secret_access_key: Secret::new(SECRET_KEY),
+        },
+    )
+    .await
+    .unwrap();
+    let scan = app.start_scan(root.id).await.unwrap();
+    let job = wait_job(&app, scan.id).await;
+    assert_eq!(job.status, JobStatus::Succeeded, "{job:?}");
+}

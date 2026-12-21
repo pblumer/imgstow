@@ -2328,6 +2328,11 @@ impl CatalogRepository for SqliteCatalog {
         Ok(())
     }
 
+    async fn snapshot_to(&self, target: &std::path::Path) -> AppResult<imgstow_application::backup::SnapshotSummary> {
+        self.backup_to(target).await?;
+        crate::snapshot::summarize(target).await
+    }
+
     async fn append_audit(&self, action: &str, subject: &str, details: serde_json::Value) -> AppResult<()> {
         sqlx::query("INSERT INTO audit_events (at, action, subject, details) VALUES (?1, ?2, ?3, ?4)")
             .bind(now())

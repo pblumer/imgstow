@@ -433,10 +433,18 @@ into the server. The desktop keeps its account-free single-user mode
    media, so the choice to apply anyway is made on their current state;
    tests with simultaneous requests of two and three people and E2E with
    two browsers.
-8. Backup and restore (OPS-01.1, OPS-01.2): a guided backup of the catalog
+8. DONE — Backup and restore (OPS-01.1, OPS-01.2): a guided backup of the catalog
    snapshot, recipes, organisation and configuration, credentials kept apart;
    restore on a new installation, verified by counts and hashes; responsibility
    and the 3-2-1 rule documented.
+   Delivered (ADR 0061): Settings → Backup for administrators writes a folder
+   with a `VACUUM INTO` snapshot and a manifest (size, SHA-256, schema, rows per
+   table) into a backup root (`--backup-root`) or allowed folder; offline
+   `imgstow-server check-backup` and `restore` into a new data directory check
+   hash, integrity and rows before and after, migrate forward and end all
+   sessions; S3 credentials are left out and entered again per storage
+   (`PUT /folders/{id}/s3-credentials`); `docs/operations/backup.md` with
+   responsibilities, 3-2-1 and restore tests.
 9. Robustness and the M5 exit report: Docker smoke and version compatibility
    in CI, crash and conflict tests, the gate checked criterion by criterion.
 
@@ -447,7 +455,7 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Depends | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
-| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060) verified; backup and restore open |
+| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060) and backup and restore (ADR 0061) verified |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
 | DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
 
@@ -545,8 +553,8 @@ into the server. The desktop keeps its account-free single-user mode
 | SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation, timeouts, pixel/byte limits, untrusted libvips loaders blocked (ADR 0019); per-process memory caps and sandboxing planned |
 | SEC-01.4 | Log redaction, default offline, documented outbound connections, no telemetry | M0 | | Implemented |
 | SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | In Progress: threat model, cargo-deny, npm audit; SBOM/notices M7 |
-| OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | In Progress: consistent catalog snapshot (`backup_to`) verified |
-| OPS-01.2 | Verified restore tests, documented backup responsibilities | M5 | | Planned |
+| OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | Verified: guided backup with manifest, offline restore into a new installation, credentials kept apart (ADR 0061) |
+| OPS-01.2 | Verified restore tests, documented backup responsibilities | M5 | | Verified: restore test with hashes and row counts, `docs/operations/backup.md` (ADR 0061) |
 | OPS-01.3 | Reconciliation and integrity report, safe repair suggestions, never delete unknown files | M1 | | Implemented: read-only integrity job and report (ADR 0029) |
 
 ### Interfaces (§4)
