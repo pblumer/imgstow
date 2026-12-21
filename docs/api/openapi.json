@@ -4762,6 +4762,190 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/members": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The members of a library and their roles (members see them).",
+        "operationId": "list_members",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryMember"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Adds an account by its user name, or changes its role (library\nadministrators). One administrator always remains.",
+        "operationId": "set_member",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMember"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such library, or no enabled account of that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The library would have no administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/libraries/{library_id}/members/{user_id}": {
+      "delete": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Removes a member (library administrators), or leaves the library (the\nmember itself). One administrator always remains.",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The library would have no administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/offline": {
       "get": {
         "tags": [
@@ -10173,6 +10357,17 @@
           "name": {
             "type": "string"
           },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryRole",
+                "description": "The role of the signed-in account (server); absent on the desktop."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trash_retention_days": {
             "type": "integer",
             "format": "int32",
@@ -10185,6 +10380,44 @@
         "type": "string",
         "format": "uuid",
         "description": "Identifier of a library."
+      },
+      "LibraryMember": {
+        "type": "object",
+        "description": "A member of a library, as members see the list.",
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "role",
+          "added_at"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/LibraryRole"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryRole": {
+        "type": "string",
+        "description": "The role of an account in one library.",
+        "enum": [
+          "viewer",
+          "editor",
+          "admin"
+        ]
       },
       "Light": {
         "type": "object",
@@ -10495,6 +10728,23 @@
           "raw",
           "video"
         ]
+      },
+      "MemberRequest": {
+        "type": "object",
+        "description": "Adds an account to a library or changes its role.",
+        "required": [
+          "username",
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/LibraryRole"
+          },
+          "username": {
+            "type": "string",
+            "description": "The user name of the account."
+          }
+        }
       },
       "MetricsReport": {
         "type": "object",

@@ -30,6 +30,8 @@ import type {
   JobItemIssue,
   KindFilter,
   Library,
+  LibraryMember,
+  MemberRequest,
   RuleMatch,
   SessionState,
   SmartAlbum,
@@ -249,6 +251,15 @@ export class Api {
   }
   resetPassword(id: string, newPassword: string): Promise<void> {
     return this.request('PUT', `/users/${encodeURIComponent(id)}/password`, { new_password: newPassword });
+  }
+  members(library: string): Promise<LibraryMember[]> {
+    return this.request('GET', `/libraries/${encodeURIComponent(library)}/members`);
+  }
+  setMember(library: string, member: MemberRequest): Promise<LibraryMember> {
+    return this.request('PUT', `/libraries/${encodeURIComponent(library)}/members`, member);
+  }
+  removeMember(library: string, user: string): Promise<void> {
+    return this.request('DELETE', `/libraries/${encodeURIComponent(library)}/members/${encodeURIComponent(user)}`);
   }
   revokeUserSessions(id: string): Promise<void> {
     return this.request('DELETE', `/users/${encodeURIComponent(id)}/sessions`);

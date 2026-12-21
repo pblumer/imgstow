@@ -201,6 +201,7 @@ impl App {
                 "at most {MAX_PIN_ITEMS} media and albums at once"
             )));
         }
+        self.require_own(library, &request.assets, &request.albums).await?;
         self.inner
             .catalog
             .set_offline_pins(library, &request.assets, &request.albums, request.pinned)

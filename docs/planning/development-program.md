@@ -347,7 +347,7 @@ into the server. The desktop keeps its account-free single-user mode
    20 failures per address or 10 per account; web setup and sign-in pages,
    «Account» and «Accounts» in the settings; the desktop keeps its access
    key. Until step 2, every account sees every library.
-2. Roles per library and their enforcement (IAM-01.3): administrator, editor
+2. DONE — Roles per library and their enforcement (IAM-01.3): administrator, editor
    and viewer with explicit rights to import, download, create, change, share
    and delete; physical deletion and storage configuration for
    administrators only. Every application call carries the acting user;
@@ -355,6 +355,15 @@ into the server. The desktop keeps its account-free single-user mode
    libraries the user may see. A negative access test runs every route of
    the OpenAPI document as a user without rights (IDOR/BOLA), so a new route
    cannot be missed.
+   Delivered (ADR 0055): members with viewer, editor or administrator role
+   per library; the creator becomes administrator and one always remains;
+   one access rule per route in a middleware that resolves the library from
+   the path, fails closed and is checked against the OpenAPI document both
+   ways; other libraries answer 404 like missing ones; foreign ids in
+   request bodies refused or without effect (transfers, offline pins,
+   exports and presets now check them); «People in this library» in the
+   settings, the role in the top bar and actions hidden by role. Edit
+   presets stay server-wide.
 3. Private and shared libraries, personal marks (IAM-01.4): libraries private
    to one user or shared with members; personal favourites and ratings per
    user (how they meet the XMP sidecar decided in an ADR); shared albums;
@@ -485,7 +494,7 @@ into the server. The desktop keeps its account-free single-user mode
 | --- | --- | --- | --- | --- |
 | IAM-01.1 | Local single user without account; OS user controls access | M0 | | Implemented (per-start access key, ADR 0006) |
 | IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Verified (ADR 0054; API, smoke and browser tests) |
-| IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Planned |
+| IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Verified (ADR 0055; every library route as stranger, viewer and editor; foreign ids in bodies) |
 | IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Planned |
 | IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
 | IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |

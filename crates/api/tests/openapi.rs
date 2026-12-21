@@ -38,3 +38,31 @@ fn every_protected_operation_declares_the_session_scheme() {
         }
     }
 }
+
+/// Every protected operation has an access rule, and every rule belongs to a
+/// documented operation (ADR 0055): a new route cannot be missed.
+#[test]
+fn every_protected_operation_has_an_access_rule() {
+    let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let mut documented = Vec::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for (method, op) in item.as_object().unwrap() {
+            if op.get("security").is_none() {
+                continue;
+            }
+            let method = method.to_uppercase();
+            let path = path.trim_start_matches("/api/v1").to_owned();
+            assert!(
+                imgstow_api::authz::rule_for(&method, &path).is_some(),
+                "{method} {path} has no access rule"
+            );
+            documented.push((method, path));
+        }
+    }
+    for (method, path, _) in imgstow_api::authz::RULES {
+        assert!(
+            documented.iter().any(|(m, p)| m == method && p == path),
+            "the rule for {method} {path} matches no documented operation"
+        );
+    }
+}

@@ -26,6 +26,9 @@
   {:else if app.library}
     <span class="library-name">{app.library.name}</span>
   {/if}
+  {#if app.library?.role}
+    <span class="role" title={app.t('members.yourRole')}>{app.t(`role.${app.library.role}`)}</span>
+  {/if}
   <div class="spacer"></div>
   <button
     class="icon-button"
@@ -57,6 +60,13 @@
 </header>
 
 <style>
+  .role {
+    color: var(--muted);
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px var(--space-2);
+  }
   .who {
     font-size: 13px;
     color: var(--muted);

@@ -16,6 +16,7 @@ mod exports;
 mod fsguard;
 mod imports;
 mod integrity;
+mod members;
 mod offline;
 mod pairs;
 mod presets;

@@ -227,6 +227,7 @@ impl App {
         }
         let variant_name = crate::edit::variant_name(&request.variant_name)?;
         self.require_library(library).await?;
+        self.require_own(library, &request.assets, &[]).await?;
         // The look at the start counts, even if the preset changes meanwhile.
         let preset = self.edit_preset(preset).await?;
         let now = OffsetDateTime::now_utc();

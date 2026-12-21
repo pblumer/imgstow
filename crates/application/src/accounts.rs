@@ -334,6 +334,18 @@ impl App {
         policy: SessionPolicy,
     ) -> AppResult<SignedIn> {
         let user = self.add_user(account, true, true).await?;
+        // A server used before accounts existed: its libraries become theirs.
+        let adopted = self
+            .inner
+            .catalog
+            .adopt_libraries(user.id, OffsetDateTime::now_utc())
+            .await?;
+        if adopted > 0 {
+            tracing::info!(
+                libraries = adopted,
+                "existing libraries given to the first administrator"
+            );
+        }
         self.inner
             .catalog
             .append_audit(

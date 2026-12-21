@@ -109,7 +109,9 @@ count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit)
 `--originals-cache-mb` (copies of S3 originals, default 2048), `--s3-public-endpoints-only`
 and `--s3-allow-http` (which S3 endpoints may be reached, ADR 0047), and
 `IMGSTOW_SETUP_TOKEN` (a fixed setup token for the first administrator, read from the
-environment only; ADR 0054). The desktop app has no accounts. The settings show
+environment only; ADR 0054). Each library has its own members as viewer, editor or
+administrator (ADR 0055); the creator manages them under "People in this library" in
+the settings. The desktop app has no accounts. The settings show
 the limits and runtime metrics under "Performance".
 
 UI development with hot reload: start the server as above, then run `npm run dev` in

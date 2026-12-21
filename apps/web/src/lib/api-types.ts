@@ -1119,6 +1119,7 @@ export type Library = {
   created_at: string;
   id: LibraryId;
   name: string;
+  role?: LibraryRole | null;
   /**
    * Days media stay in the trash before they are removed from the catalog.
    */
@@ -1129,6 +1130,22 @@ export type Library = {
  * Identifier of a library.
  */
 export type LibraryId = string;
+
+/**
+ * A member of a library, as members see the list.
+ */
+export type LibraryMember = {
+  added_at: string;
+  display_name: string;
+  role: LibraryRole;
+  user_id: UserId;
+  username: string;
+};
+
+/**
+ * The role of an account in one library.
+ */
+export type LibraryRole = "viewer" | "editor" | "admin";
 
 export type Light = {
   blacks?: number | null;
@@ -1255,6 +1272,17 @@ export type MapView = {
 export type MediaFormat = "jpeg" | "png" | "webp" | "tiff" | "heif" | "avif" | "gif" | "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "orf" | "rw2" | "mp4" | "mov" | "mkv" | "webm" | "avi";
 
 export type MediaKind = "image" | "raw" | "video";
+
+/**
+ * Adds an account to a library or changes its role.
+ */
+export type MemberRequest = {
+  role: LibraryRole;
+  /**
+   * The user name of the account.
+   */
+  username: string;
+};
 
 /**
  * Runtime metrics since the start of the application.

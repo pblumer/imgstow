@@ -3,12 +3,12 @@
 
 use crate::ApiState;
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery, ApiResult, ErrorBody};
-use crate::security::session_token;
-use axum::Json;
+use crate::security::{Identity, session_token};
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use futures_util::Stream;
 use imgstow_application::FolderPolicy;
 use imgstow_application::apply_export::{ApplyExportSummary, ApplyMode};
@@ -122,8 +122,11 @@ pub struct CreateLibrary {
 #[utoipa::path(get, path = "/api/v1/libraries", tag = "libraries",
     responses((status = 200, body = Vec<Library>), (status = 401, body = ErrorBody)),
     security(("session" = [])))]
-pub async fn list_libraries(State(state): State<ApiState>) -> ApiResult<Json<Vec<Library>>> {
-    Ok(Json(state.app.list_libraries().await?))
+pub async fn list_libraries(
+    State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
+) -> ApiResult<Json<Vec<Library>>> {
+    Ok(Json(state.app.libraries_for(me.actor).await?))
 }
 
 #[utoipa::path(post, path = "/api/v1/libraries", tag = "libraries",
@@ -132,9 +135,13 @@ pub async fn list_libraries(State(state): State<ApiState>) -> ApiResult<Json<Vec
     security(("session" = [])))]
 pub async fn create_library(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiJson(body): ApiJson<CreateLibrary>,
 ) -> ApiResult<(StatusCode, Json<Library>)> {
-    Ok((StatusCode::CREATED, Json(state.app.create_library(&body.name).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(state.app.create_library_as(me.actor, &body.name).await?),
+    ))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1628,15 +1635,18 @@ pub struct UpdateLibraryRequest {
     security(("session" = [])))]
 pub async fn update_library(
     State(state): State<ApiState>,
+    Extension(me): Extension<Identity>,
     ApiPath(library): ApiPath<LibraryId>,
     ApiJson(request): ApiJson<UpdateLibraryRequest>,
 ) -> ApiResult<Json<Library>> {
-    Ok(Json(
-        state
-            .app
-            .set_trash_retention(library, request.trash_retention_days)
-            .await?,
-    ))
+    let mut updated = state
+        .app
+        .set_trash_retention(library, request.trash_retention_days)
+        .await?;
+    if matches!(me.actor, imgstow_application::accounts::Actor::User { .. }) {
+        updated.role = state.app.library_role(me.actor, library).await?;
+    }
+    Ok(Json(updated))
 }
 
 // ----- smart albums --------------------------------------------------------------

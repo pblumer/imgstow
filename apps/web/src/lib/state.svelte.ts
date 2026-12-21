@@ -1,5 +1,6 @@
 // Application state of the web UI (Svelte 5 runes). Components read from and
 // call into this single object; all server access goes through `api`.
+import { allows, type Permission } from './access';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
   Api,
@@ -358,6 +359,12 @@ export class AppState {
     return this.libraries.find((l) => l.id === this.libraryId) ?? null;
   }
 
+  /** Whether the account's role in the open library allows `permission`
+   * (ADR 0055). Only hides what the server would refuse. */
+  can(permission: Permission): boolean {
+    return allows(this.library?.role, permission);
+  }
+
   /** Managed storage of the library: folders and buckets imports copy into. */
   get managedFolders(): StorageRoot[] {
     return this.folders.filter((f) => f.access_mode === 'read_write');
@@ -539,6 +546,20 @@ export class AppState {
     this.connectEvents(id);
     await Promise.all([this.reloadAssets(), this.loadTrees(), this.loadTags(), this.loadAlbums(), this.loadSmartAlbums(), this.loadTrashCount(), this.loadDuplicateSummary()]);
     if (jobs.some(isActive) && !this.events) this.schedulePoll();
+  }
+
+  /** Reloads the list of libraries, e.g. after leaving one; opens another
+   * when the open one is no longer visible. */
+  async refreshLibraries(): Promise<void> {
+    const libraries = await this.api.libraries();
+    this.libraries = libraries;
+    if (libraries.some((l) => l.id === this.libraryId)) return;
+    const first = libraries[0];
+    if (first) await this.openLibrary(first.id);
+    else {
+      this.libraryId = null;
+      this.phase = 'onboarding';
+    }
   }
 
   /** Onboarding: creates the library and, if a path is given, adds and scans it. */

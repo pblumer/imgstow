@@ -75,8 +75,9 @@
     if ((event.key === 'Delete' || event.key === 'Backspace') && !modifier(event) && !event.altKey) {
       if (app.selection.size > 0 || app.selected >= 0) {
         event.preventDefault();
-        if (app.view.kind === 'trash') app.askPurge();
-        else app.askTrash();
+        if (app.view.kind === 'trash') {
+          if (app.can('purge')) app.askPurge();
+        } else if (app.can('delete')) app.askTrash();
       }
       return;
     }
