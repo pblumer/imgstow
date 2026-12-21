@@ -483,13 +483,21 @@ desktop, the family server and SQLite stay as they are. Order:
    long press starts selecting with a bar for organizing; upload through the
    phone's file picker; E2E `24-responsive` in phone and tablet viewports.
    The editor and the map are not yet arranged for phones.
-2. PostgreSQL foundation (CAT-01, DEP-04; ADR): a PostgreSQL catalog adapter
+2. DONE — PostgreSQL foundation (CAT-01, DEP-04; ADR): a PostgreSQL catalog adapter
    behind the existing repository port.
    - Its own migration set, with the type mapping decided in an ADR.
    - One test harness runs the catalog tests against both databases: locally
      a throw-away cluster started with the installed `pg_ctl`, in CI a
      PostgreSQL service container.
    - First slice: libraries, folders, media, scans and jobs.
+   Delivered (ADR 0063): the queries are written once (`src/shared`) and
+   compiled for SQLite and for PostgreSQL; `migrations/postgres` starts at
+   0036 with the same schema (BOOLEAN flags, BIGINT, identity columns,
+   PL/pgSQL triggers, search through `pg_trgm` and `unaccent`); collation `C`
+   required; write transactions one at a time through an advisory lock. All
+   catalog test cases run on both databases, locally with
+   `scripts/with-postgres.sh`, in CI against `postgres:16`. Known gaps for
+   step 3 are listed in ADR 0063.
 3. PostgreSQL parity: every repository method on PostgreSQL.
    - Covers organisation, edits, imports, exports, transfers, offline copies,
      accounts, members, share links and backups (`pg_dump` based, with the

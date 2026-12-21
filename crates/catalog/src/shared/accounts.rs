@@ -1,22 +1,22 @@
 //! Server accounts and sessions (IAM-01.2, ADR 0054). Only hashes are kept:
 //! Argon2id for passwords, SHA-256 for session tokens.
 
-use crate::convert::*;
+use super::convert::*;
+use super::{Db, DbRow, Pool};
 use imgstow_application::accounts::{NewUserRecord, SessionRecord, User, UserRecord, UserUpdate};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{SessionId, UserId};
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::Transaction;
 use time::OffsetDateTime;
 
-fn user_from_row(row: &SqliteRow) -> AppResult<UserRecord> {
+fn user_from_row(row: &DbRow) -> AppResult<UserRecord> {
     let disabled: Option<String> = get(row, "disabled_at")?;
     Ok(UserRecord {
         user: User {
             id: get_id(row, "id")?,
             username: get(row, "username")?,
             display_name: get(row, "display_name")?,
-            is_admin: get::<i64>(row, "is_admin")? != 0,
+            is_admin: get::<bool>(row, "is_admin")?,
             disabled: disabled.is_some(),
             created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
             revision: ucount("revision", get(row, "revision")?)?,
@@ -26,7 +26,7 @@ fn user_from_row(row: &SqliteRow) -> AppResult<UserRecord> {
     })
 }
 
-fn session_from_row(row: &SqliteRow) -> AppResult<SessionRecord> {
+fn session_from_row(row: &DbRow) -> AppResult<SessionRecord> {
     Ok(SessionRecord {
         id: get_id(row, "session_id")?,
         user_id: get_id(row, "user_id")?,
@@ -37,8 +37,8 @@ fn session_from_row(row: &SqliteRow) -> AppResult<SessionRecord> {
     })
 }
 
-async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: UserId) -> AppResult<UserRecord> {
-    let row = sqlx::query("SELECT * FROM users WHERE id = ?1")
+async fn fetch(tx: &mut Transaction<'_, Db>, id: UserId) -> AppResult<UserRecord> {
+    let row = sqlx::query("SELECT * FROM users WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(&mut **tx)
         .await
@@ -47,7 +47,7 @@ async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: UserId) -> AppResult<UserRe
     user_from_row(&row)
 }
 
-pub async fn count(pool: &SqlitePool) -> AppResult<u64> {
+pub async fn count(pool: &Pool) -> AppResult<u64> {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(pool)
         .await
@@ -55,7 +55,7 @@ pub async fn count(pool: &SqlitePool) -> AppResult<u64> {
     ucount("users", n)
 }
 
-pub async fn create(pool: &SqlitePool, user: &NewUserRecord, first: bool) -> AppResult<User> {
+pub async fn create(pool: &Pool, user: &NewUserRecord, first: bool) -> AppResult<User> {
     let mut tx = write_tx(pool).await?;
     if first {
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
@@ -70,14 +70,14 @@ pub async fn create(pool: &SqlitePool, user: &NewUserRecord, first: bool) -> App
     sqlx::query(
         "INSERT INTO users (id, username, username_key, display_name, password_hash, is_admin, created_at,
                             password_changed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
     )
     .bind(user.id.to_string())
     .bind(&user.username)
     .bind(imgstow_application::accounts::username_key(&user.username))
     .bind(&user.display_name)
     .bind(&user.password_hash)
-    .bind(i64::from(user.is_admin))
+    .bind(user.is_admin)
     .bind(&created)
     .execute(&mut *tx)
     .await
@@ -92,8 +92,8 @@ pub async fn create(pool: &SqlitePool, user: &NewUserRecord, first: bool) -> App
     Ok(record.user)
 }
 
-pub async fn by_name(pool: &SqlitePool, key: &str) -> AppResult<Option<UserRecord>> {
-    let row = sqlx::query("SELECT * FROM users WHERE username_key = ?1")
+pub async fn by_name(pool: &Pool, key: &str) -> AppResult<Option<UserRecord>> {
+    let row = sqlx::query("SELECT * FROM users WHERE username_key = $1")
         .bind(key)
         .fetch_optional(pool)
         .await
@@ -101,8 +101,8 @@ pub async fn by_name(pool: &SqlitePool, key: &str) -> AppResult<Option<UserRecor
     row.as_ref().map(user_from_row).transpose()
 }
 
-pub async fn by_id(pool: &SqlitePool, id: UserId) -> AppResult<Option<UserRecord>> {
-    let row = sqlx::query("SELECT * FROM users WHERE id = ?1")
+pub async fn by_id(pool: &Pool, id: UserId) -> AppResult<Option<UserRecord>> {
+    let row = sqlx::query("SELECT * FROM users WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -110,7 +110,7 @@ pub async fn by_id(pool: &SqlitePool, id: UserId) -> AppResult<Option<UserRecord
     row.as_ref().map(user_from_row).transpose()
 }
 
-pub async fn list(pool: &SqlitePool) -> AppResult<Vec<User>> {
+pub async fn list(pool: &Pool) -> AppResult<Vec<User>> {
     let rows = sqlx::query("SELECT * FROM users ORDER BY username_key")
         .fetch_all(pool)
         .await
@@ -118,7 +118,7 @@ pub async fn list(pool: &SqlitePool) -> AppResult<Vec<User>> {
     rows.iter().map(|r| user_from_row(r).map(|u| u.user)).collect()
 }
 
-pub async fn update(pool: &SqlitePool, id: UserId, revision: u64, update: &UserUpdate) -> AppResult<User> {
+pub async fn update(pool: &Pool, id: UserId, revision: u64, update: &UserUpdate) -> AppResult<User> {
     let mut tx = write_tx(pool).await?;
     let old = fetch(&mut tx, id).await?;
     if old.user.revision != revision {
@@ -130,30 +130,30 @@ pub async fn update(pool: &SqlitePool, id: UserId, revision: u64, update: &UserU
     let is_admin = update.is_admin.unwrap_or(old.user.is_admin);
     let disabled_at: Option<String> = match update.disabled_at {
         Some(Some(at)) if !old.user.disabled => Some(ts(at)),
-        Some(Some(_)) => sqlx::query_scalar("SELECT disabled_at FROM users WHERE id = ?1")
+        Some(Some(_)) => sqlx::query_scalar("SELECT disabled_at FROM users WHERE id = $1")
             .bind(id.to_string())
             .fetch_one(&mut *tx)
             .await
             .map_err(db_err)?,
         Some(None) => None,
-        None => sqlx::query_scalar("SELECT disabled_at FROM users WHERE id = ?1")
+        None => sqlx::query_scalar("SELECT disabled_at FROM users WHERE id = $1")
             .bind(id.to_string())
             .fetch_one(&mut *tx)
             .await
             .map_err(db_err)?,
     };
     sqlx::query(
-        "UPDATE users SET display_name = ?2, is_admin = ?3, disabled_at = ?4, revision = revision + 1
-         WHERE id = ?1",
+        "UPDATE users SET display_name = $2, is_admin = $3, disabled_at = $4, revision = revision + 1
+         WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(display_name)
-    .bind(i64::from(is_admin))
+    .bind(is_admin)
     .bind(&disabled_at)
     .execute(&mut *tx)
     .await
     .map_err(db_err)?;
-    let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled_at IS NULL")
+    let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin = TRUE AND disabled_at IS NULL")
         .fetch_one(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -163,7 +163,7 @@ pub async fn update(pool: &SqlitePool, id: UserId, revision: u64, update: &UserU
         ));
     }
     if disabled_at.is_some() {
-        sqlx::query("DELETE FROM user_sessions WHERE user_id = ?1")
+        sqlx::query("DELETE FROM user_sessions WHERE user_id = $1")
             .bind(id.to_string())
             .execute(&mut *tx)
             .await
@@ -174,9 +174,9 @@ pub async fn update(pool: &SqlitePool, id: UserId, revision: u64, update: &UserU
     Ok(record.user)
 }
 
-pub async fn set_password(pool: &SqlitePool, id: UserId, hash: &str, keep: Option<SessionId>) -> AppResult<()> {
+pub async fn set_password(pool: &Pool, id: UserId, hash: &str, keep: Option<SessionId>) -> AppResult<()> {
     let mut tx = write_tx(pool).await?;
-    let changed = sqlx::query("UPDATE users SET password_hash = ?2, password_changed_at = ?3 WHERE id = ?1")
+    let changed = sqlx::query("UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1")
         .bind(id.to_string())
         .bind(hash)
         .bind(now())
@@ -192,9 +192,9 @@ pub async fn set_password(pool: &SqlitePool, id: UserId, hash: &str, keep: Optio
     Ok(())
 }
 
-async fn delete_of(tx: &mut Transaction<'_, Sqlite>, user: UserId, keep: Option<SessionId>) -> AppResult<u64> {
+async fn delete_of(tx: &mut Transaction<'_, Db>, user: UserId, keep: Option<SessionId>) -> AppResult<u64> {
     let keep = keep.map(|k| k.to_string()).unwrap_or_default();
-    Ok(sqlx::query("DELETE FROM user_sessions WHERE user_id = ?1 AND id <> ?2")
+    Ok(sqlx::query("DELETE FROM user_sessions WHERE user_id = $1 AND id <> $2")
         .bind(user.to_string())
         .bind(keep)
         .execute(&mut **tx)
@@ -203,7 +203,7 @@ async fn delete_of(tx: &mut Transaction<'_, Sqlite>, user: UserId, keep: Option<
         .rows_affected())
 }
 
-pub async fn delete_sessions_of(pool: &SqlitePool, user: UserId, keep: Option<SessionId>) -> AppResult<u64> {
+pub async fn delete_sessions_of(pool: &Pool, user: UserId, keep: Option<SessionId>) -> AppResult<u64> {
     let mut tx = write_tx(pool).await?;
     let n = delete_of(&mut tx, user, keep).await?;
     tx.commit().await.map_err(db_err)?;
@@ -211,7 +211,7 @@ pub async fn delete_sessions_of(pool: &SqlitePool, user: UserId, keep: Option<Se
 }
 
 pub async fn create_session(
-    pool: &SqlitePool,
+    pool: &Pool,
     session: &SessionRecord,
     token_hash: &str,
     max_per_user: usize,
@@ -219,7 +219,7 @@ pub async fn create_session(
     let mut tx = write_tx(pool).await?;
     sqlx::query(
         "INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_seen_at, expires_at, client)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(session.id.to_string())
     .bind(session.user_id.to_string())
@@ -233,8 +233,8 @@ pub async fn create_session(
     .map_err(db_err)?;
     // Session ids are UUIDv7: ordered by creation.
     sqlx::query(
-        "DELETE FROM user_sessions WHERE user_id = ?1 AND id NOT IN
-           (SELECT id FROM user_sessions WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
+        "DELETE FROM user_sessions WHERE user_id = $1 AND id NOT IN
+           (SELECT id FROM user_sessions WHERE user_id = $1 ORDER BY id DESC LIMIT $2)",
     )
     .bind(session.user_id.to_string())
     .bind(i64::try_from(max_per_user).unwrap_or(i64::MAX))
@@ -245,10 +245,10 @@ pub async fn create_session(
     Ok(())
 }
 
-pub async fn session_by_token(pool: &SqlitePool, token_hash: &str) -> AppResult<Option<(SessionRecord, UserRecord)>> {
+pub async fn session_by_token(pool: &Pool, token_hash: &str) -> AppResult<Option<(SessionRecord, UserRecord)>> {
     let row = sqlx::query(
         "SELECT u.*, s.id AS session_id, s.user_id, s.created_at AS session_created_at, s.last_seen_at, s.expires_at, s.client
-         FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
+         FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
     )
     .bind(token_hash)
     .fetch_optional(pool)
@@ -259,8 +259,8 @@ pub async fn session_by_token(pool: &SqlitePool, token_hash: &str) -> AppResult<
         .transpose()
 }
 
-pub async fn touch_session(pool: &SqlitePool, id: SessionId, at: OffsetDateTime) -> AppResult<()> {
-    sqlx::query("UPDATE user_sessions SET last_seen_at = ?2 WHERE id = ?1")
+pub async fn touch_session(pool: &Pool, id: SessionId, at: OffsetDateTime) -> AppResult<()> {
+    sqlx::query("UPDATE user_sessions SET last_seen_at = $2 WHERE id = $1")
         .bind(id.to_string())
         .bind(ts(at))
         .execute(pool)
@@ -269,8 +269,8 @@ pub async fn touch_session(pool: &SqlitePool, id: SessionId, at: OffsetDateTime)
     Ok(())
 }
 
-pub async fn delete_session(pool: &SqlitePool, id: SessionId) -> AppResult<()> {
-    sqlx::query("DELETE FROM user_sessions WHERE id = ?1")
+pub async fn delete_session(pool: &Pool, id: SessionId) -> AppResult<()> {
+    sqlx::query("DELETE FROM user_sessions WHERE id = $1")
         .bind(id.to_string())
         .execute(pool)
         .await
@@ -278,10 +278,10 @@ pub async fn delete_session(pool: &SqlitePool, id: SessionId) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn list_sessions(pool: &SqlitePool, user: UserId) -> AppResult<Vec<SessionRecord>> {
+pub async fn list_sessions(pool: &Pool, user: UserId) -> AppResult<Vec<SessionRecord>> {
     let rows = sqlx::query(
         "SELECT s.id AS session_id, s.user_id, s.created_at AS session_created_at, s.last_seen_at, s.expires_at, s.client
-         FROM user_sessions s WHERE s.user_id = ?1 ORDER BY s.id DESC",
+         FROM user_sessions s WHERE s.user_id = $1 ORDER BY s.id DESC",
     )
     .bind(user.to_string())
     .fetch_all(pool)

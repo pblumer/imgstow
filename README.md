@@ -136,6 +136,8 @@ UI development with hot reload: start the server as above, then run `npm run dev
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 IMGSTOW_REQUIRE_MEDIA_TOOLS=1 cargo test --workspace   # fails instead of skipping without media tools
+# The catalog tests on PostgreSQL as well (a throw-away server from the installed pg_ctl, ADR 0063)
+scripts/with-postgres.sh cargo test -p imgstow-catalog
 
 cd apps/web
 npm run check && npm run lint && npm test && npm run check:api && npm run build

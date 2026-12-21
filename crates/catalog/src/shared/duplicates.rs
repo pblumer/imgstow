@@ -2,11 +2,11 @@
 //! same SHA-256. Nothing is removed here except by an explicit decision, which
 //! moves media to the trash (catalog only; files stay untouched).
 
-use crate::convert::*;
+use super::Pool;
+use super::convert::*;
 use imgstow_application::model::{DuplicateKey, DuplicateSummary};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AssetId, LibraryId};
-use sqlx::SqlitePool;
 use time::OffsetDateTime;
 
 /// Content hashes that occur more than once in the whole catalog (answered from
@@ -21,18 +21,18 @@ macro_rules! groups_cte {
          groups AS (
              SELECT c.sha AS sha, MAX(l.size_bytes) AS size,
                     GROUP_CONCAT(DISTINCT a.id) AS ids, COUNT(DISTINCT a.id) AS n,
-                    EXISTS (SELECT 1 FROM duplicate_ignores d WHERE d.library_id = ?1 AND d.sha256 = c.sha) AS ignored
+                    EXISTS (SELECT 1 FROM duplicate_ignores d WHERE d.library_id = $1 AND d.sha256 = c.sha) AS ignored
                FROM candidates c
                JOIN asset_locations l ON l.content_sha256 = c.sha
                JOIN assets a ON a.id = l.asset_id
-              WHERE a.library_id = ?1 AND a.trashed_at IS NULL
+              WHERE a.library_id = $1 AND a.trashed_at IS NULL
               GROUP BY c.sha
              HAVING COUNT(DISTINCT a.id) > 1
          )"
     };
 }
 
-pub async fn summary(pool: &SqlitePool, library: LibraryId) -> AppResult<DuplicateSummary> {
+pub async fn summary(pool: &Pool, library: LibraryId) -> AppResult<DuplicateSummary> {
     let (groups, extra, bytes, ignored): (i64, i64, i64, i64) = sqlx::query_as(concat!(
         groups_cte!(),
         " SELECT COALESCE(SUM(NOT ignored), 0), COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE n - 1 END), 0),
@@ -52,7 +52,7 @@ pub async fn summary(pool: &SqlitePool, library: LibraryId) -> AppResult<Duplica
 }
 
 pub async fn groups(
-    pool: &SqlitePool,
+    pool: &Pool,
     library: LibraryId,
     after: Option<(u64, String)>,
     limit: u32,
@@ -65,8 +65,8 @@ pub async fn groups(
     let rows: Vec<(String, i64, String, bool)> = sqlx::query_as(concat!(
         groups_cte!(),
         " SELECT sha, size, ids, ignored FROM groups
-           WHERE ignored = ?2 AND (?3 IS NULL OR size < ?3 OR (size = ?3 AND sha > ?4))
-           ORDER BY size DESC, sha LIMIT ?5"
+           WHERE ignored = $2 AND ($3 IS NULL OR size < $3 OR (size = $3 AND sha > $4))
+           ORDER BY size DESC, sha LIMIT $5"
     ))
     .bind(library.to_string())
     .bind(ignored)
@@ -93,11 +93,11 @@ pub async fn groups(
         .collect()
 }
 
-pub async fn set_ignored(pool: &SqlitePool, library: LibraryId, sha256: &str, ignored: bool) -> AppResult<()> {
+pub async fn set_ignored(pool: &Pool, library: LibraryId, sha256: &str, ignored: bool) -> AppResult<()> {
     let library = library.to_string();
     let result = if ignored {
         sqlx::query(
-            "INSERT INTO duplicate_ignores (library_id, sha256, created_at) VALUES (?1, ?2, ?3)
+            "INSERT INTO duplicate_ignores (library_id, sha256, created_at) VALUES ($1, $2, $3)
              ON CONFLICT (library_id, sha256) DO NOTHING",
         )
         .bind(library)
@@ -106,7 +106,7 @@ pub async fn set_ignored(pool: &SqlitePool, library: LibraryId, sha256: &str, ig
         .execute(pool)
         .await
     } else {
-        sqlx::query("DELETE FROM duplicate_ignores WHERE library_id = ?1 AND sha256 = ?2")
+        sqlx::query("DELETE FROM duplicate_ignores WHERE library_id = $1 AND sha256 = $2")
             .bind(library)
             .bind(sha256)
             .execute(pool)
@@ -117,7 +117,7 @@ pub async fn set_ignored(pool: &SqlitePool, library: LibraryId, sha256: &str, ig
 }
 
 pub async fn resolve(
-    pool: &SqlitePool,
+    pool: &Pool,
     library: LibraryId,
     sha256: &str,
     keep: AssetId,
@@ -128,15 +128,15 @@ pub async fn resolve(
     let library = library.to_string();
     let keep = keep.to_string();
     let now = now();
-    let mut tx = crate::convert::write_tx(pool).await?;
+    let mut tx = super::convert::write_tx(pool).await?;
     let members: Vec<String> = std::iter::once(keep.clone())
         .chain(trash.iter().map(ToString::to_string))
         .collect();
     for id in &members {
         let member: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM assets a JOIN asset_locations l ON l.asset_id = a.id
-                             WHERE a.id = ?1 AND a.library_id = ?2 AND a.trashed_at IS NULL
-                               AND l.content_sha256 = ?3)",
+                             WHERE a.id = $1 AND a.library_id = $2 AND a.trashed_at IS NULL
+                               AND l.content_sha256 = $3)",
         )
         .bind(id)
         .bind(&library)
@@ -153,19 +153,23 @@ pub async fn resolve(
     for other in trash {
         let other = other.to_string();
         if merge {
-            sqlx::query(
+            sqlx::query(concat!(
                 "UPDATE assets
-                    SET rating = MAX(rating, (SELECT rating FROM assets WHERE id = ?2)),
-                        favorite = MAX(favorite, (SELECT favorite FROM assets WHERE id = ?2))
-                  WHERE id = ?1",
-            )
+                    SET rating = ",
+                greatest!(),
+                "(rating, (SELECT rating FROM assets WHERE id = $2)),
+                        favorite = ",
+                greatest!(),
+                "(favorite, (SELECT favorite FROM assets WHERE id = $2))
+                  WHERE id = $1",
+            ))
             .bind(&keep)
             .bind(&other)
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
             sqlx::query(
-                "INSERT INTO asset_tags (asset_id, tag_id) SELECT ?1, tag_id FROM asset_tags WHERE asset_id = ?2
+                "INSERT INTO asset_tags (asset_id, tag_id) SELECT $1, tag_id FROM asset_tags WHERE asset_id = $2
                  ON CONFLICT (asset_id, tag_id) DO NOTHING",
             )
             .bind(&keep)
@@ -175,7 +179,7 @@ pub async fn resolve(
             .map_err(db_err)?;
             sqlx::query(
                 "INSERT INTO album_items (album_id, asset_id, added_at)
-                 SELECT album_id, ?1, ?3 FROM album_items WHERE asset_id = ?2
+                 SELECT album_id, $1, $3 FROM album_items WHERE asset_id = $2
                  ON CONFLICT (album_id, asset_id) DO NOTHING",
             )
             .bind(&keep)
@@ -186,8 +190,8 @@ pub async fn resolve(
             .map_err(db_err)?;
         }
         sqlx::query(
-            "UPDATE assets SET trashed_at = ?2, revision = revision + 1, updated_at = ?3
-              WHERE id = ?1 AND trashed_at IS NULL",
+            "UPDATE assets SET trashed_at = $2, revision = revision + 1, updated_at = $3
+              WHERE id = $1 AND trashed_at IS NULL",
         )
         .bind(&other)
         .bind(ts(at))
@@ -197,7 +201,7 @@ pub async fn resolve(
         .map_err(db_err)?;
     }
     if merge {
-        sqlx::query("UPDATE assets SET revision = revision + 1, updated_at = ?2 WHERE id = ?1")
+        sqlx::query("UPDATE assets SET revision = revision + 1, updated_at = $2 WHERE id = $1")
             .bind(&keep)
             .bind(&now)
             .execute(&mut *tx)

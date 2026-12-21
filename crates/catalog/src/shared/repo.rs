@@ -1,7 +1,9 @@
-//! [`CatalogRepository`] for SQLite.
+//! [`CatalogRepository`]: the queries shared by SQLite and PostgreSQL (ADR 0063).
 
-use crate::SqliteCatalog;
-use crate::convert::*;
+use super::Catalog;
+use super::convert::*;
+use super::{Conn, DIALECT, Db, DbRow};
+use crate::Dialect;
 use async_trait::async_trait;
 use imgstow_application::model::*;
 use imgstow_application::ports::CatalogRepository;
@@ -11,8 +13,7 @@ use imgstow_domain::{
     JobId, JobStatus, LibraryId, LocationId, MAX_RATING, MediaFormat, MediaKind, Presence, RelativeMediaPath,
     SearchTerms, SmartAlbumId, StorageRootId, TagId, TagPath, TransferId,
 };
-use sqlx::sqlite::SqliteRow;
-use sqlx::{QueryBuilder, Sqlite};
+use sqlx::QueryBuilder;
 use time::OffsetDateTime;
 
 /// True when a present copy is on a storage root that is not offline.
@@ -51,7 +52,7 @@ macro_rules! asset_select {
             (SELECT l.relative_path FROM asset_locations l
               WHERE l.asset_id = a.id
               ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS primary_path,
-            (SELECT CASE WHEN v.edited = 1 THEN v.id || '-' || v.revision END FROM edit_variants v
+            (SELECT CASE WHEN v.edited = TRUE THEN v.id || '-' || v.revision END FROM edit_variants v
               WHERE v.asset_id = a.id
               ORDER BY v.updated_at DESC, v.id DESC LIMIT 1) AS edit_key,
             (SELECT p.id FROM assets p WHERE p.paired_photo_id = a.id LIMIT 1) AS live_video_id,
@@ -70,7 +71,7 @@ macro_rules! asset_select {
 /// marks, tag, smart album rule, album and folder. Only files that are present count for a folder: a deleted or moved
 /// file is no longer in that folder (it stays visible in the library timeline
 /// as unavailable). Only fixed SQL text is pushed; values are bound.
-fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
+fn push_filter(query: &mut QueryBuilder<Db>, filter: &TimelineFilter) {
     query.push(if filter.trash {
         " AND a.trashed_at IS NOT NULL"
     } else {
@@ -160,13 +161,28 @@ fn push_filter(query: &mut QueryBuilder<Sqlite>, filter: &TimelineFilter) {
     }
 }
 
-/// Text search over the search documents (migration 0011): terms of three or
-/// more characters through the trigram index, shorter ones by substring
-/// (lower-cased, ASCII only) over the matching documents. The set of matches
-/// is built once; `+a.id` keeps SQLite from looping over it by primary key,
-/// so pages follow the timeline index and stop early even when a term matches
-/// most of the library (ADR 0020 has the measurements).
-fn push_search(query: &mut QueryBuilder<Sqlite>, search: &SearchTerms) {
+/// Text search over the search documents (migration 0011).
+///
+/// SQLite: terms of three or more characters through the trigram index,
+/// shorter ones by substring (lower-cased, ASCII only) over the matching
+/// documents. The set of matches is built once; `+a.id` keeps SQLite from
+/// looping over it by primary key, so pages follow the timeline index and stop
+/// early even when a term matches most of the library (ADR 0020 has the
+/// measurements).
+///
+/// PostgreSQL (ADR 0063): every term as a substring of the lower-case text
+/// without accents, which a trigram index covers.
+fn push_search(query: &mut QueryBuilder<Db>, search: &SearchTerms) {
+    if DIALECT == Dialect::Postgres {
+        query.push(" AND a.id IN (SELECT d.asset_id FROM search_docs d WHERE TRUE");
+        for term in search.terms() {
+            query.push(" AND d.norm LIKE '%' || lower(unaccent(");
+            query.push_bind(like_pattern(term));
+            query.push(")) || '%'");
+        }
+        query.push(")");
+        return;
+    }
     query.push(" AND +a.id IN (SELECT d.asset_id FROM search_docs d WHERE 1 = 1");
     if let Some(fts) = search.fts_query() {
         query.push(" AND d.id IN (SELECT rowid FROM search_index WHERE search_index MATCH ");
@@ -181,7 +197,19 @@ fn push_search(query: &mut QueryBuilder<Sqlite>, search: &SearchTerms) {
     query.push(")");
 }
 
-fn push_kind(query: &mut QueryBuilder<Sqlite>, kind: Option<KindFilter>) {
+/// `text` for LIKE, its wildcards and the escape character taken literally.
+fn like_pattern(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn push_kind(query: &mut QueryBuilder<Db>, kind: Option<KindFilter>) {
     match kind {
         None => {}
         Some(KindFilter::Photos) => {
@@ -195,7 +223,7 @@ fn push_kind(query: &mut QueryBuilder<Sqlite>, kind: Option<KindFilter>) {
 
 /// Media with a position inside the area; across the 180° meridian the
 /// longitudes wrap.
-fn push_area(query: &mut QueryBuilder<Sqlite>, area: GeoArea) {
+fn push_area(query: &mut QueryBuilder<Db>, area: GeoArea) {
     let (south, west, north, east) = area.degrees();
     query.push(" AND a.gps_latitude BETWEEN ");
     query.push_bind(south);
@@ -218,13 +246,13 @@ fn push_area(query: &mut QueryBuilder<Sqlite>, area: GeoArea) {
 /// Stars, favourite and flag. With `marks_of`, the account's own stars and
 /// favourite count where it has set them (ADR 0056).
 fn push_marks(
-    query: &mut QueryBuilder<Sqlite>,
+    query: &mut QueryBuilder<Db>,
     marks_of: Option<&str>,
     min_rating: Option<u8>,
     favorite: bool,
     flag: Option<Flag>,
 ) {
-    let mark = |query: &mut QueryBuilder<Sqlite>, column: &'static str| match marks_of {
+    let mark = |query: &mut QueryBuilder<Db>, column: &'static str| match marks_of {
         None => {
             query.push(" AND a.");
             query.push(column);
@@ -246,7 +274,7 @@ fn push_marks(
     }
     if favorite {
         mark(query, "favorite");
-        query.push(" = 1");
+        query.push(" = TRUE");
     }
     if let Some(flag) = flag {
         query.push(" AND a.flag = ");
@@ -255,7 +283,7 @@ fn push_marks(
 }
 
 /// The tag or any tag below it (`key/...`), as an index range on the key.
-fn push_tag(query: &mut QueryBuilder<Sqlite>, tag: &TagPath) {
+fn push_tag(query: &mut QueryBuilder<Db>, tag: &TagPath) {
     let key = tag.key();
     query.push(
         " AND a.id IN (SELECT at.asset_id FROM asset_tags at JOIN tags t ON t.id = at.tag_id
@@ -270,7 +298,7 @@ fn push_tag(query: &mut QueryBuilder<Sqlite>, tag: &TagPath) {
 }
 
 /// ` AND a.<column> IN (?, ?, ...)` for a non-empty list.
-fn push_in(query: &mut QueryBuilder<Sqlite>, column: &'static str, values: impl Iterator<Item = String>) {
+fn push_in(query: &mut QueryBuilder<Db>, column: &'static str, values: impl Iterator<Item = String>) {
     let mut values = values.peekable();
     if values.peek().is_none() {
         return;
@@ -287,7 +315,7 @@ fn push_in(query: &mut QueryBuilder<Sqlite>, column: &'static str, values: impl 
 
 /// Conditions of a smart album rule (validated by the service). Only fixed SQL
 /// text is pushed; every value is bound.
-fn push_rule(query: &mut QueryBuilder<Sqlite>, marks_of: Option<&str>, rule: &SmartRule) {
+fn push_rule(query: &mut QueryBuilder<Db>, marks_of: Option<&str>, rule: &SmartRule) {
     push_kind(query, rule.kind);
     push_marks(query, marks_of, rule.min_rating, rule.favorite, rule.flag);
     push_in(query, "a.format", rule.formats.iter().map(|f| f.as_str().to_owned()));
@@ -349,10 +377,10 @@ fn push_rule(query: &mut QueryBuilder<Sqlite>, marks_of: Option<&str>, rule: &Sm
     match rule.edited {
         None => {}
         Some(true) => {
-            query.push(" AND a.id IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = 1)");
+            query.push(" AND a.id IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = TRUE)");
         }
         Some(false) => {
-            query.push(" AND a.id NOT IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = 1)");
+            query.push(" AND a.id NOT IN (SELECT e.asset_id FROM edit_variants e WHERE e.edited = TRUE)");
         }
     }
     if !rule.storage_roots.is_empty() {
@@ -394,7 +422,7 @@ fn filter_json(filter: &imgstow_domain::ScanFilter) -> AppResult<Option<String>>
 }
 
 /// Reads a storage root from a row whose `storage_roots` columns are unprefixed.
-fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
+fn root_from_row(row: &DbRow) -> AppResult<StorageRoot> {
     let last_scan_at: Option<String> = get(row, "last_scan_at")?;
     Ok(StorageRoot {
         id: get_id(row, "id")?,
@@ -420,7 +448,7 @@ fn root_from_row(row: &SqliteRow) -> AppResult<StorageRoot> {
     })
 }
 
-fn job_from_row(row: &SqliteRow) -> AppResult<Job> {
+fn job_from_row(row: &DbRow) -> AppResult<Job> {
     let finished_at: Option<String> = get(row, "finished_at")?;
     let c = |column: &str| -> AppResult<u64> { ucount(column, get(row, column)?) };
     Ok(Job {
@@ -451,12 +479,12 @@ fn display_dimensions(width: Option<u32>, height: Option<u32>, orientation: Opti
     }
 }
 
-fn retention(row: &SqliteRow) -> AppResult<u32> {
+fn retention(row: &DbRow) -> AppResult<u32> {
     let days: i64 = get(row, "trash_retention_days")?;
     u32::try_from(days).map_err(|_| corrupt("trash_retention_days", days))
 }
 
-fn summary_from_row(row: &SqliteRow) -> AppResult<AssetSummary> {
+fn summary_from_row(row: &DbRow) -> AppResult<AssetSummary> {
     let orientation = get_u32(row, "orientation")?.map(|o| o as u16);
     let (width, height) = display_dimensions(get_u32(row, "width")?, get_u32(row, "height")?, orientation);
     let primary_path: Option<String> = get(row, "primary_path")?;
@@ -552,9 +580,9 @@ fn gps(metadata: &ExtractedMetadata) -> (Option<f64>, Option<f64>) {
 }
 
 #[async_trait]
-impl CatalogRepository for SqliteCatalog {
+impl CatalogRepository for Catalog {
     async fn pair_live_photos(&self, library: LibraryId) -> AppResult<u64> {
-        crate::pairs::pair_live_photos(&self.pool, library).await
+        super::pairs::pair_live_photos(&self.pool, library).await
     }
 
     fn round_trips(&self) -> u64 {
@@ -562,7 +590,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn create_library(&self, library: &Library) -> AppResult<()> {
-        sqlx::query("INSERT INTO libraries (id, name, trash_retention_days, created_at) VALUES (?1, ?2, ?3, ?4)")
+        sqlx::query("INSERT INTO libraries (id, name, trash_retention_days, created_at) VALUES ($1, $2, $3, $4)")
             .bind(library.id.to_string())
             .bind(&library.name)
             .bind(i64::from(library.trash_retention_days))
@@ -593,7 +621,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn get_library(&self, id: LibraryId) -> AppResult<Option<Library>> {
-        let row = sqlx::query("SELECT id, name, trash_retention_days, created_at FROM libraries WHERE id = ?1")
+        let row = sqlx::query("SELECT id, name, trash_retention_days, created_at FROM libraries WHERE id = $1")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -615,7 +643,7 @@ impl CatalogRepository for SqliteCatalog {
             "INSERT INTO storage_roots
                (id, library_id, provider, location, display_name, access_mode, availability, created_at, last_scan_at,
                 scan_filter, auto_scan_minutes, connection)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(root.id.to_string())
         .bind(root.library_id.to_string())
@@ -642,7 +670,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn list_storage_roots(&self, library: LibraryId) -> AppResult<Vec<StorageRoot>> {
-        let rows = sqlx::query("SELECT * FROM storage_roots WHERE library_id = ?1 ORDER BY created_at, id")
+        let rows = sqlx::query("SELECT * FROM storage_roots WHERE library_id = $1 ORDER BY created_at, id")
             .bind(library.to_string())
             .fetch_all(&self.pool)
             .await
@@ -651,7 +679,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn get_storage_root(&self, id: StorageRootId) -> AppResult<Option<StorageRoot>> {
-        let row = sqlx::query("SELECT * FROM storage_roots WHERE id = ?1")
+        let row = sqlx::query("SELECT * FROM storage_roots WHERE id = $1")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -660,7 +688,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn set_root_availability(&self, id: StorageRootId, availability: Availability) -> AppResult<()> {
-        sqlx::query("UPDATE storage_roots SET availability = ?2 WHERE id = ?1")
+        sqlx::query("UPDATE storage_roots SET availability = $2 WHERE id = $1")
             .bind(id.to_string())
             .bind(availability.as_str())
             .execute(&self.pool)
@@ -670,7 +698,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn set_root_scanned(&self, id: StorageRootId, at: OffsetDateTime) -> AppResult<()> {
-        sqlx::query("UPDATE storage_roots SET last_scan_at = ?2 WHERE id = ?1")
+        sqlx::query("UPDATE storage_roots SET last_scan_at = $2 WHERE id = $1")
             .bind(id.to_string())
             .bind(ts(at))
             .execute(&self.pool)
@@ -683,7 +711,7 @@ impl CatalogRepository for SqliteCatalog {
         let row = sqlx::query(
             "SELECT id, asset_id, size_bytes, modified_at_ns, content_sha256, presence, metadata_version,
                     sidecar_path, sidecar_size, sidecar_modified_ns, last_seen_job
-               FROM asset_locations WHERE storage_root_id = ?1 AND relative_path = ?2",
+               FROM asset_locations WHERE storage_root_id = $1 AND relative_path = $2",
         )
         .bind(root.to_string())
         .bind(path.as_str())
@@ -718,7 +746,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn insert_asset_with_location(&self, asset: &NewAsset, location: &NewLocation, job: JobId) -> AppResult<()> {
-        let mut tx = crate::convert::write_tx(&self.pool).await?;
+        let mut tx = super::convert::write_tx(&self.pool).await?;
         insert_asset_rows(&mut tx, asset, location, job).await?;
         tx.commit().await.map_err(db_err)?;
         Ok(())
@@ -742,13 +770,13 @@ impl CatalogRepository for SqliteCatalog {
         let m = metadata;
         let d = &m.descriptive;
         let (lat, lon) = gps(m);
-        let mut tx = crate::convert::write_tx(&self.pool).await?;
+        let mut tx = super::convert::write_tx(&self.pool).await?;
         let changed = sqlx::query(
             "UPDATE asset_locations
-                SET size_bytes = ?3, modified_at_ns = ?4, content_sha256 = ?5, presence = 'present',
-                    last_seen_job = ?6, updated_at = ?7, metadata_version = ?8,
-                    sidecar_path = ?9, sidecar_size = ?10, sidecar_modified_ns = ?11
-              WHERE id = ?1 AND asset_id = ?2",
+                SET size_bytes = $3, modified_at_ns = $4, content_sha256 = $5, presence = 'present',
+                    last_seen_job = $6, updated_at = $7, metadata_version = $8,
+                    sidecar_path = $9, sidecar_size = $10, sidecar_modified_ns = $11
+              WHERE id = $1 AND asset_id = $2",
         )
         .bind(location.to_string())
         .bind(asset.to_string())
@@ -770,14 +798,14 @@ impl CatalogRepository for SqliteCatalog {
         }
         sqlx::query(
             "UPDATE assets
-                SET kind = ?2, format = ?3, capture_local = ?4, capture_offset = ?5, capture_source = ?6,
-                    capture_sort = ?7, width = ?8, height = ?9, orientation = ?10, duration_ms = ?11,
-                    camera_make = ?12, camera_model = ?13, lens_model = ?14, gps_latitude = ?15,
-                    gps_longitude = ?16, video_codec = ?17, audio_codec = ?18,
-                    revision = revision + 1, updated_at = ?19,
-                    title = ?20, description = ?21, creator = ?22, copyright = ?23, keywords = ?24,
-                    file_rating = ?25, motion_video_bytes = ?26
-              WHERE id = ?1",
+                SET kind = $2, format = $3, capture_local = $4, capture_offset = $5, capture_source = $6,
+                    capture_sort = $7, width = $8, height = $9, orientation = $10, duration_ms = $11,
+                    camera_make = $12, camera_model = $13, lens_model = $14, gps_latitude = $15,
+                    gps_longitude = $16, video_codec = $17, audio_codec = $18,
+                    revision = revision + 1, updated_at = $19,
+                    title = $20, description = $21, creator = $22, copyright = $23, keywords = $24,
+                    file_rating = $25, motion_video_bytes = $26
+              WHERE id = $1",
         )
         .bind(asset.to_string())
         .bind(format.kind().as_str())
@@ -821,10 +849,10 @@ impl CatalogRepository for SqliteCatalog {
     ) -> AppResult<()> {
         sqlx::query(
             "UPDATE asset_locations
-                SET presence = 'present', last_seen_job = ?2, size_bytes = ?3, modified_at_ns = ?4,
-                    updated_at = CASE WHEN presence = 'present' AND size_bytes = ?3
-                                       AND modified_at_ns IS ?4 THEN updated_at ELSE ?5 END
-              WHERE id = ?1",
+                SET presence = 'present', last_seen_job = $2, size_bytes = $3, modified_at_ns = $4,
+                    updated_at = CASE WHEN presence = 'present' AND size_bytes = $3
+                                       AND modified_at_ns IS NOT DISTINCT FROM $4 THEN updated_at ELSE $5 END
+              WHERE id = $1",
         )
         .bind(location.to_string())
         .bind(job.to_string())
@@ -839,8 +867,8 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn mark_unseen_missing(&self, root: StorageRootId, job: JobId) -> AppResult<u64> {
         let result = sqlx::query(
-            "UPDATE asset_locations SET presence = 'missing', updated_at = ?3
-              WHERE storage_root_id = ?1 AND presence = 'present' AND last_seen_job IS NOT ?2",
+            "UPDATE asset_locations SET presence = 'missing', updated_at = $3
+              WHERE storage_root_id = $1 AND presence = 'present' AND last_seen_job IS DISTINCT FROM $2",
         )
         .bind(root.to_string())
         .bind(job.to_string())
@@ -870,7 +898,7 @@ impl CatalogRepository for SqliteCatalog {
         let mut query = match manual {
             // The album's items lead, so pages follow its position index.
             Some(album) => {
-                let mut q = QueryBuilder::<Sqlite>::new(asset_select!().replace(
+                let mut q = QueryBuilder::<Db>::new(asset_select!().replace(
                     "FROM assets a ",
                     ", i.position AS album_position FROM album_items i JOIN assets a ON a.id = i.asset_id ",
                 ));
@@ -879,7 +907,7 @@ impl CatalogRepository for SqliteCatalog {
                 q.push(" AND a.library_id = ");
                 q
             }
-            None => QueryBuilder::<Sqlite>::new(concat!(asset_select!(), "WHERE a.library_id = ")),
+            None => QueryBuilder::<Db>::new(concat!(asset_select!(), "WHERE a.library_id = ")),
         };
         query.push_bind(library.to_string());
         push_filter(&mut query, filter);
@@ -949,7 +977,7 @@ impl CatalogRepository for SqliteCatalog {
                 Some(self.library_days(library, filter).await?.iter().map(|d| d.count).sum())
             }
             PageStart::Beginning => {
-                let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
+                let mut count = QueryBuilder::<Db>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
                 count.push_bind(library.to_string());
                 push_filter(&mut count, filter);
                 let n: i64 = count.build_query_scalar().fetch_one(&self.pool).await.map_err(db_err)?;
@@ -973,12 +1001,12 @@ impl CatalogRepository for SqliteCatalog {
         let now = now();
         let library_id = library.to_string();
         let mut result = BatchUpdateResult::default();
-        let mut tx = crate::convert::write_tx(&self.pool).await?;
+        let mut tx = super::convert::write_tx(&self.pool).await?;
         // Tags to add exist once per library; created on first use.
         let mut add_ids = Vec::with_capacity(changes.add_tags.len());
         for tag in &changes.add_tags {
             sqlx::query(
-                "INSERT INTO tags (id, library_id, path, key, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO tags (id, library_id, path, key, created_at) VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (library_id, key) DO NOTHING",
             )
             .bind(TagId::new().to_string())
@@ -989,7 +1017,7 @@ impl CatalogRepository for SqliteCatalog {
             .execute(&mut *tx)
             .await
             .map_err(db_err)?;
-            let id: String = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = ?1 AND key = ?2")
+            let id: String = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = $1 AND key = $2")
                 .bind(&library_id)
                 .bind(tag.key())
                 .fetch_one(&mut *tx)
@@ -999,7 +1027,7 @@ impl CatalogRepository for SqliteCatalog {
         }
         let mut remove_ids = Vec::with_capacity(changes.remove_tags.len());
         for tag in &changes.remove_tags {
-            let id: Option<String> = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = ?1 AND key = ?2")
+            let id: Option<String> = sqlx::query_scalar("SELECT id FROM tags WHERE library_id = $1 AND key = $2")
                 .bind(&library_id)
                 .bind(tag.key())
                 .fetch_optional(&mut *tx)
@@ -1013,9 +1041,9 @@ impl CatalogRepository for SqliteCatalog {
             // that changed since the client read it (CAT-06).
             let updated = sqlx::query(
                 "UPDATE assets
-                    SET rating = COALESCE(?1, rating), favorite = COALESCE(?2, favorite),
-                        flag = COALESCE(?3, flag), revision = revision + 1, updated_at = ?4
-                  WHERE id = ?5 AND library_id = ?6 AND revision = ?7",
+                    SET rating = COALESCE($1, rating), favorite = COALESCE($2, favorite),
+                        flag = COALESCE($3, flag), revision = revision + 1, updated_at = $4
+                  WHERE id = $5 AND library_id = $6 AND revision = $7",
             )
             .bind(changes.rating.map(i64::from))
             .bind(changes.favorite)
@@ -1029,7 +1057,7 @@ impl CatalogRepository for SqliteCatalog {
             .map_err(db_err)?
             .rows_affected();
             let current: Option<i64> =
-                sqlx::query_scalar("SELECT revision FROM assets WHERE id = ?1 AND library_id = ?2")
+                sqlx::query_scalar("SELECT revision FROM assets WHERE id = $1 AND library_id = $2")
                     .bind(&id)
                     .bind(&library_id)
                     .fetch_optional(&mut *tx)
@@ -1048,7 +1076,7 @@ impl CatalogRepository for SqliteCatalog {
                 continue;
             }
             for tag in &add_ids {
-                sqlx::query("INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?1, ?2)")
+                sqlx::query("INSERT INTO asset_tags (asset_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
                     .bind(&id)
                     .bind(tag)
                     .execute(&mut *tx)
@@ -1056,7 +1084,7 @@ impl CatalogRepository for SqliteCatalog {
                     .map_err(db_err)?;
             }
             for tag in &remove_ids {
-                sqlx::query("DELETE FROM asset_tags WHERE asset_id = ?1 AND tag_id = ?2")
+                sqlx::query("DELETE FROM asset_tags WHERE asset_id = $1 AND tag_id = $2")
                     .bind(&id)
                     .bind(tag)
                     .execute(&mut *tx)
@@ -1067,7 +1095,7 @@ impl CatalogRepository for SqliteCatalog {
         }
         // Tags nobody carries any more disappear (their spelling is not kept).
         for tag in remove_ids.iter().chain(&add_ids) {
-            sqlx::query("DELETE FROM tags WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = ?1)")
+            sqlx::query("DELETE FROM tags WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = $1)")
                 .bind(tag)
                 .execute(&mut *tx)
                 .await
@@ -1078,14 +1106,14 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn organisation_snapshot(&self, library: LibraryId) -> AppResult<OrganisationSnapshot> {
-        crate::exports::organisation_snapshot(&self.pool, library).await
+        super::exports::organisation_snapshot(&self.pool, library).await
     }
     async fn list_tags(&self, library: LibraryId) -> AppResult<Vec<TagCount>> {
         let rows = sqlx::query(
             "SELECT t.path, COUNT(at.asset_id) AS n FROM tags t
                LEFT JOIN asset_tags at ON at.tag_id = t.id
-                AND at.asset_id NOT IN (SELECT x.id FROM assets x WHERE x.library_id = ?1 AND x.trashed_at IS NOT NULL)
-              WHERE t.library_id = ?1 GROUP BY t.id ORDER BY t.key",
+                AND at.asset_id NOT IN (SELECT x.id FROM assets x WHERE x.library_id = $1 AND x.trashed_at IS NOT NULL)
+              WHERE t.library_id = $1 GROUP BY t.id ORDER BY t.key",
         )
         .bind(library.to_string())
         .fetch_all(&self.pool)
@@ -1102,11 +1130,11 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn list_albums(&self, library: LibraryId) -> AppResult<Vec<Album>> {
-        crate::albums::list(&self.pool, library).await
+        super::albums::list(&self.pool, library).await
     }
 
     async fn get_album(&self, id: AlbumId) -> AppResult<Option<Album>> {
-        crate::albums::get_album(&self.pool, id).await
+        super::albums::get_album(&self.pool, id).await
     }
 
     async fn insert_album(
@@ -1116,23 +1144,23 @@ impl CatalogRepository for SqliteCatalog {
         kind: AlbumKind,
         name: &AlbumName,
     ) -> AppResult<AlbumId> {
-        crate::albums::insert(&self.pool, library, parent, kind, name).await
+        super::albums::insert(&self.pool, library, parent, kind, name).await
     }
 
     async fn update_album(&self, id: AlbumId, update: &AlbumUpdate) -> AppResult<()> {
-        crate::albums::update(&self.pool, id, update).await
+        super::albums::update(&self.pool, id, update).await
     }
 
     async fn delete_album(&self, id: AlbumId, revision: u64) -> AppResult<()> {
-        crate::albums::delete(&self.pool, id, revision).await
+        super::albums::delete(&self.pool, id, revision).await
     }
 
     async fn set_trashed(&self, library: LibraryId, ids: &[AssetId], at: Option<OffsetDateTime>) -> AppResult<u64> {
-        crate::trash::set_trashed(&self.pool, library, ids, at).await
+        super::trash::set_trashed(&self.pool, library, ids, at).await
     }
 
     async fn purge_trashed(&self, library: LibraryId, ids: &[AssetId]) -> AppResult<u64> {
-        crate::trash::purge(&self.pool, library, ids).await
+        super::trash::purge(&self.pool, library, ids).await
     }
 
     async fn trashed_assets(
@@ -1141,30 +1169,30 @@ impl CatalogRepository for SqliteCatalog {
         before: Option<OffsetDateTime>,
         limit: u32,
     ) -> AppResult<Vec<AssetId>> {
-        crate::trash::trashed(&self.pool, library, before, limit).await
+        super::trash::trashed(&self.pool, library, before, limit).await
     }
 
     async fn set_trash_retention(&self, library: LibraryId, days: u32) -> AppResult<()> {
-        crate::trash::set_retention(&self.pool, library, days).await
+        super::trash::set_retention(&self.pool, library, days).await
     }
 
     async fn find_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<Option<ExcludedFile>> {
-        crate::trash::find_exclusion(&self.pool, root, path).await
+        super::trash::find_exclusion(&self.pool, root, path).await
     }
 
     async fn remove_exclusion(&self, root: StorageRootId, path: &RelativeMediaPath) -> AppResult<()> {
-        crate::trash::remove_exclusion(&self.pool, root, path).await
+        super::trash::remove_exclusion(&self.pool, root, path).await
     }
 
     async fn edit_variants(&self, asset: AssetId) -> AppResult<Vec<imgstow_application::edit::EditVariant>> {
-        crate::edits::list(&self.pool, asset).await
+        super::edits::list(&self.pool, asset).await
     }
 
     async fn edit_variant(
         &self,
         variant: imgstow_domain::EditVariantId,
     ) -> AppResult<Option<imgstow_application::edit::EditVariant>> {
-        crate::edits::by_id(&self.pool, variant).await
+        super::edits::by_id(&self.pool, variant).await
     }
 
     async fn create_edit_variant(
@@ -1174,7 +1202,7 @@ impl CatalogRepository for SqliteCatalog {
         recipe: Option<&imgstow_domain::EditRecipe>,
         max_variants: usize,
     ) -> AppResult<imgstow_application::edit::EditVariant> {
-        crate::edits::create(&self.pool, asset, name, recipe, max_variants).await
+        super::edits::create(&self.pool, asset, name, recipe, max_variants).await
     }
 
     async fn save_edit(
@@ -1184,7 +1212,7 @@ impl CatalogRepository for SqliteCatalog {
         recipe: &imgstow_domain::EditRecipe,
         max_revisions: u32,
     ) -> AppResult<imgstow_application::edit::EditVariant> {
-        crate::edits::save(&self.pool, variant, revision, recipe, max_revisions).await
+        super::edits::save(&self.pool, variant, revision, recipe, max_revisions).await
     }
 
     async fn step_edit(
@@ -1193,7 +1221,7 @@ impl CatalogRepository for SqliteCatalog {
         revision: u64,
         step: imgstow_application::edit::EditStep,
     ) -> AppResult<imgstow_application::edit::EditVariant> {
-        crate::edits::step(&self.pool, variant, revision, step).await
+        super::edits::step(&self.pool, variant, revision, step).await
     }
 
     async fn rename_edit_variant(
@@ -1202,18 +1230,18 @@ impl CatalogRepository for SqliteCatalog {
         revision: u64,
         name: &str,
     ) -> AppResult<imgstow_application::edit::EditVariant> {
-        crate::edits::rename(&self.pool, variant, revision, name).await
+        super::edits::rename(&self.pool, variant, revision, name).await
     }
 
     async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId> {
-        crate::edits::delete(&self.pool, variant, revision).await
+        super::edits::delete(&self.pool, variant, revision).await
     }
 
     async fn edit_history(
         &self,
         variant: imgstow_domain::EditVariantId,
     ) -> AppResult<Vec<imgstow_application::edit::EditRevision>> {
-        crate::edits::history(&self.pool, variant).await
+        super::edits::history(&self.pool, variant).await
     }
 
     async fn pending_sidecars(
@@ -1236,9 +1264,9 @@ impl CatalogRepository for SqliteCatalog {
             if ids.is_empty() {
                 return Ok(Vec::new());
             }
-            sql.push_str(" AND l.asset_id IN (SELECT value FROM json_each(?2))");
+            sql.push_str(" AND l.asset_id IN (SELECT value FROM json_each($2))");
         }
-        sql.push_str(" LIMIT ?1");
+        sql.push_str(" LIMIT $1");
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(i64::from(limit));
         if let Some(ids) = assets {
             let json = serde_json::to_string(&ids.iter().map(ToString::to_string).collect::<Vec<_>>())
@@ -1261,7 +1289,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn finish_sidecar(&self, location: LocationId, revision: u64, error: Option<&str>) -> AppResult<()> {
-        sqlx::query("UPDATE asset_locations SET xmp_revision = ?2, xmp_error = ?3 WHERE id = ?1")
+        sqlx::query("UPDATE asset_locations SET xmp_revision = $2, xmp_error = $3 WHERE id = $1")
             .bind(location.to_string())
             .bind(count(revision))
             .bind(error)
@@ -1272,14 +1300,14 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn edit_presets(&self) -> AppResult<Vec<imgstow_application::preset::EditPreset>> {
-        crate::presets::list(&self.pool).await
+        super::presets::list(&self.pool).await
     }
 
     async fn edit_preset(
         &self,
         id: imgstow_domain::EditPresetId,
     ) -> AppResult<Option<imgstow_application::preset::EditPreset>> {
-        crate::presets::get_one(&self.pool, id).await
+        super::presets::get_one(&self.pool, id).await
     }
 
     async fn create_edit_preset(
@@ -1288,7 +1316,7 @@ impl CatalogRepository for SqliteCatalog {
         recipe: &imgstow_domain::EditRecipe,
         max_presets: usize,
     ) -> AppResult<imgstow_application::preset::EditPreset> {
-        crate::presets::create(&self.pool, name, recipe, max_presets).await
+        super::presets::create(&self.pool, name, recipe, max_presets).await
     }
 
     async fn update_edit_preset(
@@ -1298,20 +1326,20 @@ impl CatalogRepository for SqliteCatalog {
         name: Option<&str>,
         recipe: Option<&imgstow_domain::EditRecipe>,
     ) -> AppResult<imgstow_application::preset::EditPreset> {
-        crate::presets::update(&self.pool, id, revision, name, recipe).await
+        super::presets::update(&self.pool, id, revision, name, recipe).await
     }
 
     async fn delete_edit_preset(&self, id: imgstow_domain::EditPresetId, revision: u64) -> AppResult<()> {
-        crate::presets::delete(&self.pool, id, revision).await
+        super::presets::delete(&self.pool, id, revision).await
     }
 
     async fn map_clusters(&self, library: LibraryId, filter: &TimelineFilter, cell: f64) -> AppResult<Vec<MapCluster>> {
         // Cells are counted from the south-west corner of the world, so the
         // truncating cast is a floor. SQLite returns the bare `a.id` of the
         // row with the newest capture time for each cell.
-        let mut query = QueryBuilder::<Sqlite>::new(
+        let mut query = QueryBuilder::<Db>::new(
             "SELECT g.cy, g.cx, g.n, g.lat, g.lon, g.id,
-                    (SELECT CASE WHEN v.edited = 1 THEN v.id || '-' || v.revision END FROM edit_variants v
+                    (SELECT CASE WHEN v.edited = TRUE THEN v.id || '-' || v.revision END FROM edit_variants v
                       WHERE v.asset_id = g.id ORDER BY v.updated_at DESC, v.id DESC LIMIT 1)
                FROM (SELECT CAST((a.gps_latitude + 90.0) / ",
         );
@@ -1352,7 +1380,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn map_counts(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<(u64, u64)> {
-        let mut query = QueryBuilder::<Sqlite>::new(
+        let mut query = QueryBuilder::<Db>::new(
             "SELECT COALESCE(SUM(a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL), 0),
                     COALESCE(SUM(a.gps_latitude IS NULL OR a.gps_longitude IS NULL), 0)
                FROM assets a WHERE a.library_id = ",
@@ -1368,7 +1396,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn server_setting(&self, key: &str) -> AppResult<Option<String>> {
-        sqlx::query_scalar("SELECT value FROM server_settings WHERE key = ?1")
+        sqlx::query_scalar("SELECT value FROM server_settings WHERE key = $1")
             .bind(key)
             .fetch_optional(&self.pool)
             .await
@@ -1377,7 +1405,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn put_server_setting(&self, key: &str, value: &str) -> AppResult<()> {
         sqlx::query(
-            "INSERT INTO server_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+            "INSERT INTO server_settings (key, value, updated_at) VALUES ($1, $2, $3)
              ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
         )
         .bind(key)
@@ -1390,7 +1418,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn unhashed_photos(&self, from: &str, limit: u32) -> AppResult<Vec<UnhashedPhoto>> {
-        crate::similar::unhashed(&self.pool, from, limit).await
+        super::similar::unhashed(&self.pool, from, limit).await
     }
     async fn put_perceptual_hash(
         &self,
@@ -1399,22 +1427,22 @@ impl CatalogRepository for SqliteCatalog {
         result: Result<u64, &str>,
         generator: &str,
     ) -> AppResult<()> {
-        crate::similar::put(&self.pool, library, sha256, result, generator).await
+        super::similar::put(&self.pool, library, sha256, result, generator).await
     }
     async fn similar_candidates(&self, library: LibraryId) -> AppResult<Vec<SimilarCandidate>> {
-        crate::similar::candidates(&self.pool, library).await
+        super::similar::candidates(&self.pool, library).await
     }
     async fn similar_progress(&self, library: LibraryId) -> AppResult<SimilarProgress> {
-        crate::similar::progress(&self.pool, library).await
+        super::similar::progress(&self.pool, library).await
     }
     async fn similar_ignored(&self, library: LibraryId) -> AppResult<std::collections::HashSet<String>> {
-        crate::similar::ignored(&self.pool, library).await
+        super::similar::ignored(&self.pool, library).await
     }
     async fn set_similar_ignored(&self, library: LibraryId, contents: &[String], ignored: bool) -> AppResult<()> {
-        crate::similar::set_ignored(&self.pool, library, contents, ignored).await
+        super::similar::set_ignored(&self.pool, library, contents, ignored).await
     }
     async fn duplicate_summary(&self, library: LibraryId) -> AppResult<DuplicateSummary> {
-        crate::duplicates::summary(&self.pool, library).await
+        super::duplicates::summary(&self.pool, library).await
     }
     async fn duplicate_groups(
         &self,
@@ -1423,10 +1451,10 @@ impl CatalogRepository for SqliteCatalog {
         limit: u32,
         ignored: bool,
     ) -> AppResult<Vec<DuplicateKey>> {
-        crate::duplicates::groups(&self.pool, library, after, limit, ignored).await
+        super::duplicates::groups(&self.pool, library, after, limit, ignored).await
     }
     async fn set_duplicate_ignored(&self, library: LibraryId, sha256: &str, ignored: bool) -> AppResult<()> {
-        crate::duplicates::set_ignored(&self.pool, library, sha256, ignored).await
+        super::duplicates::set_ignored(&self.pool, library, sha256, ignored).await
     }
     async fn resolve_duplicates(
         &self,
@@ -1437,26 +1465,26 @@ impl CatalogRepository for SqliteCatalog {
         merge: bool,
         at: OffsetDateTime,
     ) -> AppResult<u64> {
-        crate::duplicates::resolve(&self.pool, library, sha256, keep, trash, merge, at).await
+        super::duplicates::resolve(&self.pool, library, sha256, keep, trash, merge, at).await
     }
 
     async fn insert_export(&self, export: &Export) -> AppResult<()> {
-        crate::exports::insert(&self.pool, export).await
+        super::exports::insert(&self.pool, export).await
     }
     async fn get_export(&self, id: ExportId) -> AppResult<Option<Export>> {
-        crate::exports::get_one(&self.pool, id).await
+        super::exports::get_one(&self.pool, id).await
     }
     async fn list_exports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Export>> {
-        crate::exports::list(&self.pool, library, limit).await
+        super::exports::list(&self.pool, library, limit).await
     }
     async fn exports_with_status(&self, status: ExportStatus) -> AppResult<Vec<Export>> {
-        crate::exports::with_status(&self.pool, status).await
+        super::exports::with_status(&self.pool, status).await
     }
     async fn update_export(&self, export: &Export) -> AppResult<()> {
-        crate::exports::update(&self.pool, export).await
+        super::exports::update(&self.pool, export).await
     }
     async fn count_export_assets(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
-        crate::exports::count_assets(&self.pool, library, include_trashed).await
+        super::exports::count_assets(&self.pool, library, include_trashed).await
     }
     async fn export_assets(
         &self,
@@ -1465,20 +1493,20 @@ impl CatalogRepository for SqliteCatalog {
         after: Option<AssetId>,
         limit: u32,
     ) -> AppResult<Vec<ExportAssetRow>> {
-        crate::exports::assets(&self.pool, library, include_trashed, after, limit).await
+        super::exports::assets(&self.pool, library, include_trashed, after, limit).await
     }
 
     async fn insert_import(&self, import: &Import) -> AppResult<()> {
-        crate::imports::insert(&self.pool, import).await
+        super::imports::insert(&self.pool, import).await
     }
     async fn get_import(&self, id: ImportId) -> AppResult<Option<Import>> {
-        crate::imports::get_import(&self.pool, id).await
+        super::imports::get_import(&self.pool, id).await
     }
     async fn list_imports(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Import>> {
-        crate::imports::list(&self.pool, library, limit).await
+        super::imports::list(&self.pool, library, limit).await
     }
     async fn imports_with_status(&self, status: &[ImportStatus]) -> AppResult<Vec<Import>> {
-        crate::imports::with_status(&self.pool, status).await
+        super::imports::with_status(&self.pool, status).await
     }
     async fn set_import_status(
         &self,
@@ -1488,13 +1516,13 @@ impl CatalogRepository for SqliteCatalog {
         copy_job: Option<JobId>,
         message: Option<&str>,
     ) -> AppResult<()> {
-        crate::imports::set_status(&self.pool, id, status, plan_job, copy_job, message).await
+        super::imports::set_status(&self.pool, id, status, plan_job, copy_job, message).await
     }
     async fn clear_import_items(&self, id: ImportId) -> AppResult<()> {
-        crate::imports::clear_items(&self.pool, id).await
+        super::imports::clear_items(&self.pool, id).await
     }
     async fn insert_import_items(&self, id: ImportId, items: &[NewImportItem]) -> AppResult<()> {
-        crate::imports::insert_items(&self.pool, id, items).await
+        super::imports::insert_items(&self.pool, id, items).await
     }
     async fn list_import_items(
         &self,
@@ -1503,10 +1531,10 @@ impl CatalogRepository for SqliteCatalog {
         after: Option<u64>,
         limit: u32,
     ) -> AppResult<Vec<ImportItem>> {
-        crate::imports::list_items(&self.pool, id, action, after, limit).await
+        super::imports::list_items(&self.pool, id, action, after, limit).await
     }
     async fn pending_import_items(&self, id: ImportId, after: Option<u64>, limit: u32) -> AppResult<Vec<JournalItem>> {
-        crate::imports::pending_items(&self.pool, id, after, limit).await
+        super::imports::pending_items(&self.pool, id, after, limit).await
     }
     async fn set_import_item_state(
         &self,
@@ -1515,13 +1543,13 @@ impl CatalogRepository for SqliteCatalog {
         state: ImportItemState,
         message: Option<&str>,
     ) -> AppResult<()> {
-        crate::imports::set_item_state(&self.pool, id, seq, state, message).await
+        super::imports::set_item_state(&self.pool, id, seq, state, message).await
     }
     async fn retarget_import_item(&self, id: ImportId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
-        crate::imports::retarget(&self.pool, id, seq, target).await
+        super::imports::retarget(&self.pool, id, seq, target).await
     }
     async fn skip_import_item(&self, id: ImportId, seq: u64, duplicate_of: AssetId) -> AppResult<()> {
-        crate::imports::skip(&self.pool, id, seq, duplicate_of).await
+        super::imports::skip(&self.pool, id, seq, duplicate_of).await
     }
     async fn commit_import_item(
         &self,
@@ -1531,13 +1559,13 @@ impl CatalogRepository for SqliteCatalog {
         location: &NewLocation,
         job: JobId,
     ) -> AppResult<()> {
-        crate::imports::commit_item(&self.pool, id, seq, asset, location, job).await
+        super::imports::commit_item(&self.pool, id, seq, asset, location, job).await
     }
     async fn import_summary(&self, id: ImportId) -> AppResult<ImportSummary> {
-        crate::imports::summary(&self.pool, id).await
+        super::imports::summary(&self.pool, id).await
     }
     async fn asset_with_content(&self, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>> {
-        crate::imports::asset_with_content(&self.pool, library, sha256).await
+        super::imports::asset_with_content(&self.pool, library, sha256).await
     }
     async fn target_taken(
         &self,
@@ -1545,34 +1573,34 @@ impl CatalogRepository for SqliteCatalog {
         path: &RelativeMediaPath,
         except: Option<ImportId>,
     ) -> AppResult<bool> {
-        crate::imports::target_taken(&self.pool, root, path, except).await
+        super::imports::target_taken(&self.pool, root, path, except).await
     }
 
     async fn set_import_media_root(&self, id: ImportId, root: &str) -> AppResult<()> {
-        crate::imports::set_media_root(&self.pool, id, root).await
+        super::imports::set_media_root(&self.pool, id, root).await
     }
     async fn set_import_trashed(&self, id: ImportId, trashed: u64) -> AppResult<()> {
-        crate::imports::set_trashed(&self.pool, id, trashed).await
+        super::imports::set_trashed(&self.pool, id, trashed).await
     }
     async fn insert_import_takeout(
         &self,
         id: ImportId,
         items: &[imgstow_application::takeout::TakeoutItem],
     ) -> AppResult<()> {
-        crate::imports::insert_takeout(&self.pool, id, items).await
+        super::imports::insert_takeout(&self.pool, id, items).await
     }
     async fn import_takeout_item(
         &self,
         id: ImportId,
         seq: u64,
     ) -> AppResult<Option<imgstow_application::takeout::TakeoutItem>> {
-        crate::imports::takeout_item(&self.pool, id, seq).await
+        super::imports::takeout_item(&self.pool, id, seq).await
     }
     async fn import_takeout_effects(
         &self,
         id: ImportId,
     ) -> AppResult<Vec<imgstow_application::takeout::TakeoutEffect>> {
-        crate::imports::takeout_effects(&self.pool, id).await
+        super::imports::takeout_effects(&self.pool, id).await
     }
     async fn set_offline_pins(
         &self,
@@ -1581,34 +1609,34 @@ impl CatalogRepository for SqliteCatalog {
         albums: &[AlbumId],
         pinned: bool,
     ) -> AppResult<()> {
-        crate::offline::set_pins(&self.pool, library, assets, albums, pinned).await
+        super::offline::set_pins(&self.pool, library, assets, albums, pinned).await
     }
     async fn offline_wanted(
         &self,
         library: Option<LibraryId>,
     ) -> AppResult<Vec<imgstow_application::offline::OfflineWanted>> {
-        crate::offline::wanted(&self.pool, library).await
+        super::offline::wanted(&self.pool, library).await
     }
     async fn pinned_albums(&self, library: LibraryId) -> AppResult<Vec<AlbumId>> {
-        crate::offline::pinned_albums(&self.pool, library).await
+        super::offline::pinned_albums(&self.pool, library).await
     }
     async fn libraries_with_pins(&self) -> AppResult<Vec<LibraryId>> {
-        crate::offline::libraries_with_pins(&self.pool).await
+        super::offline::libraries_with_pins(&self.pool).await
     }
     async fn offline_state(&self, asset: AssetId) -> AppResult<imgstow_application::offline::OfflineState> {
-        crate::offline::state(&self.pool, asset).await
+        super::offline::state(&self.pool, asset).await
     }
     async fn offline_original(&self, asset: AssetId) -> AppResult<Option<(LibraryId, String, MediaFormat)>> {
-        crate::offline::original(&self.pool, asset).await
+        super::offline::original(&self.pool, asset).await
     }
     async fn record_offline_copy(&self, sha256: &str, size_bytes: u64) -> AppResult<()> {
-        crate::offline::record(&self.pool, sha256, size_bytes).await
+        super::offline::record(&self.pool, sha256, size_bytes).await
     }
     async fn forget_offline_copy(&self, sha256: &str) -> AppResult<()> {
-        crate::offline::forget(&self.pool, sha256).await
+        super::offline::forget(&self.pool, sha256).await
     }
     async fn offline_copies(&self) -> AppResult<Vec<String>> {
-        crate::offline::copies(&self.pool).await
+        super::offline::copies(&self.pool).await
     }
     async fn transfer_sources(
         &self,
@@ -1617,30 +1645,30 @@ impl CatalogRepository for SqliteCatalog {
         assets: Option<&[AssetId]>,
         from_root: Option<StorageRootId>,
     ) -> AppResult<Vec<imgstow_application::transfer::TransferSource>> {
-        crate::transfers::sources(&self.pool, library, target, assets, from_root).await
+        super::transfers::sources(&self.pool, library, target, assets, from_root).await
     }
     async fn insert_transfer(
         &self,
         transfer: &imgstow_application::transfer::Transfer,
         items: &[imgstow_application::transfer::TransferItem],
     ) -> AppResult<()> {
-        crate::transfers::insert(&self.pool, transfer, items).await
+        super::transfers::insert(&self.pool, transfer, items).await
     }
     async fn get_transfer(&self, id: TransferId) -> AppResult<Option<imgstow_application::transfer::Transfer>> {
-        crate::transfers::get_one(&self.pool, id).await
+        super::transfers::get_one(&self.pool, id).await
     }
     async fn list_transfers(
         &self,
         library: LibraryId,
         limit: u32,
     ) -> AppResult<Vec<imgstow_application::transfer::Transfer>> {
-        crate::transfers::list(&self.pool, library, limit).await
+        super::transfers::list(&self.pool, library, limit).await
     }
     async fn transfers_with_status(
         &self,
         status: imgstow_application::transfer::TransferStatus,
     ) -> AppResult<Vec<imgstow_application::transfer::Transfer>> {
-        crate::transfers::with_status(&self.pool, status).await
+        super::transfers::with_status(&self.pool, status).await
     }
     async fn set_transfer_status(
         &self,
@@ -1649,7 +1677,7 @@ impl CatalogRepository for SqliteCatalog {
         job: Option<JobId>,
         message: Option<&str>,
     ) -> AppResult<()> {
-        crate::transfers::set_status(&self.pool, id, status, job, message).await
+        super::transfers::set_status(&self.pool, id, status, job, message).await
     }
     async fn pending_transfer_items(
         &self,
@@ -1657,7 +1685,7 @@ impl CatalogRepository for SqliteCatalog {
         after: Option<u64>,
         limit: u32,
     ) -> AppResult<Vec<imgstow_application::transfer::TransferItem>> {
-        crate::transfers::pending_items(&self.pool, id, after, limit).await
+        super::transfers::pending_items(&self.pool, id, after, limit).await
     }
     async fn set_transfer_item_state(
         &self,
@@ -1666,10 +1694,10 @@ impl CatalogRepository for SqliteCatalog {
         state: imgstow_application::transfer::TransferItemState,
         message: Option<&str>,
     ) -> AppResult<()> {
-        crate::transfers::set_item_state(&self.pool, id, seq, state, message).await
+        super::transfers::set_item_state(&self.pool, id, seq, state, message).await
     }
     async fn retarget_transfer_item(&self, id: TransferId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
-        crate::transfers::retarget_item(&self.pool, id, seq, target).await
+        super::transfers::retarget_item(&self.pool, id, seq, target).await
     }
     async fn commit_transfer_item(
         &self,
@@ -1678,18 +1706,18 @@ impl CatalogRepository for SqliteCatalog {
         location: &NewLocation,
         job: JobId,
     ) -> AppResult<()> {
-        crate::transfers::commit_item(&self.pool, id, seq, location, job).await
+        super::transfers::commit_item(&self.pool, id, seq, location, job).await
     }
     async fn clean_transfer_item(&self, id: TransferId, seq: u64, source: LocationId) -> AppResult<()> {
-        crate::transfers::clean_item(&self.pool, id, seq, source).await
+        super::transfers::clean_item(&self.pool, id, seq, source).await
     }
 
     async fn list_smart_albums(&self, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
-        crate::smart::list(&self.pool, library).await
+        super::smart::list(&self.pool, library).await
     }
 
     async fn get_smart_album(&self, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>> {
-        crate::smart::get_smart(&self.pool, id).await
+        super::smart::get_smart(&self.pool, id).await
     }
 
     async fn insert_smart_album(
@@ -1698,19 +1726,19 @@ impl CatalogRepository for SqliteCatalog {
         name: &AlbumName,
         rule: &SmartRule,
     ) -> AppResult<SmartAlbumId> {
-        crate::smart::insert(&self.pool, library, name, rule).await
+        super::smart::insert(&self.pool, library, name, rule).await
     }
 
     async fn update_smart_album(&self, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()> {
-        crate::smart::update(&self.pool, id, update).await
+        super::smart::update(&self.pool, id, update).await
     }
 
     async fn delete_smart_album(&self, id: SmartAlbumId, revision: u64) -> AppResult<()> {
-        crate::smart::delete(&self.pool, id, revision).await
+        super::smart::delete(&self.pool, id, revision).await
     }
 
     async fn facets(&self, library: LibraryId, limit: u32) -> AppResult<Facets> {
-        crate::smart::facets(&self.pool, library, limit).await
+        super::smart::facets(&self.pool, library, limit).await
     }
 
     async fn album_orders(
@@ -1718,11 +1746,11 @@ impl CatalogRepository for SqliteCatalog {
         library: LibraryId,
         include_trashed: bool,
     ) -> AppResult<std::collections::HashMap<AlbumId, Vec<AssetId>>> {
-        crate::albums::orders(&self.pool, library, include_trashed).await
+        super::albums::orders(&self.pool, library, include_trashed).await
     }
 
     async fn reorder_album_items(&self, id: AlbumId, change: &AlbumReorder) -> AppResult<u64> {
-        crate::albums::reorder(&self.pool, id, change).await
+        super::albums::reorder(&self.pool, id, change).await
     }
 
     async fn change_album_items(
@@ -1732,7 +1760,7 @@ impl CatalogRepository for SqliteCatalog {
         add: &[AssetId],
         remove: &[AssetId],
     ) -> AppResult<AlbumItemsResult> {
-        crate::albums::change_items(&self.pool, library, album, add, remove).await
+        super::albums::change_items(&self.pool, library, album, add, remove).await
     }
 
     async fn timeline_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
@@ -1741,7 +1769,7 @@ impl CatalogRepository for SqliteCatalog {
         }
         if filter.order == TimelineOrder::Manual {
             // One group without a date: the album in its own order.
-            let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
+            let mut count = QueryBuilder::<Db>::new("SELECT COUNT(*) FROM assets a WHERE a.library_id = ");
             count.push_bind(library.to_string());
             push_filter(&mut count, filter);
             let n: i64 = count.build_query_scalar().fetch_one(&self.pool).await.map_err(db_err)?;
@@ -1755,7 +1783,7 @@ impl CatalogRepository for SqliteCatalog {
                 }]
             });
         }
-        let mut query = QueryBuilder::<Sqlite>::new(
+        let mut query = QueryBuilder::<Db>::new(
             "SELECT substr(a.capture_local, 1, 10) AS day, COUNT(*) AS n FROM assets a WHERE a.library_id = ",
         );
         query.push_bind(library.to_string());
@@ -1778,9 +1806,9 @@ impl CatalogRepository for SqliteCatalog {
     async fn folder_counts(&self, root: StorageRootId) -> AppResult<Vec<FolderCount>> {
         let rows = sqlx::query(
             "SELECT parent_path, COUNT(*) AS n FROM asset_locations
-              WHERE storage_root_id = ?1 AND presence = 'present'
+              WHERE storage_root_id = $1 AND presence = 'present'
                 AND asset_id NOT IN (SELECT x.id FROM assets x
-                  WHERE x.library_id = (SELECT library_id FROM storage_roots WHERE id = ?1)
+                  WHERE x.library_id = (SELECT library_id FROM storage_roots WHERE id = $1)
                     AND (x.trashed_at IS NOT NULL OR x.paired_photo_id IS NOT NULL))
               GROUP BY parent_path",
         )
@@ -1799,7 +1827,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn get_asset(&self, id: AssetId) -> AppResult<Option<AssetDetail>> {
-        let Some(row) = sqlx::query(concat!(asset_select!(), "WHERE a.id = ?1"))
+        let Some(row) = sqlx::query(concat!(asset_select!(), "WHERE a.id = $1"))
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -1818,7 +1846,7 @@ impl CatalogRepository for SqliteCatalog {
                     l.xmp_error
                FROM asset_locations l JOIN storage_roots r ON r.id = l.storage_root_id
                JOIN assets a ON a.id = l.asset_id
-              WHERE l.asset_id = ?1
+              WHERE l.asset_id = $1
               ORDER BY (l.presence = 'present') DESC, l.id",
         )
         .bind(id.to_string())
@@ -1852,7 +1880,7 @@ impl CatalogRepository for SqliteCatalog {
             .collect::<AppResult<Vec<_>>>()?;
         let tags: Vec<String> = sqlx::query_scalar(
             "SELECT t.path FROM asset_tags at JOIN tags t ON t.id = at.tag_id
-              WHERE at.asset_id = ?1 ORDER BY t.key",
+              WHERE at.asset_id = $1 ORDER BY t.key",
         )
         .bind(id.to_string())
         .fetch_all(&self.pool)
@@ -1884,7 +1912,7 @@ impl CatalogRepository for SqliteCatalog {
                 .transpose()?,
             locations,
             tags,
-            albums: crate::albums::albums_of(&self.pool, id).await?,
+            albums: super::albums::albums_of(&self.pool, id).await?,
             offline: Default::default(),
         }))
     }
@@ -1898,7 +1926,7 @@ impl CatalogRepository for SqliteCatalog {
                FROM asset_locations l
                JOIN storage_roots r ON r.id = l.storage_root_id
                JOIN assets a ON a.id = l.asset_id
-              WHERE l.asset_id = ?1 AND l.presence = 'present' AND r.availability <> 'offline'
+              WHERE l.asset_id = $1 AND l.presence = 'present' AND r.availability <> 'offline'
               ORDER BY (r.availability = 'online') DESC, (r.provider = 'filesystem') DESC, l.id LIMIT 1",
         )
         .bind(asset.to_string())
@@ -1921,7 +1949,7 @@ impl CatalogRepository for SqliteCatalog {
             "INSERT INTO jobs
                (id, kind, library_id, storage_root_id, status, discovered, processed, added, updated, unchanged,
                 missing, error_count, warning_count, message, created_at, finished_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
         )
         .bind(job.id.to_string())
         .bind(job.kind.as_str())
@@ -1947,13 +1975,17 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn update_job_progress(&self, id: JobId, progress: &JobProgress) -> AppResult<()> {
         // Issue counters are also incremented by `add_job_issue`; never lower them.
-        sqlx::query(
+        sqlx::query(concat!(
             "UPDATE jobs
                 SET status = CASE WHEN status = 'queued' THEN 'running' ELSE status END,
-                    discovered = ?2, processed = ?3, added = ?4, updated = ?5, unchanged = ?6, missing = ?7,
-                    error_count = MAX(error_count, ?8), warning_count = MAX(warning_count, ?9)
-              WHERE id = ?1 AND status IN ('queued', 'running')",
-        )
+                    discovered = $2, processed = $3, added = $4, updated = $5, unchanged = $6, missing = $7,
+                    error_count = ",
+            greatest!(),
+            "(error_count, $8), warning_count = ",
+            greatest!(),
+            "(warning_count, $9)
+              WHERE id = $1 AND status IN ('queued', 'running')",
+        ))
         .bind(id.to_string())
         .bind(count(progress.discovered))
         .bind(count(progress.processed))
@@ -1982,13 +2014,17 @@ impl CatalogRepository for SqliteCatalog {
                 status.as_str()
             )));
         }
-        let changed = sqlx::query(
+        let changed = sqlx::query(concat!(
             "UPDATE jobs
-                SET status = ?2, discovered = ?3, processed = ?4, added = ?5, updated = ?6, unchanged = ?7,
-                    missing = ?8, error_count = MAX(error_count, ?9), warning_count = MAX(warning_count, ?10),
-                    message = ?11, finished_at = ?12
-              WHERE id = ?1 AND status IN ('queued', 'running')",
-        )
+                SET status = $2, discovered = $3, processed = $4, added = $5, updated = $6, unchanged = $7,
+                    missing = $8, error_count = ",
+            greatest!(),
+            "(error_count, $9), warning_count = ",
+            greatest!(),
+            "(warning_count, $10),
+                    message = $11, finished_at = $12
+              WHERE id = $1 AND status IN ('queued', 'running')",
+        ))
         .bind(id.to_string())
         .bind(status.as_str())
         .bind(count(progress.discovered))
@@ -2012,8 +2048,8 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn add_job_issue(&self, id: JobId, severity: IssueSeverity, item: &str, message: &str) -> AppResult<()> {
-        let mut tx = crate::convert::write_tx(&self.pool).await?;
-        sqlx::query("INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+        let mut tx = super::convert::write_tx(&self.pool).await?;
+        sqlx::query("INSERT INTO job_issues (job_id, severity, item, message, created_at) VALUES ($1, $2, $3, $4, $5)")
             .bind(id.to_string())
             .bind(severity.as_str())
             .bind(item)
@@ -2023,8 +2059,8 @@ impl CatalogRepository for SqliteCatalog {
             .await
             .map_err(db_err)?;
         let query = match severity {
-            IssueSeverity::Warning => "UPDATE jobs SET warning_count = warning_count + 1 WHERE id = ?1",
-            IssueSeverity::Error => "UPDATE jobs SET error_count = error_count + 1 WHERE id = ?1",
+            IssueSeverity::Warning => "UPDATE jobs SET warning_count = warning_count + 1 WHERE id = $1",
+            IssueSeverity::Error => "UPDATE jobs SET error_count = error_count + 1 WHERE id = $1",
         };
         sqlx::query(query)
             .bind(id.to_string())
@@ -2036,7 +2072,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn get_job(&self, id: JobId) -> AppResult<Option<Job>> {
-        let row = sqlx::query("SELECT * FROM jobs WHERE id = ?1")
+        let row = sqlx::query("SELECT * FROM jobs WHERE id = $1")
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -2045,7 +2081,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn list_job_issues(&self, id: JobId, limit: u32) -> AppResult<Vec<JobItemIssue>> {
-        let rows = sqlx::query("SELECT severity, item, message FROM job_issues WHERE job_id = ?1 ORDER BY id LIMIT ?2")
+        let rows = sqlx::query("SELECT severity, item, message FROM job_issues WHERE job_id = $1 ORDER BY id LIMIT $2")
             .bind(id.to_string())
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
@@ -2063,7 +2099,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn list_jobs(&self, library: LibraryId, limit: u32) -> AppResult<Vec<Job>> {
-        let rows = sqlx::query("SELECT * FROM jobs WHERE library_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2")
+        let rows = sqlx::query("SELECT * FROM jobs WHERE library_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2")
             .bind(library.to_string())
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
@@ -2073,7 +2109,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn set_scan_filter(&self, root: StorageRootId, filter: &imgstow_domain::ScanFilter) -> AppResult<()> {
-        let changed = sqlx::query("UPDATE storage_roots SET scan_filter = ?2 WHERE id = ?1")
+        let changed = sqlx::query("UPDATE storage_roots SET scan_filter = $2 WHERE id = $1")
             .bind(root.to_string())
             .bind(filter_json(filter)?)
             .execute(&self.pool)
@@ -2087,7 +2123,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn set_auto_scan(&self, root: StorageRootId, minutes: Option<u32>) -> AppResult<()> {
-        let changed = sqlx::query("UPDATE storage_roots SET auto_scan_minutes = ?2 WHERE id = ?1")
+        let changed = sqlx::query("UPDATE storage_roots SET auto_scan_minutes = $2 WHERE id = $1")
             .bind(root.to_string())
             .bind(minutes.map(i64::from))
             .execute(&self.pool)
@@ -2110,23 +2146,23 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn managed_copies(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<Vec<ManagedCopy>> {
-        crate::trash::managed_copies(&self.pool, library, ids).await
+        super::trash::managed_copies(&self.pool, library, ids).await
     }
 
     async fn purge_preview(&self, library: LibraryId, ids: Option<&[AssetId]>) -> AppResult<PurgePreview> {
-        crate::trash::purge_preview(&self.pool, library, ids).await
+        super::trash::purge_preview(&self.pool, library, ids).await
     }
 
     async fn plan_file_deletions(&self, library: LibraryId, copies: &[ManagedCopy]) -> AppResult<Vec<i64>> {
-        crate::trash::plan_file_deletions(&self.pool, library, copies).await
+        super::trash::plan_file_deletions(&self.pool, library, copies).await
     }
 
     async fn finish_file_deletion(&self, id: i64, state: &str, message: Option<&str>) -> AppResult<()> {
-        crate::trash::finish_file_deletion(&self.pool, id, state, message).await
+        super::trash::finish_file_deletion(&self.pool, id, state, message).await
     }
 
     async fn root_files(&self, root: StorageRootId, after: Option<&str>, limit: u32) -> AppResult<Vec<CatalogedFile>> {
-        crate::integrity::root_files(&self.pool, root, after, limit).await
+        super::integrity::root_files(&self.pool, root, after, limit).await
     }
 
     async fn other_copy(
@@ -2135,31 +2171,31 @@ impl CatalogRepository for SqliteCatalog {
         sha256: &str,
         except: LocationId,
     ) -> AppResult<Option<(String, String)>> {
-        crate::integrity::other_copy(&self.pool, library, sha256, except).await
+        super::integrity::other_copy(&self.pool, library, sha256, except).await
     }
 
     async fn insert_findings(&self, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()> {
-        crate::integrity::insert_findings(&self.pool, job, findings).await
+        super::integrity::insert_findings(&self.pool, job, findings).await
     }
 
     async fn findings(&self, job: JobId, kind: Option<FindingKind>, limit: u32) -> AppResult<Vec<IntegrityFinding>> {
-        crate::integrity::findings(&self.pool, job, kind, limit).await
+        super::integrity::findings(&self.pool, job, kind, limit).await
     }
 
     async fn finding_counts(&self, job: JobId) -> AppResult<Vec<FindingCount>> {
-        crate::integrity::finding_counts(&self.pool, job).await
+        super::integrity::finding_counts(&self.pool, job).await
     }
 
     async fn quick_check(&self) -> AppResult<Vec<String>> {
-        crate::integrity::quick_check(&self.pool).await
+        Catalog::quick_check(self).await
     }
 
     async fn file_deletions(&self, library: LibraryId, limit: u32) -> AppResult<Vec<FileDeletionEntry>> {
-        crate::trash::file_deletions(&self.pool, library, limit).await
+        super::trash::file_deletions(&self.pool, library, limit).await
     }
 
     async fn close_open_file_deletions(&self, message: &str) -> AppResult<u64> {
-        crate::trash::close_open_file_deletions(&self.pool, message).await
+        super::trash::close_open_file_deletions(&self.pool, message).await
     }
 
     async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
@@ -2167,7 +2203,7 @@ impl CatalogRepository for SqliteCatalog {
             "SELECT COALESCE(SUM(size), 0) FROM (
                 SELECT MAX(l.size_bytes) AS size
                   FROM assets a JOIN asset_locations l ON l.asset_id = a.id
-                 WHERE a.library_id = ?1 AND (?2 OR a.trashed_at IS NULL) AND l.presence = 'present'
+                 WHERE a.library_id = $1 AND ($2 OR a.trashed_at IS NULL) AND l.presence = 'present'
                  GROUP BY a.id)",
         )
         .bind(library.to_string())
@@ -2180,7 +2216,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn latest_scan_job(&self, root: StorageRootId) -> AppResult<Option<Job>> {
         let row = sqlx::query(
-            "SELECT * FROM jobs WHERE storage_root_id = ?1 AND kind = 'scan' ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SELECT * FROM jobs WHERE storage_root_id = $1 AND kind = 'scan' ORDER BY created_at DESC, id DESC LIMIT 1",
         )
         .bind(root.to_string())
         .fetch_optional(&self.pool)
@@ -2190,7 +2226,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn close_paused_job(&self, id: JobId, message: &str) -> AppResult<()> {
-        sqlx::query("UPDATE jobs SET status = 'cancelled', message = ?2 WHERE id = ?1 AND status = 'paused'")
+        sqlx::query("UPDATE jobs SET status = 'cancelled', message = $2 WHERE id = $1 AND status = 'paused'")
             .bind(id.to_string())
             .bind(message)
             .execute(&self.pool)
@@ -2202,7 +2238,7 @@ impl CatalogRepository for SqliteCatalog {
     async fn reopen_job(&self, id: JobId) -> AppResult<()> {
         let changed = sqlx::query(
             "UPDATE jobs SET status = 'running', finished_at = NULL, message = NULL
-              WHERE id = ?1 AND status IN ('paused', 'interrupted')",
+              WHERE id = $1 AND status IN ('paused', 'interrupted')",
         )
         .bind(id.to_string())
         .execute(&self.pool)
@@ -2220,7 +2256,7 @@ impl CatalogRepository for SqliteCatalog {
     async fn unseen_locations(&self, root: StorageRootId, job: JobId) -> AppResult<Vec<(LocationId, String)>> {
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT id, relative_path FROM asset_locations
-              WHERE storage_root_id = ?1 AND presence = 'present' AND last_seen_job IS NOT ?2",
+              WHERE storage_root_id = $1 AND presence = 'present' AND last_seen_job IS DISTINCT FROM $2",
         )
         .bind(root.to_string())
         .bind(job.to_string())
@@ -2234,11 +2270,11 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn mark_locations_missing(&self, ids: &[LocationId]) -> AppResult<u64> {
         let now = now();
-        let mut tx = crate::convert::write_tx(&self.pool).await?;
+        let mut tx = super::convert::write_tx(&self.pool).await?;
         let mut changed = 0;
         for id in ids {
             changed += sqlx::query(
-                "UPDATE asset_locations SET presence = 'missing', updated_at = ?2 WHERE id = ?1 AND presence = 'present'",
+                "UPDATE asset_locations SET presence = 'missing', updated_at = $2 WHERE id = $1 AND presence = 'present'",
             )
             .bind(id.to_string())
             .bind(&now)
@@ -2253,7 +2289,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn active_job_for_root(&self, root: StorageRootId) -> AppResult<Option<JobId>> {
         let id: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM jobs WHERE storage_root_id = ?1 AND status IN ('queued', 'running')
+            "SELECT id FROM jobs WHERE storage_root_id = $1 AND status IN ('queued', 'running')
               ORDER BY created_at LIMIT 1",
         )
         .bind(root.to_string())
@@ -2265,7 +2301,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn mark_stale_jobs_interrupted(&self) -> AppResult<u64> {
         let result = sqlx::query(
-            "UPDATE jobs SET status = 'interrupted', finished_at = ?1,
+            "UPDATE jobs SET status = 'interrupted', finished_at = $1,
                     message = COALESCE(message, 'the application stopped while this job was running')
               WHERE status IN ('queued', 'running')",
         )
@@ -2283,7 +2319,7 @@ impl CatalogRepository for SqliteCatalog {
         variant: &str,
     ) -> AppResult<Option<DerivativeRecord>> {
         let row = sqlx::query(
-            "SELECT status, generator, error FROM derivatives WHERE library_id = ?1 AND sha256 = ?2 AND variant = ?3",
+            "SELECT status, generator, error FROM derivatives WHERE library_id = $1 AND sha256 = $2 AND variant = $3",
         )
         .bind(library.to_string())
         .bind(sha256)
@@ -2310,7 +2346,7 @@ impl CatalogRepository for SqliteCatalog {
     ) -> AppResult<()> {
         sqlx::query(
             "INSERT INTO derivatives (library_id, sha256, variant, status, generator, error, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (library_id, sha256, variant) DO UPDATE
                SET status = excluded.status, generator = excluded.generator, error = excluded.error,
                    updated_at = excluded.updated_at",
@@ -2329,12 +2365,11 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn snapshot_to(&self, target: &std::path::Path) -> AppResult<imgstow_application::backup::SnapshotSummary> {
-        self.backup_to(target).await?;
-        crate::snapshot::summarize(target).await
+        Catalog::snapshot_to(self, target).await
     }
 
     async fn append_audit(&self, action: &str, subject: &str, details: serde_json::Value) -> AppResult<()> {
-        sqlx::query("INSERT INTO audit_events (at, action, subject, details) VALUES (?1, ?2, ?3, ?4)")
+        sqlx::query("INSERT INTO audit_events (at, action, subject, details) VALUES ($1, $2, $3, $4)")
             .bind(now())
             .bind(action)
             .bind(subject)
@@ -2346,7 +2381,7 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn count_users(&self) -> AppResult<u64> {
-        crate::accounts::count(&self.pool).await
+        super::accounts::count(&self.pool).await
     }
 
     async fn create_user(
@@ -2354,22 +2389,22 @@ impl CatalogRepository for SqliteCatalog {
         user: &imgstow_application::accounts::NewUserRecord,
         first: bool,
     ) -> AppResult<imgstow_application::accounts::User> {
-        crate::accounts::create(&self.pool, user, first).await
+        super::accounts::create(&self.pool, user, first).await
     }
 
     async fn user_record_by_name(&self, key: &str) -> AppResult<Option<imgstow_application::accounts::UserRecord>> {
-        crate::accounts::by_name(&self.pool, key).await
+        super::accounts::by_name(&self.pool, key).await
     }
 
     async fn user_record(
         &self,
         id: imgstow_domain::UserId,
     ) -> AppResult<Option<imgstow_application::accounts::UserRecord>> {
-        crate::accounts::by_id(&self.pool, id).await
+        super::accounts::by_id(&self.pool, id).await
     }
 
     async fn list_users(&self) -> AppResult<Vec<imgstow_application::accounts::User>> {
-        crate::accounts::list(&self.pool).await
+        super::accounts::list(&self.pool).await
     }
 
     async fn update_user(
@@ -2378,7 +2413,7 @@ impl CatalogRepository for SqliteCatalog {
         revision: u64,
         update: &imgstow_application::accounts::UserUpdate,
     ) -> AppResult<imgstow_application::accounts::User> {
-        crate::accounts::update(&self.pool, id, revision, update).await
+        super::accounts::update(&self.pool, id, revision, update).await
     }
 
     async fn set_password(
@@ -2387,7 +2422,7 @@ impl CatalogRepository for SqliteCatalog {
         password_hash: &str,
         keep: Option<imgstow_domain::SessionId>,
     ) -> AppResult<()> {
-        crate::accounts::set_password(&self.pool, id, password_hash, keep).await
+        super::accounts::set_password(&self.pool, id, password_hash, keep).await
     }
 
     async fn create_session(
@@ -2396,7 +2431,7 @@ impl CatalogRepository for SqliteCatalog {
         token_hash: &str,
         max_per_user: usize,
     ) -> AppResult<()> {
-        crate::accounts::create_session(&self.pool, session, token_hash, max_per_user).await
+        super::accounts::create_session(&self.pool, session, token_hash, max_per_user).await
     }
 
     async fn session_by_token(
@@ -2408,15 +2443,15 @@ impl CatalogRepository for SqliteCatalog {
             imgstow_application::accounts::UserRecord,
         )>,
     > {
-        crate::accounts::session_by_token(&self.pool, token_hash).await
+        super::accounts::session_by_token(&self.pool, token_hash).await
     }
 
     async fn touch_session(&self, id: imgstow_domain::SessionId, at: OffsetDateTime) -> AppResult<()> {
-        crate::accounts::touch_session(&self.pool, id, at).await
+        super::accounts::touch_session(&self.pool, id, at).await
     }
 
     async fn delete_session(&self, id: imgstow_domain::SessionId) -> AppResult<()> {
-        crate::accounts::delete_session(&self.pool, id).await
+        super::accounts::delete_session(&self.pool, id).await
     }
 
     async fn delete_sessions_of(
@@ -2424,18 +2459,18 @@ impl CatalogRepository for SqliteCatalog {
         user: imgstow_domain::UserId,
         keep: Option<imgstow_domain::SessionId>,
     ) -> AppResult<u64> {
-        crate::accounts::delete_sessions_of(&self.pool, user, keep).await
+        super::accounts::delete_sessions_of(&self.pool, user, keep).await
     }
 
     async fn list_sessions(
         &self,
         user: imgstow_domain::UserId,
     ) -> AppResult<Vec<imgstow_application::accounts::SessionRecord>> {
-        crate::accounts::list_sessions(&self.pool, user).await
+        super::accounts::list_sessions(&self.pool, user).await
     }
 
     async fn library_of(&self, resource: imgstow_application::access::Resource) -> AppResult<Option<LibraryId>> {
-        crate::members::library_of(&self.pool, resource).await
+        super::members::library_of(&self.pool, resource).await
     }
 
     async fn library_role(
@@ -2443,18 +2478,18 @@ impl CatalogRepository for SqliteCatalog {
         library: LibraryId,
         user: imgstow_domain::UserId,
     ) -> AppResult<Option<imgstow_application::access::LibraryRole>> {
-        crate::members::role_of(&self.pool, library, user).await
+        super::members::role_of(&self.pool, library, user).await
     }
 
     async fn member_libraries(
         &self,
         user: imgstow_domain::UserId,
     ) -> AppResult<Vec<(LibraryId, imgstow_application::access::LibraryRole)>> {
-        crate::members::libraries_of(&self.pool, user).await
+        super::members::libraries_of(&self.pool, user).await
     }
 
     async fn library_members(&self, library: LibraryId) -> AppResult<Vec<imgstow_application::access::LibraryMember>> {
-        crate::members::members(&self.pool, library).await
+        super::members::members(&self.pool, library).await
     }
 
     async fn set_library_member(
@@ -2464,11 +2499,11 @@ impl CatalogRepository for SqliteCatalog {
         role: imgstow_application::access::LibraryRole,
         at: OffsetDateTime,
     ) -> AppResult<()> {
-        crate::members::set(&self.pool, library, user, role, at).await
+        super::members::set(&self.pool, library, user, role, at).await
     }
 
     async fn remove_library_member(&self, library: LibraryId, user: imgstow_domain::UserId) -> AppResult<bool> {
-        crate::members::remove(&self.pool, library, user).await
+        super::members::remove(&self.pool, library, user).await
     }
 
     async fn personal_marks(
@@ -2479,7 +2514,7 @@ impl CatalogRepository for SqliteCatalog {
         let mut marks = std::collections::HashMap::new();
         for chunk in assets.chunks(500) {
             let mut query =
-                QueryBuilder::<Sqlite>::new("SELECT asset_id, rating, favorite FROM asset_marks WHERE user_id = ");
+                QueryBuilder::<Db>::new("SELECT asset_id, rating, favorite FROM asset_marks WHERE user_id = ");
             query.push_bind(user.to_string()).push(" AND asset_id IN (");
             let mut list = query.separated(", ");
             for id in chunk {
@@ -2512,10 +2547,10 @@ impl CatalogRepository for SqliteCatalog {
             // the stars keeps the favourite the account saw.
             let changed = sqlx::query(
                 "INSERT INTO asset_marks (user_id, asset_id, rating, favorite, updated_at)
-                 SELECT ?1, a.id, COALESCE(?3, a.rating), COALESCE(?4, a.favorite), ?5
-                   FROM assets a WHERE a.id = ?2 AND a.library_id = ?6
+                 SELECT $1, a.id, COALESCE($3, a.rating), COALESCE($4, a.favorite), $5
+                   FROM assets a WHERE a.id = $2 AND a.library_id = $6
                  ON CONFLICT (user_id, asset_id) DO UPDATE
-                    SET rating = COALESCE(?3, rating), favorite = COALESCE(?4, favorite), updated_at = ?5",
+                    SET rating = COALESCE($3, rating), favorite = COALESCE($4, favorite), updated_at = $5",
             )
             .bind(user.to_string())
             .bind(asset.to_string())
@@ -2537,7 +2572,7 @@ impl CatalogRepository for SqliteCatalog {
 
     async fn clear_personal_marks(&self, user: imgstow_domain::UserId, assets: &[AssetId]) -> AppResult<()> {
         for chunk in assets.chunks(500) {
-            let mut query = QueryBuilder::<Sqlite>::new("DELETE FROM asset_marks WHERE user_id = ");
+            let mut query = QueryBuilder::<Db>::new("DELETE FROM asset_marks WHERE user_id = ");
             query.push_bind(user.to_string()).push(" AND asset_id IN (");
             let mut list = query.separated(", ");
             for id in chunk {
@@ -2550,37 +2585,37 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn insert_share_link(&self, link: &imgstow_application::share::ShareLink, token_hash: &str) -> AppResult<()> {
-        crate::share::insert(&self.pool, link, token_hash).await
+        super::share::insert(&self.pool, link, token_hash).await
     }
 
     async fn get_share_link(
         &self,
         id: imgstow_domain::ShareLinkId,
     ) -> AppResult<Option<imgstow_application::share::ShareLink>> {
-        crate::share::by_id(&self.pool, id).await
+        super::share::by_id(&self.pool, id).await
     }
 
     async fn share_link_by_hash(&self, token_hash: &str) -> AppResult<Option<imgstow_application::share::ShareLink>> {
-        crate::share::by_hash(&self.pool, token_hash).await
+        super::share::by_hash(&self.pool, token_hash).await
     }
 
     async fn share_links_of_album(&self, album: AlbumId) -> AppResult<Vec<imgstow_application::share::ShareLink>> {
-        crate::share::of_album(&self.pool, album).await
+        super::share::of_album(&self.pool, album).await
     }
 
     async fn share_links_of_library(
         &self,
         library: LibraryId,
     ) -> AppResult<Vec<imgstow_application::share::ShareLink>> {
-        crate::share::of_library(&self.pool, library).await
+        super::share::of_library(&self.pool, library).await
     }
 
     async fn revoke_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
-        crate::share::revoke(&self.pool, id, at).await
+        super::share::revoke(&self.pool, id, at).await
     }
 
     async fn touch_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
-        crate::share::touch(&self.pool, id, at).await
+        super::share::touch(&self.pool, id, at).await
     }
 
     async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64> {
@@ -2589,7 +2624,7 @@ impl CatalogRepository for SqliteCatalog {
         distinct.sort_unstable();
         distinct.dedup();
         for chunk in distinct.chunks(500) {
-            let mut query = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets WHERE library_id = ");
+            let mut query = QueryBuilder::<Db>::new("SELECT COUNT(*) FROM assets WHERE library_id = ");
             query.push_bind(library.to_string()).push(" AND id IN (");
             let mut list = query.separated(", ");
             for id in chunk {
@@ -2603,16 +2638,17 @@ impl CatalogRepository for SqliteCatalog {
     }
 
     async fn adopt_libraries(&self, user: imgstow_domain::UserId, at: OffsetDateTime) -> AppResult<u64> {
-        crate::members::adopt(&self.pool, user, at).await
+        super::members::adopt(&self.pool, user, at).await
     }
 }
 
-impl SqliteCatalog {
+impl Catalog {
     /// Day counts of a whole library from the trigger-maintained
     /// `asset_day_counts` (a few thousand rows instead of every asset).
     async fn library_days(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<Vec<DayCount>> {
-        let mut query =
-            QueryBuilder::<Sqlite>::new("SELECT day, SUM(count) AS n FROM asset_day_counts WHERE library_id = ");
+        let mut query = QueryBuilder::<Db>::new(
+            "SELECT day, CAST(SUM(count) AS BIGINT) AS n FROM asset_day_counts WHERE library_id = ",
+        );
         query.push_bind(library.to_string());
         match filter.kind {
             None => {}
@@ -2624,8 +2660,8 @@ impl SqliteCatalog {
             }
         }
         query.push(match filter.order {
-            TimelineOrder::Newest => " GROUP BY day HAVING n > 0 ORDER BY day DESC",
-            TimelineOrder::Oldest | TimelineOrder::Manual => " GROUP BY day HAVING n > 0 ORDER BY day ASC",
+            TimelineOrder::Newest => " GROUP BY day HAVING SUM(count) > 0 ORDER BY day DESC",
+            TimelineOrder::Oldest | TimelineOrder::Manual => " GROUP BY day HAVING SUM(count) > 0 ORDER BY day ASC",
         });
         let rows = query.build().fetch_all(&self.pool).await.map_err(db_err)?;
         rows.iter()
@@ -2654,7 +2690,7 @@ fn keywords_from_json(value: Option<String>) -> AppResult<Vec<String>> {
     }
 }
 
-fn sidecar_from_row(row: &sqlx::sqlite::SqliteRow) -> AppResult<Option<SidecarFile>> {
+fn sidecar_from_row(row: &DbRow) -> AppResult<Option<SidecarFile>> {
     let Some(raw) = get::<Option<String>>(row, "sidecar_path")? else {
         return Ok(None);
     };
@@ -2678,7 +2714,7 @@ fn initial_marks(file_rating: Option<i8>) -> (i64, &'static str) {
 
 /// Inserts a new asset with its first location inside a transaction.
 pub(crate) async fn insert_asset_rows(
-    tx: &mut sqlx::SqliteConnection,
+    tx: &mut Conn,
     asset: &NewAsset,
     location: &NewLocation,
     job: JobId,
@@ -2697,8 +2733,8 @@ pub(crate) async fn insert_asset_rows(
             width, height, orientation, duration_ms, camera_make, camera_model, lens_model,
             gps_latitude, gps_longitude, video_codec, audio_codec, created_at, updated_at,
             title, description, creator, copyright, keywords, file_rating, rating, flag, motion_video_bytes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20,
-                 ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $20,
+                 $21, $22, $23, $24, $25, $26, $27, $28, $29)",
     )
     .bind(asset.id.to_string())
     .bind(asset.library_id.to_string())
@@ -2736,19 +2772,14 @@ pub(crate) async fn insert_asset_rows(
 }
 
 /// Inserts a location of an existing asset (scan, import, transfer).
-pub(crate) async fn insert_location_row(
-    tx: &mut sqlx::SqliteConnection,
-    location: &NewLocation,
-    job: JobId,
-    now: &str,
-) -> AppResult<()> {
+pub(crate) async fn insert_location_row(tx: &mut Conn, location: &NewLocation, job: JobId, now: &str) -> AppResult<()> {
     let sidecar = location.sidecar.as_ref();
     sqlx::query(
         "INSERT INTO asset_locations
            (id, asset_id, storage_root_id, relative_path, collision_key, size_bytes, modified_at_ns,
             content_sha256, presence, last_seen_job, created_at, updated_at, parent_path, metadata_version,
             sidecar_path, sidecar_size, sidecar_modified_ns)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'present', $9, $10, $10, $11, $12, $13, $14, $15)",
     )
     .bind(location.id.to_string())
     .bind(location.asset_id.to_string())
@@ -2777,32 +2808,17 @@ pub(crate) async fn insert_location_row(
 /// the sort and reads every location of the folder, which made the first scan of
 /// 100k files quadratic (5.7 ms per file at 20k). With it the collision index
 /// finds the few candidates and sorts them.
-const COLLIDING_PATH: &str = "SELECT relative_path FROM asset_locations
-  WHERE storage_root_id = ?1 AND collision_key = ?2 AND relative_path <> ?3
-  ORDER BY +relative_path LIMIT 1";
+pub(super) const COLLIDING_PATH: &str = concat!(
+    "SELECT relative_path FROM asset_locations
+  WHERE storage_root_id = $1 AND collision_key = $2 AND relative_path <> $3
+  ORDER BY ",
+    unindexed!(),
+    "relative_path LIMIT 1"
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn collision_check_uses_the_collision_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let catalog = SqliteCatalog::open(dir.path()).await.unwrap();
-        let plan: Vec<(i64, i64, i64, String)> =
-            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {COLLIDING_PATH}")))
-                .bind("root")
-                .bind("key")
-                .bind("path")
-                .fetch_all(&catalog.pool)
-                .await
-                .unwrap();
-        let detail = plan.iter().map(|row| row.3.as_str()).collect::<Vec<_>>().join("; ");
-        assert!(
-            detail.contains("asset_locations_collision (storage_root_id=? AND collision_key=?)"),
-            "{detail}"
-        );
-    }
 
     #[test]
     fn display_dimensions_swap_for_rotated_orientations() {

@@ -1,18 +1,18 @@
 //! Integrity report (OPS-01.3, ADR 0029): the cataloged files of a root and the
 //! findings of an integrity check.
 
-use crate::convert::*;
+use super::Pool;
+use super::convert::*;
 use imgstow_application::AppResult;
 use imgstow_application::model::{CatalogedFile, FindingCount, FindingKind, IntegrityFinding};
 use imgstow_domain::{JobId, LibraryId, LocationId, Presence, RelativeMediaPath, StorageRootId};
-use sqlx::SqlitePool;
 
 /// asset, location, path, size, mtime, sha256, presence
 type FileRow = (String, String, String, i64, Option<i64>, String, String);
 
 /// Cataloged files of a root in path order, after `after`.
 pub async fn root_files(
-    pool: &SqlitePool,
+    pool: &Pool,
     root: StorageRootId,
     after: Option<&str>,
     limit: u32,
@@ -20,8 +20,8 @@ pub async fn root_files(
     let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT asset_id, id, relative_path, size_bytes, modified_at_ns, content_sha256, presence
            FROM asset_locations
-          WHERE storage_root_id = ?1 AND (?2 IS NULL OR relative_path > ?2)
-          ORDER BY relative_path LIMIT ?3",
+          WHERE storage_root_id = $1 AND ($2 IS NULL OR relative_path > $2)
+          ORDER BY relative_path LIMIT $3",
     )
     .bind(root.to_string())
     .bind(after)
@@ -46,7 +46,7 @@ pub async fn root_files(
 
 /// Another present copy with this content in the library: folder name and path.
 pub async fn other_copy(
-    pool: &SqlitePool,
+    pool: &Pool,
     library: LibraryId,
     sha256: &str,
     except: LocationId,
@@ -55,7 +55,7 @@ pub async fn other_copy(
         "SELECT r.display_name, l.relative_path
            FROM asset_locations l
            JOIN storage_roots r ON r.id = l.storage_root_id
-          WHERE r.library_id = ?1 AND l.content_sha256 = ?2 AND l.id <> ?3 AND l.presence = 'present'
+          WHERE r.library_id = $1 AND l.content_sha256 = $2 AND l.id <> $3 AND l.presence = 'present'
           ORDER BY r.created_at, l.relative_path LIMIT 1",
     )
     .bind(library.to_string())
@@ -66,14 +66,14 @@ pub async fn other_copy(
     .map_err(db_err)
 }
 
-pub async fn insert_findings(pool: &SqlitePool, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()> {
+pub async fn insert_findings(pool: &Pool, job: JobId, findings: &[IntegrityFinding]) -> AppResult<()> {
     let now = now();
-    let mut tx = crate::convert::write_tx(pool).await?;
+    let mut tx = super::convert::write_tx(pool).await?;
     for f in findings {
         sqlx::query(
             "INSERT INTO integrity_findings
                (job_id, kind, storage_root_id, relative_path, asset_id, detail, suggestion, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(job.to_string())
         .bind(f.kind.as_str())
@@ -95,7 +95,7 @@ pub async fn insert_findings(pool: &SqlitePool, job: JobId, findings: &[Integrit
 type FindingRow = (String, Option<String>, Option<String>, Option<String>, String, String);
 
 pub async fn findings(
-    pool: &SqlitePool,
+    pool: &Pool,
     job: JobId,
     kind: Option<FindingKind>,
     limit: u32,
@@ -103,8 +103,8 @@ pub async fn findings(
     let rows: Vec<FindingRow> = sqlx::query_as(
         "SELECT kind, storage_root_id, relative_path, asset_id, detail, suggestion
            FROM integrity_findings
-          WHERE job_id = ?1 AND (?2 IS NULL OR kind = ?2)
-          ORDER BY id LIMIT ?3",
+          WHERE job_id = $1 AND ($2 IS NULL OR kind = $2)
+          ORDER BY id LIMIT $3",
     )
     .bind(job.to_string())
     .bind(kind.map(FindingKind::as_str))
@@ -130,9 +130,9 @@ pub async fn findings(
         .collect()
 }
 
-pub async fn finding_counts(pool: &SqlitePool, job: JobId) -> AppResult<Vec<FindingCount>> {
+pub async fn finding_counts(pool: &Pool, job: JobId) -> AppResult<Vec<FindingCount>> {
     let rows: Vec<(String, i64)> =
-        sqlx::query_as("SELECT kind, COUNT(*) FROM integrity_findings WHERE job_id = ?1 GROUP BY kind ORDER BY kind")
+        sqlx::query_as("SELECT kind, COUNT(*) FROM integrity_findings WHERE job_id = $1 GROUP BY kind ORDER BY kind")
             .bind(job.to_string())
             .fetch_all(pool)
             .await
@@ -145,12 +145,4 @@ pub async fn finding_counts(pool: &SqlitePool, job: JobId) -> AppResult<Vec<Find
             })
         })
         .collect()
-}
-
-/// SQLite's quick check: `["ok"]` when the database is sound.
-pub async fn quick_check(pool: &SqlitePool) -> AppResult<Vec<String>> {
-    sqlx::query_scalar("PRAGMA quick_check")
-        .fetch_all(pool)
-        .await
-        .map_err(db_err)
 }

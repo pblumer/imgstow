@@ -1,13 +1,13 @@
 //! Edit presets (EDIT-01, ADR 0037).
 
-use crate::convert::*;
+use super::convert::*;
+use super::{Db, DbRow, Pool};
 use imgstow_application::preset::EditPreset;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{EditPresetId, EditRecipe};
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::Transaction;
 
-fn from_row(row: &SqliteRow) -> AppResult<EditPreset> {
+fn from_row(row: &DbRow) -> AppResult<EditPreset> {
     let recipe: String = get(row, "recipe")?;
     Ok(EditPreset {
         id: get_id(row, "id")?,
@@ -36,8 +36,8 @@ fn to_json(recipe: &EditRecipe) -> AppResult<String> {
     serde_json::to_string(recipe).map_err(|e| AppError::Internal(format!("recipe: {e}")))
 }
 
-async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: EditPresetId) -> AppResult<EditPreset> {
-    let row = sqlx::query("SELECT * FROM edit_presets WHERE id = ?1")
+async fn fetch(tx: &mut Transaction<'_, Db>, id: EditPresetId) -> AppResult<EditPreset> {
+    let row = sqlx::query("SELECT * FROM edit_presets WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(&mut **tx)
         .await
@@ -46,7 +46,7 @@ async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: EditPresetId) -> AppResult<
     from_row(&row)
 }
 
-async fn current(tx: &mut Transaction<'_, Sqlite>, id: EditPresetId, revision: u64) -> AppResult<EditPreset> {
+async fn current(tx: &mut Transaction<'_, Db>, id: EditPresetId, revision: u64) -> AppResult<EditPreset> {
     let preset = fetch(tx, id).await?;
     if preset.revision != revision {
         return Err(AppError::Conflict(
@@ -56,7 +56,7 @@ async fn current(tx: &mut Transaction<'_, Sqlite>, id: EditPresetId, revision: u
     Ok(preset)
 }
 
-pub async fn list(pool: &SqlitePool) -> AppResult<Vec<EditPreset>> {
+pub async fn list(pool: &Pool) -> AppResult<Vec<EditPreset>> {
     let rows = sqlx::query("SELECT * FROM edit_presets ORDER BY name_key, id")
         .fetch_all(pool)
         .await
@@ -64,8 +64,8 @@ pub async fn list(pool: &SqlitePool) -> AppResult<Vec<EditPreset>> {
     rows.iter().map(from_row).collect()
 }
 
-pub async fn get_one(pool: &SqlitePool, id: EditPresetId) -> AppResult<Option<EditPreset>> {
-    let row = sqlx::query("SELECT * FROM edit_presets WHERE id = ?1")
+pub async fn get_one(pool: &Pool, id: EditPresetId) -> AppResult<Option<EditPreset>> {
+    let row = sqlx::query("SELECT * FROM edit_presets WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -73,7 +73,7 @@ pub async fn get_one(pool: &SqlitePool, id: EditPresetId) -> AppResult<Option<Ed
     row.as_ref().map(from_row).transpose()
 }
 
-pub async fn create(pool: &SqlitePool, name: &str, recipe: &EditRecipe, max_presets: usize) -> AppResult<EditPreset> {
+pub async fn create(pool: &Pool, name: &str, recipe: &EditRecipe, max_presets: usize) -> AppResult<EditPreset> {
     let now = now();
     let id = EditPresetId::new();
     let mut tx = write_tx(pool).await?;
@@ -88,7 +88,7 @@ pub async fn create(pool: &SqlitePool, name: &str, recipe: &EditRecipe, max_pres
     }
     sqlx::query(
         "INSERT INTO edit_presets (id, name, name_key, recipe, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+         VALUES ($1, $2, $3, $4, $5, $5)",
     )
     .bind(id.to_string())
     .bind(name)
@@ -104,7 +104,7 @@ pub async fn create(pool: &SqlitePool, name: &str, recipe: &EditRecipe, max_pres
 }
 
 pub async fn update(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: EditPresetId,
     revision: u64,
     name: Option<&str>,
@@ -115,8 +115,8 @@ pub async fn update(
     let name = name.unwrap_or(&old.name);
     let recipe = recipe.unwrap_or(&old.recipe);
     sqlx::query(
-        "UPDATE edit_presets SET name = ?2, name_key = ?3, recipe = ?4, revision = revision + 1, updated_at = ?5
-         WHERE id = ?1",
+        "UPDATE edit_presets SET name = $2, name_key = $3, recipe = $4, revision = revision + 1, updated_at = $5
+         WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(name)
@@ -131,10 +131,10 @@ pub async fn update(
     Ok(preset)
 }
 
-pub async fn delete(pool: &SqlitePool, id: EditPresetId, revision: u64) -> AppResult<()> {
+pub async fn delete(pool: &Pool, id: EditPresetId, revision: u64) -> AppResult<()> {
     let mut tx = write_tx(pool).await?;
     current(&mut tx, id, revision).await?;
-    sqlx::query("DELETE FROM edit_presets WHERE id = ?1")
+    sqlx::query("DELETE FROM edit_presets WHERE id = $1")
         .bind(id.to_string())
         .execute(&mut *tx)
         .await

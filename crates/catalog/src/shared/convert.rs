@@ -1,8 +1,8 @@
 //! Conversions between domain values and their column representation.
 
+use super::{Db, DbRow};
 use imgstow_application::{AppError, AppResult};
 use sqlx::Row;
-use sqlx::sqlite::SqliteRow;
 use std::str::FromStr;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -57,48 +57,42 @@ pub fn ucount(column: &str, value: i64) -> AppResult<u64> {
     u64::try_from(value).map_err(|_| corrupt(column, value))
 }
 
-pub fn get<'r, T>(row: &'r SqliteRow, column: &str) -> AppResult<T>
+pub fn get<'r, T>(row: &'r DbRow, column: &str) -> AppResult<T>
 where
-    T: sqlx::Decode<'r, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite>,
+    T: sqlx::Decode<'r, Db> + sqlx::Type<Db>,
 {
     row.try_get(column)
         .map_err(|e| AppError::Internal(format!("catalog column {column}: {e}")))
 }
 
 /// Reads a text column and parses it with `parse`.
-pub fn get_enum<T>(row: &SqliteRow, column: &str, parse: impl Fn(&str) -> Option<T>) -> AppResult<T> {
+pub fn get_enum<T>(row: &DbRow, column: &str, parse: impl Fn(&str) -> Option<T>) -> AppResult<T> {
     let raw: String = get(row, column)?;
     parse(&raw).ok_or_else(|| corrupt(column, raw))
 }
 
-pub fn get_id<T: FromStr>(row: &SqliteRow, column: &str) -> AppResult<T> {
+pub fn get_id<T: FromStr>(row: &DbRow, column: &str) -> AppResult<T> {
     let raw: String = get(row, column)?;
     raw.parse().map_err(|_| corrupt(column, raw))
 }
 
-pub fn get_opt_id<T: FromStr>(row: &SqliteRow, column: &str) -> AppResult<Option<T>> {
+pub fn get_opt_id<T: FromStr>(row: &DbRow, column: &str) -> AppResult<Option<T>> {
     let raw: Option<String> = get(row, column)?;
     raw.map(|r| r.parse().map_err(|_| corrupt(column, r))).transpose()
 }
 
-pub fn get_u32(row: &SqliteRow, column: &str) -> AppResult<Option<u32>> {
+pub fn get_u32(row: &DbRow, column: &str) -> AppResult<Option<u32>> {
     let raw: Option<i64> = get(row, column)?;
     raw.map(|v| u32::try_from(v).map_err(|_| corrupt(column, v)))
         .transpose()
 }
 
-pub fn get_u64(row: &SqliteRow, column: &str) -> AppResult<Option<u64>> {
+pub fn get_u64(row: &DbRow, column: &str) -> AppResult<Option<u64>> {
     let raw: Option<i64> = get(row, column)?;
     raw.map(|v| ucount(column, v)).transpose()
 }
 
-/// Starts a write transaction. `BEGIN IMMEDIATE` takes the write lock at once:
-/// a deferred transaction that reads first cannot upgrade once another
-/// connection has written meanwhile (`SQLITE_BUSY_SNAPSHOT`, which the busy
-/// timeout does not retry); an immediate one waits for the lock instead.
-pub async fn write_tx(pool: &sqlx::SqlitePool) -> AppResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
-    pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_err)
-}
+pub(crate) use super::write_tx;
 
 #[cfg(test)]
 mod tests {

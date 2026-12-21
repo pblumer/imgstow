@@ -2,10 +2,10 @@
 //! video with the same name in the same folder are one medium. The video keeps
 //! its own asset and file and points to its photo; listings leave it out.
 
-use crate::convert::*;
+use super::Pool;
+use super::convert::*;
 use imgstow_application::AppResult;
 use imgstow_domain::LibraryId;
-use sqlx::SqlitePool;
 use std::collections::{BTreeMap, HashMap};
 
 /// Longest video taken as the motion of a Live Photo (they last about 3 s).
@@ -20,13 +20,13 @@ fn stem(key: &str) -> Option<&str> {
 /// Finds the pairs of a library again and stores them; returns how many there
 /// are. A video pairs only when exactly one photo in its folder has its name
 /// (case and Unicode form ignored) and no other video claims that photo.
-pub async fn pair_live_photos(pool: &SqlitePool, library: LibraryId) -> AppResult<u64> {
+pub async fn pair_live_photos(pool: &Pool, library: LibraryId) -> AppResult<u64> {
     let library = library.to_string();
     let mut tx = write_tx(pool).await?;
     let videos: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT a.id, l.storage_root_id, l.collision_key
            FROM assets a JOIN asset_locations l ON l.asset_id = a.id AND l.presence = 'present'
-          WHERE a.library_id = ?1 AND a.kind = 'video' AND a.duration_ms <= ?2
+          WHERE a.library_id = $1 AND a.kind = 'video' AND a.duration_ms <= $2
           ORDER BY a.id, l.id",
     )
     .bind(&library)
@@ -46,8 +46,8 @@ pub async fn pair_live_photos(pool: &SqlitePool, library: LibraryId) -> AppResul
         let photos: Vec<(String, String)> = sqlx::query_as(
             "SELECT DISTINCT a.id, l.collision_key
                FROM asset_locations l JOIN assets a ON a.id = l.asset_id
-              WHERE l.storage_root_id = ?1 AND l.collision_key >= ?2 AND l.collision_key < ?3
-                AND l.presence = 'present' AND a.library_id = ?4 AND a.kind = 'image'
+              WHERE l.storage_root_id = $1 AND l.collision_key >= $2 AND l.collision_key < $3
+                AND l.presence = 'present' AND a.library_id = $4 AND a.kind = 'image'
                 AND a.format IN ('jpeg', 'heif')",
         )
         .bind(&root)
@@ -59,7 +59,7 @@ pub async fn pair_live_photos(pool: &SqlitePool, library: LibraryId) -> AppResul
         .map_err(db_err)?;
         let mut ids: Vec<String> = photos
             .into_iter()
-            .filter(|(_, k)| crate::pairs::stem(k) == Some(stem))
+            .filter(|(_, k)| super::pairs::stem(k) == Some(stem))
             .map(|(id, _)| id)
             .collect();
         ids.dedup();
@@ -69,13 +69,13 @@ pub async fn pair_live_photos(pool: &SqlitePool, library: LibraryId) -> AppResul
         }
     }
     chosen.retain(|_, photo| claims.get(photo).is_some_and(|v| v.len() == 1));
-    sqlx::query("UPDATE assets SET paired_photo_id = NULL WHERE library_id = ?1 AND paired_photo_id IS NOT NULL")
+    sqlx::query("UPDATE assets SET paired_photo_id = NULL WHERE library_id = $1 AND paired_photo_id IS NOT NULL")
         .bind(&library)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
     for (video, photo) in &chosen {
-        sqlx::query("UPDATE assets SET paired_photo_id = ?2 WHERE id = ?1")
+        sqlx::query("UPDATE assets SET paired_photo_id = $2 WHERE id = $1")
             .bind(video)
             .bind(photo)
             .execute(&mut *tx)

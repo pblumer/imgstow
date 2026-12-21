@@ -1,16 +1,15 @@
 //! Smart albums (LIB-03.2): stored rules with optimistic concurrency (CAT-06),
 //! and the value lists (facets) offered for their criteria.
 
-use crate::convert::*;
+use super::convert::*;
+use super::{Db, DbRow, Pool};
 use imgstow_application::model::{
     CameraCount, Facets, FormatCount, ImportSourceCount, SmartAlbum, SmartAlbumUpdate, SmartRule, ValueCount,
 };
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AlbumName, LibraryId, MediaFormat, SmartAlbumId};
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteRow;
 
-fn from_row(row: &SqliteRow) -> AppResult<SmartAlbum> {
+fn from_row(row: &DbRow) -> AppResult<SmartAlbum> {
     let rule: String = get(row, "rule")?;
     Ok(SmartAlbum {
         id: get_id(row, "id")?,
@@ -40,8 +39,8 @@ fn stale() -> AppError {
     AppError::Conflict("the smart album was changed elsewhere in the meantime; reload and try again".into())
 }
 
-pub async fn list(pool: &SqlitePool, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
-    let rows = sqlx::query("SELECT * FROM smart_albums WHERE library_id = ?1 ORDER BY name_key, id")
+pub async fn list(pool: &Pool, library: LibraryId) -> AppResult<Vec<SmartAlbum>> {
+    let rows = sqlx::query("SELECT * FROM smart_albums WHERE library_id = $1 ORDER BY name_key, id")
         .bind(library.to_string())
         .fetch_all(pool)
         .await
@@ -49,8 +48,8 @@ pub async fn list(pool: &SqlitePool, library: LibraryId) -> AppResult<Vec<SmartA
     rows.iter().map(from_row).collect()
 }
 
-pub async fn get_smart(pool: &SqlitePool, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>> {
-    let row = sqlx::query("SELECT * FROM smart_albums WHERE id = ?1")
+pub async fn get_smart(pool: &Pool, id: SmartAlbumId) -> AppResult<Option<SmartAlbum>> {
+    let row = sqlx::query("SELECT * FROM smart_albums WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -58,16 +57,11 @@ pub async fn get_smart(pool: &SqlitePool, id: SmartAlbumId) -> AppResult<Option<
     row.as_ref().map(from_row).transpose()
 }
 
-pub async fn insert(
-    pool: &SqlitePool,
-    library: LibraryId,
-    name: &AlbumName,
-    rule: &SmartRule,
-) -> AppResult<SmartAlbumId> {
+pub async fn insert(pool: &Pool, library: LibraryId, name: &AlbumName, rule: &SmartRule) -> AppResult<SmartAlbumId> {
     let id = SmartAlbumId::new();
     sqlx::query(
         "INSERT INTO smart_albums (id, library_id, name, name_key, rule, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+         VALUES ($1, $2, $3, $4, $5, $6, $6)",
     )
     .bind(id.to_string())
     .bind(library.to_string())
@@ -82,9 +76,8 @@ pub async fn insert(
 }
 
 /// Applies the update only if the revision still matches (compare and set).
-pub async fn update(pool: &SqlitePool, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()> {
-    let mut query =
-        sqlx::QueryBuilder::<sqlx::Sqlite>::new("UPDATE smart_albums SET revision = revision + 1, updated_at = ");
+pub async fn update(pool: &Pool, id: SmartAlbumId, update: &SmartAlbumUpdate) -> AppResult<()> {
+    let mut query = sqlx::QueryBuilder::<Db>::new("UPDATE smart_albums SET revision = revision + 1, updated_at = ");
     query.push_bind(now());
     if let Some(name) = &update.name {
         query.push(", name = ");
@@ -107,8 +100,8 @@ pub async fn update(pool: &SqlitePool, id: SmartAlbumId, update: &SmartAlbumUpda
     Ok(())
 }
 
-pub async fn delete(pool: &SqlitePool, id: SmartAlbumId, revision: u64) -> AppResult<()> {
-    let changed = sqlx::query("DELETE FROM smart_albums WHERE id = ?1 AND revision = ?2")
+pub async fn delete(pool: &Pool, id: SmartAlbumId, revision: u64) -> AppResult<()> {
+    let changed = sqlx::query("DELETE FROM smart_albums WHERE id = $1 AND revision = $2")
         .bind(id.to_string())
         .bind(count(revision))
         .execute(pool)
@@ -121,7 +114,7 @@ pub async fn delete(pool: &SqlitePool, id: SmartAlbumId, revision: u64) -> AppRe
     Ok(())
 }
 
-async fn missing_or_stale(pool: &SqlitePool, id: SmartAlbumId) -> AppError {
+async fn missing_or_stale(pool: &Pool, id: SmartAlbumId) -> AppError {
     match get_smart(pool, id).await {
         Ok(Some(_)) => stale(),
         Ok(None) => AppError::NotFound(format!("smart album {id}")),
@@ -129,14 +122,14 @@ async fn missing_or_stale(pool: &SqlitePool, id: SmartAlbumId) -> AppError {
     }
 }
 
-pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResult<Facets> {
+pub async fn facets(pool: &Pool, library: LibraryId, limit: u32) -> AppResult<Facets> {
     let library = library.to_string();
     let limit = i64::from(limit);
     // The most frequent make per model (a model name rarely occurs under two makes).
     let cameras: Vec<(String, Option<String>, i64)> = sqlx::query_as(
         "SELECT camera_model, MAX(camera_make), COUNT(*) AS n FROM assets
-          WHERE library_id = ?1 AND camera_model IS NOT NULL AND trashed_at IS NULL
-          GROUP BY camera_model ORDER BY n DESC, camera_model LIMIT ?2",
+          WHERE library_id = $1 AND camera_model IS NOT NULL AND trashed_at IS NULL
+          GROUP BY camera_model ORDER BY n DESC, camera_model LIMIT $2",
     )
     .bind(&library)
     .bind(limit)
@@ -145,8 +138,8 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     .map_err(db_err)?;
     let lenses: Vec<(String, i64)> = sqlx::query_as(
         "SELECT lens_model, COUNT(*) AS n FROM assets
-          WHERE library_id = ?1 AND lens_model IS NOT NULL AND trashed_at IS NULL
-          GROUP BY lens_model ORDER BY n DESC, lens_model LIMIT ?2",
+          WHERE library_id = $1 AND lens_model IS NOT NULL AND trashed_at IS NULL
+          GROUP BY lens_model ORDER BY n DESC, lens_model LIMIT $2",
     )
     .bind(&library)
     .bind(limit)
@@ -154,8 +147,8 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
     .await
     .map_err(db_err)?;
     let formats: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT format, COUNT(*) AS n FROM assets WHERE library_id = ?1 AND trashed_at IS NULL
-          GROUP BY format ORDER BY n DESC, format LIMIT ?2",
+        "SELECT format, COUNT(*) AS n FROM assets WHERE library_id = $1 AND trashed_at IS NULL
+          GROUP BY format ORDER BY n DESC, format LIMIT $2",
     )
     .bind(&library)
     .bind(limit)
@@ -167,8 +160,8 @@ pub async fn facets(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppRes
         "SELECT im.source, COUNT(DISTINCT a.id) AS n, MAX(im.created_at) AS last FROM imports im
            JOIN import_items ii ON ii.import_id = im.id AND ii.state = 'committed'
            JOIN assets a ON a.id = ii.asset_id AND a.trashed_at IS NULL
-          WHERE im.library_id = ?1
-          GROUP BY im.source ORDER BY last DESC, im.source LIMIT ?2",
+          WHERE im.library_id = $1
+          GROUP BY im.source ORDER BY last DESC, im.source LIMIT $2",
     )
     .bind(&library)
     .bind(limit)

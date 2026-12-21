@@ -1,18 +1,18 @@
 //! Edit variants and their revision history (EDIT-01, CAT-06, ADR 0034).
 
-use crate::convert::*;
+use super::convert::*;
+use super::{Db, DbRow, Pool};
 use imgstow_application::edit::{EditRevision, EditStep, EditVariant};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AssetId, EditRecipe, EditVariantId};
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::Transaction;
 
 const SELECT: &str = "SELECT v.*, r.recipe AS head_recipe,
         (SELECT MIN(o.number) FROM edit_revisions o WHERE o.variant_id = v.id) AS oldest
       FROM edit_variants v
       LEFT JOIN edit_revisions r ON r.variant_id = v.id AND r.number = v.head";
 
-fn from_row(row: &SqliteRow) -> AppResult<EditVariant> {
+fn from_row(row: &DbRow) -> AppResult<EditVariant> {
     let recipe: Option<String> = get(row, "head_recipe")?;
     let recipe = match recipe {
         Some(json) => serde_json::from_str(&json).map_err(|_| corrupt("recipe", "unreadable recipe"))?,
@@ -30,7 +30,7 @@ fn from_row(row: &SqliteRow) -> AppResult<EditVariant> {
         head: number("head")?,
         latest: number("latest")?,
         oldest: oldest.and_then(|o| u32::try_from(o).ok()).unwrap_or(1),
-        edited: get::<i64>(row, "edited")? == 1,
+        edited: get::<bool>(row, "edited")?,
         revision: ucount("revision", get(row, "revision")?)?,
         created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
         updated_at: parse_ts("updated_at", &get::<String>(row, "updated_at")?)?,
@@ -54,8 +54,8 @@ fn to_json(recipe: &EditRecipe) -> AppResult<String> {
     serde_json::to_string(recipe).map_err(|e| AppError::Internal(format!("recipe: {e}")))
 }
 
-async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: EditVariantId) -> AppResult<EditVariant> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = ?1")))
+async fn fetch(tx: &mut Transaction<'_, Db>, id: EditVariantId) -> AppResult<EditVariant> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = $1")))
         .bind(id.to_string())
         .fetch_optional(&mut **tx)
         .await
@@ -65,7 +65,7 @@ async fn fetch(tx: &mut Transaction<'_, Sqlite>, id: EditVariantId) -> AppResult
 }
 
 /// Loads a variant and checks the concurrency token.
-async fn current(tx: &mut Transaction<'_, Sqlite>, id: EditVariantId, revision: u64) -> AppResult<EditVariant> {
+async fn current(tx: &mut Transaction<'_, Db>, id: EditVariantId, revision: u64) -> AppResult<EditVariant> {
     let variant = fetch(tx, id).await?;
     if variant.revision != revision {
         return Err(AppError::Conflict(
@@ -75,9 +75,9 @@ async fn current(tx: &mut Transaction<'_, Sqlite>, id: EditVariantId, revision: 
     Ok(variant)
 }
 
-pub async fn list(pool: &SqlitePool, asset: AssetId) -> AppResult<Vec<EditVariant>> {
+pub async fn list(pool: &Pool, asset: AssetId) -> AppResult<Vec<EditVariant>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE v.asset_id = ?1 ORDER BY v.created_at, v.id"
+        "{SELECT} WHERE v.asset_id = $1 ORDER BY v.created_at, v.id"
     )))
     .bind(asset.to_string())
     .fetch_all(pool)
@@ -86,8 +86,8 @@ pub async fn list(pool: &SqlitePool, asset: AssetId) -> AppResult<Vec<EditVarian
     rows.iter().map(from_row).collect()
 }
 
-pub async fn by_id(pool: &SqlitePool, id: EditVariantId) -> AppResult<Option<EditVariant>> {
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = ?1")))
+pub async fn by_id(pool: &Pool, id: EditVariantId) -> AppResult<Option<EditVariant>> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = $1")))
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -96,7 +96,7 @@ pub async fn by_id(pool: &SqlitePool, id: EditVariantId) -> AppResult<Option<Edi
 }
 
 pub async fn create(
-    pool: &SqlitePool,
+    pool: &Pool,
     asset: AssetId,
     name: &str,
     recipe: Option<&EditRecipe>,
@@ -105,7 +105,7 @@ pub async fn create(
     let now = now();
     let id = EditVariantId::new();
     let mut tx = write_tx(pool).await?;
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM edit_variants WHERE asset_id = ?1")
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM edit_variants WHERE asset_id = $1")
         .bind(asset.to_string())
         .fetch_one(&mut *tx)
         .await
@@ -119,14 +119,14 @@ pub async fn create(
     let edited = recipe.is_some_and(|r| !r.is_identity());
     sqlx::query(
         "INSERT INTO edit_variants (id, asset_id, name, name_key, head, latest, edited, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?7)",
+         VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $7)",
     )
     .bind(id.to_string())
     .bind(asset.to_string())
     .bind(name)
     .bind(key(name))
     .bind(head)
-    .bind(i64::from(edited))
+    .bind(edited)
     .bind(&now)
     .execute(&mut *tx)
     .await
@@ -140,19 +140,19 @@ pub async fn create(
 }
 
 async fn insert_revision(
-    tx: &mut Transaction<'_, Sqlite>,
+    tx: &mut Transaction<'_, Db>,
     id: EditVariantId,
     number: u32,
     recipe: &EditRecipe,
     now: &str,
 ) -> AppResult<()> {
     sqlx::query(
-        "INSERT INTO edit_revisions (variant_id, number, recipe, edited, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO edit_revisions (variant_id, number, recipe, edited, created_at) VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(id.to_string())
     .bind(i64::from(number))
     .bind(to_json(recipe)?)
-    .bind(i64::from(!recipe.is_identity()))
+    .bind(!recipe.is_identity())
     .bind(now)
     .execute(&mut **tx)
     .await
@@ -161,7 +161,7 @@ async fn insert_revision(
 }
 
 pub async fn save(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: EditVariantId,
     revision: u64,
     recipe: &EditRecipe,
@@ -172,26 +172,26 @@ pub async fn save(
     let variant = current(&mut tx, id, revision).await?;
     let next = variant.head + 1;
     // The redo branch ends here.
-    sqlx::query("DELETE FROM edit_revisions WHERE variant_id = ?1 AND number > ?2")
+    sqlx::query("DELETE FROM edit_revisions WHERE variant_id = $1 AND number > $2")
         .bind(id.to_string())
         .bind(i64::from(variant.head))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
     insert_revision(&mut tx, id, next, recipe, &now).await?;
-    sqlx::query("DELETE FROM edit_revisions WHERE variant_id = ?1 AND number <= ?2")
+    sqlx::query("DELETE FROM edit_revisions WHERE variant_id = $1 AND number <= $2")
         .bind(id.to_string())
         .bind(i64::from(next.saturating_sub(max_revisions)))
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
     sqlx::query(
-        "UPDATE edit_variants SET head = ?2, latest = ?2, edited = ?3, revision = revision + 1, updated_at = ?4
-         WHERE id = ?1",
+        "UPDATE edit_variants SET head = $2, latest = $2, edited = $3, revision = revision + 1, updated_at = $4
+         WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(i64::from(next))
-    .bind(i64::from(!recipe.is_identity()))
+    .bind(!recipe.is_identity())
     .bind(&now)
     .execute(&mut *tx)
     .await
@@ -201,7 +201,7 @@ pub async fn save(
     Ok(variant)
 }
 
-pub async fn step(pool: &SqlitePool, id: EditVariantId, revision: u64, step: EditStep) -> AppResult<EditVariant> {
+pub async fn step(pool: &Pool, id: EditVariantId, revision: u64, step: EditStep) -> AppResult<EditVariant> {
     let mut tx = write_tx(pool).await?;
     let variant = current(&mut tx, id, revision).await?;
     let head = match step {
@@ -210,10 +210,10 @@ pub async fn step(pool: &SqlitePool, id: EditVariantId, revision: u64, step: Edi
         EditStep::Undo => return Err(AppError::InvalidInput("there is nothing to undo".into())),
         EditStep::Redo => return Err(AppError::InvalidInput("there is nothing to redo".into())),
     };
-    let edited: i64 = if head == 0 {
-        0
+    let edited: bool = if head == 0 {
+        false
     } else {
-        sqlx::query_scalar("SELECT edited FROM edit_revisions WHERE variant_id = ?1 AND number = ?2")
+        sqlx::query_scalar("SELECT edited FROM edit_revisions WHERE variant_id = $1 AND number = $2")
             .bind(id.to_string())
             .bind(i64::from(head))
             .fetch_one(&mut *tx)
@@ -221,7 +221,7 @@ pub async fn step(pool: &SqlitePool, id: EditVariantId, revision: u64, step: Edi
             .map_err(db_err)?
     };
     sqlx::query(
-        "UPDATE edit_variants SET head = ?2, edited = ?3, revision = revision + 1, updated_at = ?4 WHERE id = ?1",
+        "UPDATE edit_variants SET head = $2, edited = $3, revision = revision + 1, updated_at = $4 WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(i64::from(head))
@@ -235,11 +235,11 @@ pub async fn step(pool: &SqlitePool, id: EditVariantId, revision: u64, step: Edi
     Ok(variant)
 }
 
-pub async fn rename(pool: &SqlitePool, id: EditVariantId, revision: u64, name: &str) -> AppResult<EditVariant> {
+pub async fn rename(pool: &Pool, id: EditVariantId, revision: u64, name: &str) -> AppResult<EditVariant> {
     let mut tx = write_tx(pool).await?;
     current(&mut tx, id, revision).await?;
     sqlx::query(
-        "UPDATE edit_variants SET name = ?2, name_key = ?3, revision = revision + 1, updated_at = ?4 WHERE id = ?1",
+        "UPDATE edit_variants SET name = $2, name_key = $3, revision = revision + 1, updated_at = $4 WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(name)
@@ -253,12 +253,12 @@ pub async fn rename(pool: &SqlitePool, id: EditVariantId, revision: u64, name: &
     Ok(variant)
 }
 
-pub async fn delete(pool: &SqlitePool, id: EditVariantId, revision: u64) -> AppResult<AssetId> {
+pub async fn delete(pool: &Pool, id: EditVariantId, revision: u64) -> AppResult<AssetId> {
     let mut tx = write_tx(pool).await?;
     let variant = current(&mut tx, id, revision).await?;
     for sql in [
-        "DELETE FROM edit_revisions WHERE variant_id = ?1",
-        "DELETE FROM edit_variants WHERE id = ?1",
+        "DELETE FROM edit_revisions WHERE variant_id = $1",
+        "DELETE FROM edit_variants WHERE id = $1",
     ] {
         sqlx::query(sql)
             .bind(id.to_string())
@@ -270,8 +270,8 @@ pub async fn delete(pool: &SqlitePool, id: EditVariantId, revision: u64) -> AppR
     Ok(variant.asset_id)
 }
 
-pub async fn history(pool: &SqlitePool, id: EditVariantId) -> AppResult<Vec<EditRevision>> {
-    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM edit_variants WHERE id = ?1")
+pub async fn history(pool: &Pool, id: EditVariantId) -> AppResult<Vec<EditRevision>> {
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM edit_variants WHERE id = $1")
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -280,7 +280,7 @@ pub async fn history(pool: &SqlitePool, id: EditVariantId) -> AppResult<Vec<Edit
         return Err(AppError::NotFound(format!("edit variant {id}")));
     }
     let rows =
-        sqlx::query("SELECT number, edited, created_at FROM edit_revisions WHERE variant_id = ?1 ORDER BY number DESC")
+        sqlx::query("SELECT number, edited, created_at FROM edit_revisions WHERE variant_id = $1 ORDER BY number DESC")
             .bind(id.to_string())
             .fetch_all(pool)
             .await
@@ -289,7 +289,7 @@ pub async fn history(pool: &SqlitePool, id: EditVariantId) -> AppResult<Vec<Edit
         .map(|row| {
             Ok(EditRevision {
                 number: u32::try_from(get::<i64>(row, "number")?).map_err(|_| corrupt("number", "out of range"))?,
-                edited: get::<i64>(row, "edited")? == 1,
+                edited: get::<bool>(row, "edited")?,
                 created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
             })
         })

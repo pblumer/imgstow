@@ -1,11 +1,10 @@
 //! Share links (IAM-01.4, ADR 0057). Only token hashes are stored.
 
-use crate::convert::*;
+use super::convert::*;
+use super::{DbRow, Pool};
 use imgstow_application::AppResult;
 use imgstow_application::share::ShareLink;
 use imgstow_domain::{AlbumId, LibraryId, ShareLinkId};
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
 macro_rules! select {
@@ -18,7 +17,7 @@ macro_rules! select {
     };
 }
 
-fn link(row: &SqliteRow) -> AppResult<ShareLink> {
+fn link(row: &DbRow) -> AppResult<ShareLink> {
     let time = |column: &str| -> AppResult<Option<OffsetDateTime>> {
         get::<Option<String>>(row, column)?
             .map(|v| parse_ts(column, &v))
@@ -38,11 +37,11 @@ fn link(row: &SqliteRow) -> AppResult<ShareLink> {
     })
 }
 
-pub async fn insert(pool: &SqlitePool, link: &ShareLink, token_hash: &str) -> AppResult<()> {
+pub async fn insert(pool: &Pool, link: &ShareLink, token_hash: &str) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO share_links (id, album_id, library_id, token_hash, created_by, created_at, expires_at,
             allow_download, show_location)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(link.id.to_string())
     .bind(link.album_id.to_string())
@@ -59,8 +58,8 @@ pub async fn insert(pool: &SqlitePool, link: &ShareLink, token_hash: &str) -> Ap
     Ok(())
 }
 
-pub async fn by_id(pool: &SqlitePool, id: ShareLinkId) -> AppResult<Option<ShareLink>> {
-    let row = sqlx::query(select!("WHERE id = ?1"))
+pub async fn by_id(pool: &Pool, id: ShareLinkId) -> AppResult<Option<ShareLink>> {
+    let row = sqlx::query(select!("WHERE id = $1"))
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -68,8 +67,8 @@ pub async fn by_id(pool: &SqlitePool, id: ShareLinkId) -> AppResult<Option<Share
     row.as_ref().map(link).transpose()
 }
 
-pub async fn by_hash(pool: &SqlitePool, token_hash: &str) -> AppResult<Option<ShareLink>> {
-    let row = sqlx::query(select!("WHERE token_hash = ?1"))
+pub async fn by_hash(pool: &Pool, token_hash: &str) -> AppResult<Option<ShareLink>> {
+    let row = sqlx::query(select!("WHERE token_hash = $1"))
         .bind(token_hash)
         .fetch_optional(pool)
         .await
@@ -77,8 +76,8 @@ pub async fn by_hash(pool: &SqlitePool, token_hash: &str) -> AppResult<Option<Sh
     row.as_ref().map(link).transpose()
 }
 
-pub async fn of_album(pool: &SqlitePool, album: AlbumId) -> AppResult<Vec<ShareLink>> {
-    let rows = sqlx::query(select!("WHERE album_id = ?1 ORDER BY created_at DESC, id"))
+pub async fn of_album(pool: &Pool, album: AlbumId) -> AppResult<Vec<ShareLink>> {
+    let rows = sqlx::query(select!("WHERE album_id = $1 ORDER BY created_at DESC, id"))
         .bind(album.to_string())
         .fetch_all(pool)
         .await
@@ -86,8 +85,8 @@ pub async fn of_album(pool: &SqlitePool, album: AlbumId) -> AppResult<Vec<ShareL
     rows.iter().map(link).collect()
 }
 
-pub async fn of_library(pool: &SqlitePool, library: LibraryId) -> AppResult<Vec<ShareLink>> {
-    let rows = sqlx::query(select!("WHERE library_id = ?1 ORDER BY created_at DESC, id"))
+pub async fn of_library(pool: &Pool, library: LibraryId) -> AppResult<Vec<ShareLink>> {
+    let rows = sqlx::query(select!("WHERE library_id = $1 ORDER BY created_at DESC, id"))
         .bind(library.to_string())
         .fetch_all(pool)
         .await
@@ -95,8 +94,8 @@ pub async fn of_library(pool: &SqlitePool, library: LibraryId) -> AppResult<Vec<
     rows.iter().map(link).collect()
 }
 
-pub async fn revoke(pool: &SqlitePool, id: ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
-    sqlx::query("UPDATE share_links SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL")
+pub async fn revoke(pool: &Pool, id: ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
+    sqlx::query("UPDATE share_links SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL")
         .bind(id.to_string())
         .bind(ts(at))
         .execute(pool)
@@ -105,8 +104,8 @@ pub async fn revoke(pool: &SqlitePool, id: ShareLinkId, at: OffsetDateTime) -> A
     Ok(())
 }
 
-pub async fn touch(pool: &SqlitePool, id: ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
-    sqlx::query("UPDATE share_links SET last_used_at = ?2 WHERE id = ?1")
+pub async fn touch(pool: &Pool, id: ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
+    sqlx::query("UPDATE share_links SET last_used_at = $2 WHERE id = $1")
         .bind(id.to_string())
         .bind(ts(at))
         .execute(pool)
