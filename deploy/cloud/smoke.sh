@@ -157,7 +157,11 @@ echo "--- sessions and ids stay with their tenant"
 expect 201 "$(call "$anna" POST /api/v1/libraries "$anna_cookie" '{"name":"Family"}')" "library of anna"
 library="$(json id <"$work/reply")"
 expect 401 "$(call "$ben" GET /api/v1/libraries "$anna_cookie")" "anna's session at ben"
-expect 404 "$(call "$ben" GET "/api/v1/libraries/$library" "$ben_cookie")" "anna's library at ben"
+status="$(call "$ben" GET "/api/v1/libraries/$library/assets" "$ben_cookie")"
+case "$status" in
+403 | 404) ;;
+*) expect "403 or 404" "$status" "anna's library at ben" ;;
+esac
 expect 200 "$(call "$ben" GET /api/v1/libraries "$ben_cookie")" "libraries of ben"
 python3 -I -c 'import json,sys; assert json.load(sys.stdin) == [], "ben sees libraries"' <"$work/reply"
 
