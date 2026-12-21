@@ -37,7 +37,7 @@ Last update: 2026-12-20 (M3 plan).
 | M2 Photo | original hash identical, undo/redo, recipe restart, preview/render golden tests, format matrix, real export file | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m2-exit-report.md](m2-exit-report.md); RAW unverified, open items listed there |
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
-| M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | Planned |
+| M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | In Progress (plan, see [M5 plan](#m5-plan)) |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
 
@@ -148,7 +148,7 @@ camera files at scale (needs files from the owner); edit revisions in CAT-06 (M2
 LIB-01.3 test with a real NAS (needs the owner's NAS). The owner agreed on
 2026-12-19 to move the CAT-07 network mounts and the NAS test after M2.
 
-### M2 plan (current)
+### M2 plan (done)
 
 Gate (specification §15): original hash identical, undo/redo, recipe restart,
 preview/render golden tests, format matrix, real export file. Order:
@@ -238,7 +238,7 @@ cancel/retry/resource tests. Order:
    time limit and retried. M3 exit report:
    [m3-exit-report.md](m3-exit-report.md).
 
-### M4 plan
+### M4 plan (done)
 
 Gate (specification §15): end-to-end S3 contract (+ an authorized real bucket
 optionally), retry/crash/SHA/migration, Takeout fixtures, Apple export fixtures
@@ -317,6 +317,67 @@ later. Order:
    archives do not outlive their import (crash, discard, sweep at start);
    property tests of XMP dates and positions. M4 exit report:
    [m4-exit-report.md](m4-exit-report.md).
+
+### M5 plan
+
+Gate (specification §15): two or more users at the same time, negative access
+tests, conflicts, a consistent restore, a Docker smoke test and version
+compatibility. Owner decisions (2026-12-21): local accounts now, OIDC later
+(stated as a limitation); restricted share links in M5; Docker images built
+and tested in CI for x86_64 and ARM64 but not published before the release
+artefacts (M7); TLS through a reverse proxy and, for a NAS without one, built
+into the server. The desktop keeps its account-free single-user mode
+(IAM-01.1). Order:
+
+1. Accounts and sessions (IAM-01.2, IAM-01.5): users in the catalog,
+   passwords hashed with Argon2id (RustCrypto `argon2`, no own crypto);
+   sessions kept server-side as hashed tokens, rotated at login, with idle
+   and absolute expiry, revocable by the user and the administrator; a
+   one-time, single-use onboarding token for the first administrator (no
+   default password); login rate limits per account and address; password
+   change and account management. The server switches from the access key to
+   accounts; an existing single-user server becomes the first administrator's.
+2. Roles per library and their enforcement (IAM-01.3): administrator, editor
+   and viewer with explicit rights to import, download, create, change, share
+   and delete; physical deletion and storage configuration for
+   administrators only. Every application call carries the acting user;
+   catalog queries, files, renders, jobs and events are scoped to the
+   libraries the user may see. A negative access test runs every route of
+   the OpenAPI document as a user without rights (IDOR/BOLA), so a new route
+   cannot be missed.
+3. Private and shared libraries, personal marks (IAM-01.4): libraries private
+   to one user or shared with members; personal favourites and ratings per
+   user (how they meet the XMP sidecar decided in an ADR); shared albums;
+   leak tests over thumbnails, search, EXIF, downloads, URLs, API metadata,
+   job progress and caches.
+4. Share links (IAM-01.4): album links, read-only, with expiry, revocation
+   and the right to download chosen per link; off until a user decides to
+   share; tokens stored hashed; a link shows only its album's media, with
+   locations left out unless chosen; tests for expiry, revocation and leaks.
+5. Remote mode, TLS and Docker (DEP-02, SEC-01.1): addresses other than
+   loopback only with accounts and either built-in TLS (rustls, certificate
+   and key files) or a trusted reverse proxy with a configured HTTPS address;
+   Host and Origin checked against that address, `Secure` cookies; OCI image
+   (multi-stage, non-root, media tools included, licence notices); Compose
+   example with persistent volumes and a Caddy proxy, without real passwords
+   or addresses; CI builds x86_64 and ARM64 (QEMU) and smoke-tests both; no
+   publishing; migration and update guide.
+6. API compatibility and the desktop as a client (API-04, DEP-03): the server
+   states its API version range; clients check it and refuse an
+   incompatible server with a plain message; the desktop adds remote
+   libraries next to local ones, with a clearly visible context and
+   permission boundary and no implicit transfer of private media; remote
+   libraries are read-only while the server cannot be reached.
+7. Several users at once (DEP-02, API-02): changes of other users arrive as
+   catalog events per library; concurrent edits meet the existing revision
+   checks and are shown as conflicts, never lost; tests with two and more
+   users and clients at the same time.
+8. Backup and restore (OPS-01.1, OPS-01.2): a guided backup of the catalog
+   snapshot, recipes, organisation and configuration, credentials kept apart;
+   restore on a new installation, verified by counts and hashes; responsibility
+   and the 3-2-1 rule documented.
+9. Robustness and the M5 exit report: Docker smoke and version compatibility
+   in CI, crash and conflict tests, the gate checked criterion by criterion.
 
 ## Requirements
 
