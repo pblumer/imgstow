@@ -86,6 +86,47 @@ What this needs and how it behaves:
 - One server at a time uses a database. A second one is refused while the first runs.
 - Backups need `pg_dump` and `pg_restore`, see [backup.md](backup.md).
 
+## Many households: the cloud profile
+
+`imgstow-server cloud` serves several tenants from one installation, each at a host name of its own (ADR 0064). Each tenant gets:
+- its own PostgreSQL database and role;
+- its own accounts;
+- its own folder below the data directory.
+
+No tenant can see another, and the operator has no way into a tenant's data through imgstow.
+
+Prepare once:
+- A PostgreSQL 16 server or newer, with `pg_trgm` and `unaccent`.
+- An operator role with `CREATEDB` and `CREATEROLE`, but not a superuser.
+- An operator database owned by that role.
+- Statement logging of DDL must stay off (`log_statement` at `none` or `mod`, not `ddl` or `all`): creating a tenant sends its role's password in `CREATE ROLE`.
+
+```sh
+export IMGSTOW_OPERATOR_DATABASE_URL='postgres://imgstow_operator:…@db.example/imgstow_operator?sslmode=verify-full'
+export IMGSTOW_DATA_DIR=/var/lib/imgstow-cloud
+
+# A tenant: its database and role, its folder, and a one-time setup link.
+imgstow-server tenant create familie-muster --host familie-muster.photos.example
+imgstow-server tenant list
+imgstow-server tenant disable familie-muster   # not served within 15 s; data kept
+imgstow-server tenant enable familie-muster
+
+# Serve every active tenant behind the reverse proxy that terminates TLS:
+imgstow-server cloud --bind 0.0.0.0:8787 --trusted-proxy 10.0.0.2
+```
+
+Points to know:
+- **Setup link.** `tenant create` prints it once. Pass it to the household's first administrator through a channel you trust. Whoever opens it first creates the administrator, and the link opens only that tenant.
+- **Routing.** Point the tenant's host name at the reverse proxy. The proxy passes the `Host` header on unchanged. A host without an active tenant gets 421 "no imgstow at this address", whatever the reason.
+- **Tenant folder.** Everything of a tenant lives in `tenants/<slug>/`. Back it up together with the tenant's database. It holds:
+  - `data` (cache, uploads, S3 credentials);
+  - `media` (the only folder its libraries may use until provided storage);
+  - `backups`;
+  - `database-password` (0600).
+- **S3 endpoints.** Tenants may only reach public HTTPS endpoints.
+- **Database access.** As the database administrator you can read every tenant's database outside imgstow. Treat that access as the households' trust in you.
+- **Not yet available.** Deleting a tenant and quotas.
+
 ## Updating
 
 1. Read the release notes. The catalog is migrated forward at the first start of a new version. An older version refuses a catalog that a newer one migrated ("migration … was previously applied but is missing"), so going back needs the copy from step 2.

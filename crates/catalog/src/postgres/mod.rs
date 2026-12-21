@@ -91,9 +91,10 @@ const DIALECT: crate::Dialect = crate::Dialect::Postgres;
 
 pub(crate) mod dump;
 pub use dump::{PG_BIN_ENV, check_dump, restore_dump, summarize};
+pub use sqlx::postgres::PgConnectOptions;
 
 use imgstow_application::{AppError, AppResult};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgPoolOptions;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -161,8 +162,22 @@ impl Catalog {
     /// thumbnail cache and S3 credentials), so that one server at a time uses
     /// either.
     pub async fn open(url: &str, data_dir: &std::path::Path) -> AppResult<Self> {
+        Self::open_with(options(url)?, dump::Access::password_of(url), data_dir).await
+    }
+
+    /// [`Catalog::open`] with prepared options and the password they carry
+    /// (for `pg_dump`, which cannot read it from the options).
+    pub async fn open_with(
+        options: PgConnectOptions,
+        password: Option<imgstow_application::s3::Secret>,
+        data_dir: &std::path::Path,
+    ) -> AppResult<Self> {
         let file = crate::sqlite::lock_data_dir(data_dir)?;
-        let catalog = Self::connect(url).await?;
+        let mut catalog = Self::connect_with(options).await?;
+        catalog.access = Arc::new(dump::Access {
+            options: catalog.access.options.clone(),
+            password,
+        });
         let mut conn = <sqlx::PgConnection as sqlx::Connection>::connect_with(&catalog.access.options)
             .await
             .map_err(|e| AppError::Internal(format!("cannot connect to the catalog database: {}", safe(&e))))?;
@@ -314,8 +329,13 @@ pub async fn create_database(admin: &PgConnectOptions, name: &str) -> AppResult<
     Ok(admin.clone().database(name))
 }
 
+/// A database error as an application error (for the operator registry).
+pub(crate) fn db_error(err: sqlx::Error) -> AppError {
+    convert::db_err(err)
+}
+
 /// A connection error without anything of the connection string.
-fn safe(err: &sqlx::Error) -> String {
+pub(crate) fn safe(err: &sqlx::Error) -> String {
     match err {
         sqlx::Error::Database(db) => db.message().to_owned(),
         sqlx::Error::Io(io) => io.to_string(),

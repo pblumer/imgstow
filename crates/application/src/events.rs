@@ -87,6 +87,13 @@ impl App {
         self.inner.events_closed.cancel();
     }
 
+    /// Ends the event streams and closes the catalog: for a host that stops
+    /// serving this application while the process goes on (a disabled tenant).
+    pub async fn close(&self) {
+        self.close_events();
+        self.inner.catalog.shutdown().await;
+    }
+
     /// Announces changed assets (organisation fields); clients reload what they show.
     pub(crate) fn publish_assets(&self, library: LibraryId, ids: Vec<AssetId>) {
         // Marks may have changed: sidecars next to managed files follow (ADR 0038).

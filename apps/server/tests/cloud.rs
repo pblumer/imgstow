@@ -1,0 +1,503 @@
+//! Tenants of the cloud profile (IAM-01.6, DEP-04, ADR 0064): two tenants on
+//! one host, each with its own PostgreSQL database and role. Everything of
+//! one stays out of reach of the other: every protected route with the ids
+//! of the other tenant, sessions, setup tokens, share links, events and
+//! files. A disabled tenant is not served and keeps its data.
+//!
+//! Needs a PostgreSQL server (`IMGSTOW_TEST_POSTGRES`, see
+//! `scripts/with-postgres.sh`); skipped without one.
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use imgstow_api::security::REQUEST_HEADER;
+use imgstow_catalog::operator::{Operator, TenantStatus};
+use imgstow_server::cloud::{Cloud, CloudOptions, create_tenant, tenant_dir};
+use imgstow_server::{EndpointPolicy, Limits};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "a long tenant password";
+
+/// A tenant as seen from outside: its host, its setup token and, once set
+/// up, the session of its administrator.
+struct Tenant {
+    slug: String,
+    host: String,
+    setup: String,
+    cookie: String,
+}
+
+struct Reply {
+    status: StatusCode,
+    cookie: Option<String>,
+    body: Value,
+    text: String,
+}
+
+async fn send(router: &Router, host: &str, method: &str, uri: &str, cookie: &str, body: Option<Value>) -> Reply {
+    let builder = Request::builder()
+        .method(Method::from_bytes(method.as_bytes()).unwrap())
+        .uri(uri)
+        .header(header::HOST, host)
+        .header(header::ORIGIN, format!("https://{host}"))
+        .header(REQUEST_HEADER, "1")
+        .header(header::COOKIE, cookie);
+    let request = match body {
+        Some(body) => builder
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())),
+        None => builder.body(Body::empty()),
+    }
+    .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned());
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Reply {
+        status,
+        cookie,
+        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        text,
+    }
+}
+
+/// A unique short name: roles are global on a PostgreSQL server, and the
+/// test server outlives one run.
+fn slug(name: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("{name}-{:x}", nanos % 0xffff_ffff_ffff)
+}
+
+struct Fixture {
+    cloud: Cloud,
+    router: Router,
+    operator: Operator,
+    data: tempfile::TempDir,
+}
+
+/// A cloud host with a new operator database, or `None` without a test server.
+async fn fixture() -> Option<Fixture> {
+    // An operator role that may create databases and roles, not a superuser.
+    let url = imgstow_catalog::operator::testing::operator_url().await?;
+    let url = imgstow_application::s3::Secret::new(url);
+    let data = tempfile::tempdir().unwrap();
+    let operator = Operator::connect(url.expose()).await.unwrap();
+    let cloud = Cloud::new(
+        CloudOptions {
+            data_dir: data.path().to_path_buf(),
+            bind: ([127, 0, 0, 1], 0).into(),
+            trusted_proxies: Vec::new(),
+            tools_dir: None,
+            limits: Limits::default(),
+            s3_endpoints: EndpointPolicy {
+                allow_private: false,
+                allow_http: false,
+            },
+        },
+        &url,
+        ([127, 0, 0, 1], 8787).into(),
+    )
+    .await
+    .unwrap();
+    let router = cloud.router();
+    Some(Fixture {
+        cloud,
+        router,
+        operator,
+        data,
+    })
+}
+
+impl Fixture {
+    async fn tenant(&self, name: &str) -> Tenant {
+        let slug = slug(name);
+        let host = format!("{slug}.photos.test");
+        let created = create_tenant(self.data.path(), &self.operator, &slug, &host)
+            .await
+            .unwrap();
+        assert_eq!(created.tenant.host, host);
+        let setup = created.setup_url.split("#setup=").nth(1).unwrap().to_owned();
+        self.cloud.refresh().await.unwrap();
+        Tenant {
+            slug,
+            host,
+            setup,
+            cookie: String::new(),
+        }
+    }
+
+    async fn set_up(&self, tenant: &mut Tenant, username: &str) {
+        let reply = send(
+            &self.router,
+            &tenant.host,
+            "POST",
+            "/api/v1/setup",
+            "",
+            Some(json!({
+                "setup_token": tenant.setup,
+                "username": username,
+                "display_name": username,
+                "password": PASSWORD,
+            })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text);
+        let reply = send(
+            &self.router,
+            &tenant.host,
+            "POST",
+            "/api/v1/session",
+            "",
+            Some(json!({ "username": username, "password": PASSWORD })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.text);
+        tenant.cookie = reply.cookie.unwrap();
+    }
+
+    async fn call(&self, tenant: &Tenant, method: &str, uri: &str, body: Option<Value>) -> Reply {
+        send(&self.router, &tenant.host, method, uri, &tenant.cookie, body).await
+    }
+}
+
+/// Fills tenant A: a library with media from its own folder, an album with
+/// a share link. Returns the ids every protected path may name.
+async fn fill(f: &Fixture, anna: &Tenant) -> (HashMap<&'static str, String>, String) {
+    let media = tenant_dir(f.data.path(), &anna.slug).join("media/2024");
+    std::fs::create_dir_all(&media).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for name in ["exif-full-rot6.jpg", "no-exif.png"] {
+        std::fs::copy(fixtures.join(name), media.join(name)).unwrap();
+    }
+    let library = f
+        .call(
+            anna,
+            "POST",
+            "/api/v1/libraries",
+            Some(json!({ "name": "Anna secret library" })),
+        )
+        .await;
+    assert_eq!(library.status, StatusCode::CREATED, "{}", library.text);
+    let library_id = library.body["id"].as_str().unwrap().to_owned();
+    let folder = f
+        .call(
+            anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/folders"),
+            Some(json!({ "path": media })),
+        )
+        .await;
+    assert!(folder.status.is_success(), "{}", folder.text);
+    let folder_id = folder.body["id"].as_str().unwrap().to_owned();
+    let job = f
+        .call(anna, "POST", &format!("/api/v1/folders/{folder_id}/scans"), None)
+        .await;
+    assert!(job.status.is_success(), "{}", job.text);
+    let job_id = job.body["id"].as_str().unwrap().to_owned();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let job = f.call(anna, "GET", &format!("/api/v1/jobs/{job_id}"), None).await;
+        if job.body["status"] != "running" && job.body["status"] != "queued" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the scan did not finish");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let assets = f
+        .call(anna, "GET", &format!("/api/v1/libraries/{library_id}/assets"), None)
+        .await;
+    assert_eq!(assets.body["total"], 2, "{}", assets.text);
+    let asset_id = assets.body["items"][0]["id"].as_str().unwrap().to_owned();
+    let album = f
+        .call(
+            anna,
+            "POST",
+            &format!("/api/v1/libraries/{library_id}/albums"),
+            Some(json!({ "name": "Anna secret album", "kind": "album" })),
+        )
+        .await;
+    let album_id = album.body["id"].as_str().unwrap().to_owned();
+    let added = f
+        .call(
+            anna,
+            "POST",
+            &format!("/api/v1/albums/{album_id}/items"),
+            Some(json!({ "add": [asset_id] })),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::OK, "{}", added.text);
+    let link = f
+        .call(
+            anna,
+            "POST",
+            &format!("/api/v1/albums/{album_id}/share-links"),
+            Some(json!({ "expires_in_days": 7, "allow_download": true, "show_location": true })),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::CREATED, "{}", link.text);
+    let account = f.call(anna, "GET", "/api/v1/account", None).await;
+    let sessions = f.call(anna, "GET", "/api/v1/account/sessions", None).await;
+    let mut ids = HashMap::new();
+    ids.insert("library_id", library_id);
+    ids.insert("folder_id", folder_id);
+    ids.insert("job_id", job_id);
+    ids.insert("asset_id", asset_id);
+    ids.insert("album_id", album_id);
+    ids.insert("share_link_id", link.body["id"].as_str().unwrap().to_owned());
+    if let Some(user) = account.body["id"].as_str() {
+        ids.insert("user_id", user.to_owned());
+    }
+    if let Some(session) = sessions.body[0]["id"].as_str() {
+        ids.insert("session_id", session.to_owned());
+    }
+    (ids, link.body["token"].as_str().unwrap().to_owned())
+}
+
+/// IAM-01.6: Ben's tenant reaches nothing of Anna's tenant, through any
+/// protected route, session, setup token, share link, event stream or file.
+#[tokio::test]
+async fn tenants_reach_nothing_of_each_other() {
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let mut anna = f.tenant("anna").await;
+    let mut ben = f.tenant("ben").await;
+
+    // A setup token opens only its own tenant.
+    let reply = send(
+        &f.router,
+        &ben.host,
+        "POST",
+        "/api/v1/setup",
+        "",
+        Some(json!({ "setup_token": anna.setup, "username": "mallory", "display_name": "M", "password": PASSWORD })),
+    )
+    .await;
+    assert!(reply.status.is_client_error(), "{} {}", reply.status, reply.text);
+    f.set_up(&mut anna, "anna").await;
+    f.set_up(&mut ben, "ben").await;
+    let (ids, token) = fill(&f, &anna).await;
+
+    // Anna's session means nothing at Ben's host.
+    let reply = send(&f.router, &ben.host, "GET", "/api/v1/account", &anna.cookie, None).await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.text);
+    let reply = send(&f.router, &anna.host, "GET", "/api/v1/account", &anna.cookie, None).await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Every protected route, with Anna's ids, as Ben's administrator at Ben's host.
+    let secrets: Vec<&str> = ids
+        .values()
+        .map(String::as_str)
+        .chain(["Anna secret library", "Anna secret album", "exif-full-rot6", "anna"])
+        .collect();
+    let mut checked = 0;
+    for (method, path, _) in imgstow_api::authz::RULES {
+        let mut uri = format!("/api/v1{path}");
+        for (name, value) in &ids {
+            uri = uri.replace(&format!("{{{name}}}"), value);
+        }
+        // Ids Anna's tenant has none of: any id is someone else's.
+        let other = "01a2b3c4-0000-7000-8000-000000000000".to_owned();
+        for name in [
+            "export_id",
+            "import_id",
+            "preset_id",
+            "smart_album_id",
+            "transfer_id",
+            "upload_id",
+            "variant_id",
+            "name",
+            "m",
+            "p",
+        ] {
+            uri = uri.replace(&format!("{{{name}}}"), &other);
+        }
+        assert!(!uri.contains('{'), "no id for {uri}");
+        let has_ids = path.contains('{');
+        if !has_ids && *method != "GET" {
+            // Ben's own settings and account: nothing of Anna's to reach.
+            continue;
+        }
+        let body = (*method != "GET" && *method != "DELETE").then(|| json!({}));
+        let reply = f.call(&ben, method, &uri, body).await;
+        if has_ids {
+            assert!(
+                reply.status.is_client_error(),
+                "{method} {uri} at Ben's host: {} {}",
+                reply.status,
+                reply.text
+            );
+        }
+        // An error may repeat the id Ben sent; nothing else of Anna's.
+        for secret in secrets.iter().filter(|s| !uri.contains(*s)) {
+            assert!(
+                !reply.text.contains(secret),
+                "{method} {uri} at Ben's host names {secret:?}: {}",
+                reply.text
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked > 100, "{checked} routes");
+
+    // Anna's share link opens nothing at Ben's host, and still works at hers.
+    let reply = send(
+        &f.router,
+        &ben.host,
+        "POST",
+        "/api/v1/shared/session",
+        "",
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.text);
+    let reply = send(
+        &f.router,
+        &anna.host,
+        "POST",
+        "/api/v1/shared/session",
+        "",
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert!(reply.status.is_success(), "{}", reply.text);
+
+    // Ben's own library is his alone; Anna's is untouched.
+    let libraries = f.call(&ben, "GET", "/api/v1/libraries", None).await;
+    assert_eq!(libraries.body, json!([]), "{}", libraries.text);
+    let assets = f
+        .call(
+            &anna,
+            "GET",
+            &format!("/api/v1/libraries/{}/assets", ids["library_id"]),
+            None,
+        )
+        .await;
+    assert_eq!(assets.body["total"], 2, "{}", assets.text);
+
+    // Ben's tenant cannot name a folder of Anna's tenant.
+    let ben_library = f
+        .call(&ben, "POST", "/api/v1/libraries", Some(json!({ "name": "Ben" })))
+        .await;
+    let anna_media = tenant_dir(f.data.path(), &anna.slug).join("media/2024");
+    let reply = f
+        .call(
+            &ben,
+            "POST",
+            &format!("/api/v1/libraries/{}/folders", ben_library.body["id"].as_str().unwrap()),
+            Some(json!({ "path": anna_media })),
+        )
+        .await;
+    assert!(reply.status.is_client_error(), "{} {}", reply.status, reply.text);
+
+    // Below imgstow as well: Ben's role may not even connect to Anna's database.
+    let anna_record = f.operator.find(&anna.slug).await.unwrap();
+    let mut crossed = f.operator.find(&ben.slug).await.unwrap();
+    let ben_password = std::fs::read_to_string(tenant_dir(f.data.path(), &ben.slug).join("database-password")).unwrap();
+    crossed.database = anna_record.database.clone();
+    let refused = imgstow_catalog::PostgresCatalog::connect_with(
+        f.operator
+            .tenant_options(&crossed, &imgstow_application::s3::Secret::new(ben_password)),
+    )
+    .await;
+    let Err(err) = refused else {
+        panic!("Ben's role connected to Anna's database")
+    };
+    assert!(err.to_string().contains("permission denied"), "{err}");
+
+    // Hosts without a tenant: the same answer, whatever the reason.
+    for host in [
+        "nobody.photos.test",
+        "127.0.0.1:8787",
+        &format!("{}.photos.test:1", anna.slug),
+    ] {
+        let reply = send(&f.router, host, "GET", "/api/v1/system", &anna.cookie, None).await;
+        assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST, "{host}");
+    }
+    f.cloud.close().await;
+}
+
+/// A disabled tenant is not served, without saying so, and keeps its data:
+/// enabled again, its administrator signs in as before.
+#[tokio::test]
+async fn a_disabled_tenant_is_not_served_and_keeps_its_data() {
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let mut anna = f.tenant("anna").await;
+    f.set_up(&mut anna, "anna").await;
+    let created = f
+        .call(&anna, "POST", "/api/v1/libraries", Some(json!({ "name": "Family" })))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    // The setup token is spent: the file goes when the tenant opens again.
+    let dir = tenant_dir(f.data.path(), &anna.slug);
+    assert!(dir.join("setup-token").exists());
+
+    f.operator.set_status(&anna.slug, TenantStatus::Disabled).await.unwrap();
+    f.cloud.refresh().await.unwrap();
+    let reply = f.call(&anna, "GET", "/api/v1/account", None).await;
+    assert_eq!(reply.status, StatusCode::MISDIRECTED_REQUEST);
+    assert_eq!(reply.text, "no imgstow at this address\n");
+
+    f.operator.set_status(&anna.slug, TenantStatus::Active).await.unwrap();
+    f.cloud.refresh().await.unwrap();
+    // Sessions live in the tenant's database: the old one still holds.
+    let libraries = f.call(&anna, "GET", "/api/v1/libraries", None).await;
+    assert_eq!(libraries.status, StatusCode::OK, "{}", libraries.text);
+    assert_eq!(libraries.body[0]["name"], "Family");
+    assert!(!dir.join("setup-token").exists(), "spent setup token removed");
+    let reply = send(
+        &f.router,
+        &anna.host,
+        "POST",
+        "/api/v1/setup",
+        "",
+        Some(json!({ "setup_token": anna.setup, "username": "again", "display_name": "A", "password": PASSWORD })),
+    )
+    .await;
+    assert!(reply.status.is_client_error(), "{}", reply.text);
+    f.cloud.close().await;
+}
+
+/// The operator registry refuses a second tenant with the same name or host,
+/// and makes nothing for an invalid one.
+#[tokio::test]
+async fn tenant_names_and_hosts_are_unique() {
+    let Some(f) = fixture().await else {
+        return;
+    };
+    let anna = f.tenant("anna").await;
+    let again = create_tenant(f.data.path(), &f.operator, &anna.slug, "other.photos.test").await;
+    assert!(again.is_err());
+    let other = slug("other");
+    let same_host = create_tenant(f.data.path(), &f.operator, &other, &anna.host).await;
+    assert!(same_host.err().unwrap().to_string().contains("exists already"));
+    assert!(
+        !tenant_dir(f.data.path(), &other).exists(),
+        "nothing is left of a refused tenant"
+    );
+    for bad in ["A", "x", "has space"] {
+        assert!(
+            create_tenant(f.data.path(), &f.operator, bad, "x.photos.test")
+                .await
+                .is_err()
+        );
+    }
+    let tenants = f.operator.list().await.unwrap();
+    assert_eq!(tenants.len(), 1);
+    assert_eq!(tenants[0].status, TenantStatus::Active);
+    f.cloud.close().await;
+}
