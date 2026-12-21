@@ -655,7 +655,7 @@ fn a_backup_restores_into_a_new_installation() {
     assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
     let report = reply.json();
     let folder = std::path::PathBuf::from(report["path"].as_str().unwrap());
-    assert!(folder.starts_with(std::fs::canonicalize(&backups).unwrap()));
+    assert!(folder.starts_with(dunce::canonicalize(&backups).unwrap()));
     let manifest = &report["manifest"];
     assert_eq!(manifest["tables"]["assets"], 3);
     assert_eq!(manifest["tables"]["users"], 1);
