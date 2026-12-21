@@ -2,6 +2,7 @@
 //! application with its adapters, binds a loopback listener and serves the API
 //! and web UI until shutdown.
 
+pub mod probe;
 pub mod tls;
 
 use anyhow::{Context, bail};

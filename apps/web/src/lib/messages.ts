@@ -5,6 +5,11 @@ export const en = {
   'common.cancel': 'Cancel',
   'common.close': 'Close',
   'common.retry': 'Try again',
+  'common.reload': 'Reload',
+  'common.incompatible':
+    'This page does not fit the imgstow server (version {version}). Reload the page; if that does not help, update the older of the two.',
+  'common.disconnected':
+    'The server cannot be reached. You see what was loaded; nothing can be changed until it is back.',
   'common.unreachable': 'The imgstow service cannot be reached.',
   'common.error': 'Something went wrong: {message}',
   'common.loading': 'Loading…',
@@ -73,6 +78,19 @@ export const en = {
   'shared.next': 'Next',
   'shared.videoPreparing': 'The video is being prepared…',
   'shared.videoFailed': 'This video cannot be played.',
+  'servers.title': 'Servers',
+  'servers.lead':
+    'A server, such as the family\'s, opens in a window of its own with its name and address in the title. Nothing moves between it and the libraries on this computer unless you export or import it yourself.',
+  'servers.empty': 'No servers yet.',
+  'servers.name': 'Name',
+  'servers.address': 'Address (https://…)',
+  'servers.add': 'Add server',
+  'servers.checking': 'Checking…',
+  'servers.added': '«{name}» added.',
+  'servers.removed': '«{name}» removed.',
+  'servers.open': 'Open',
+  'servers.opening': 'Opening…',
+  'servers.remove': 'Remove',
   'members.title': 'People in this library',
   'members.lead': 'Viewers look and download, editors also import and change, administrators also manage storage, trash and people.',
   'members.yourRole': 'Your role in this library',
@@ -102,6 +120,7 @@ export const en = {
   'users.endSessions': 'Sign out everywhere',
   'users.sessionsEnded': '{name} is signed out everywhere.',
   'top.account': 'Signed in as {name}',
+  'top.server': 'This window shows the server {host}',
 
   'onboarding.title': 'Set up your library',
   'onboarding.lead':
@@ -1106,6 +1125,11 @@ export const deCH: Messages = {
   'common.cancel': 'Abbrechen',
   'common.close': 'Schliessen',
   'common.retry': 'Erneut versuchen',
+  'common.reload': 'Neu laden',
+  'common.incompatible':
+    'Diese Seite passt nicht zum imgstow-Server (Version {version}). Lade die Seite neu; hilft das nicht, aktualisiere den älteren der beiden.',
+  'common.disconnected':
+    'Der Server ist nicht erreichbar. Du siehst, was schon geladen ist; ändern lässt sich erst wieder etwas, wenn er zurück ist.',
   'common.unreachable': 'Der imgstow-Dienst ist nicht erreichbar.',
   'common.error': 'Etwas ist schiefgelaufen: {message}',
   'common.loading': 'Wird geladen…',
@@ -1174,6 +1198,19 @@ export const deCH: Messages = {
   'shared.next': 'Weiter',
   'shared.videoPreparing': 'Das Video wird vorbereitet…',
   'shared.videoFailed': 'Dieses Video kann nicht abgespielt werden.',
+  'servers.title': 'Server',
+  'servers.lead':
+    'Ein Server, etwa der Familienserver, öffnet sich in einem eigenen Fenster mit Name und Adresse im Titel. Zwischen ihm und den Mediatheken auf diesem Computer wird nichts übertragen, ausser du exportierst oder importierst es selbst.',
+  'servers.empty': 'Noch keine Server.',
+  'servers.name': 'Name',
+  'servers.address': 'Adresse (https://…)',
+  'servers.add': 'Server hinzufügen',
+  'servers.checking': 'Wird geprüft…',
+  'servers.added': '«{name}» hinzugefügt.',
+  'servers.removed': '«{name}» entfernt.',
+  'servers.open': 'Öffnen',
+  'servers.opening': 'Wird geöffnet…',
+  'servers.remove': 'Entfernen',
   'members.title': 'Personen in dieser Mediathek',
   'members.lead': 'Betrachter sehen und laden herunter, Bearbeiter importieren und ändern auch, Administratoren verwalten zudem Speicher, Papierkorb und Personen.',
   'members.yourRole': 'Deine Rolle in dieser Mediathek',
@@ -1203,6 +1240,7 @@ export const deCH: Messages = {
   'users.endSessions': 'Überall abmelden',
   'users.sessionsEnded': '{name} ist überall abgemeldet.',
   'top.account': 'Angemeldet als {name}',
+  'top.server': 'Dieses Fenster zeigt den Server {host}',
 
   'onboarding.title': 'Mediathek einrichten',
   'onboarding.lead':

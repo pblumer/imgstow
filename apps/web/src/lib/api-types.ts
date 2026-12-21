@@ -873,9 +873,18 @@ export type Geometry = {
 
 export type Health = {
   /**
+   * Revision within the major version; clients send theirs as
+   * `X-Imgstow-Api: <major>.<revision>`.
+   */
+  api_revision: number;
+  /**
    * Major API version (`1` for `/api/v1`).
    */
   api_version: string;
+  /**
+   * All major versions this server serves, oldest first.
+   */
+  api_versions: string[];
   /**
    * Always `ok` when the process answers.
    */

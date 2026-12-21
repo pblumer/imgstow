@@ -118,7 +118,8 @@ administrator (ADR 0055); the creator manages them under "People in this library
 the settings. Stars and favourites are personal per account; the XMP sidecars keep the
 library's shared marks (ADR 0056). Library administrators can share an album with
 people without an account through a link that ends and can be revoked (ADR 0057).
-The desktop app has no accounts. The settings show
+The desktop app has no accounts; it opens servers in windows of their own (settings,
+"Servers", ADR 0059). Clients and server check that their API fits. The settings show
 the limits and runtime metrics under "Performance".
 
 UI development with hot reload: start the server as above, then run `npm run dev` in

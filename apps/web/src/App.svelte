@@ -68,6 +68,11 @@
     <p role="alert">{app.t('common.unreachable')}</p>
     <button class="button" type="button" onclick={() => void app.start()}>{app.t('common.retry')}</button>
   </div>
+{:else if app.phase === 'incompatible'}
+  <div class="center">
+    <p role="alert">{app.t('common.incompatible', { version: app.serverVersion ?? '?' })}</p>
+    <button class="button" type="button" onclick={() => location.reload()}>{app.t('common.reload')}</button>
+  </div>
 {:else if app.phase === 'signin'}
   <SignIn />
 {:else if app.phase === 'setup'}
@@ -100,6 +105,12 @@
       <div class="drop-hint" aria-hidden="true">{app.t('import.dropToImport')}</div>
     {/if}
     <TopBar onSettings={() => settings?.open()} />
+    {#if app.disconnected}
+      <div class="banner" role="alert">
+        <Icon name="warning" size={16} />
+        <span>{app.t('common.disconnected')}</span>
+      </div>
+    {/if}
     {#if app.error}
       <div class="banner" role="alert">
         <Icon name="warning" size={16} />

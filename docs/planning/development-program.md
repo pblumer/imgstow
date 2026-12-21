@@ -406,12 +406,22 @@ into the server. The desktop keeps its account-free single-user mode
    CI builds and smoke-tests the image on native x86_64 and ARM64 runners
    instead of QEMU (faster, the real architecture); guide in
    `docs/operations/server.md`.
-6. API compatibility and the desktop as a client (API-04, DEP-03): the server
+6. DONE — API compatibility and the desktop as a client (API-04, DEP-03): the server
    states its API version range; clients check it and refuse an
    incompatible server with a plain message; the desktop adds remote
    libraries next to local ones, with a clearly visible context and
    permission boundary and no implicit transfer of private media; remote
    libraries are read-only while the server cannot be reached.
+   Delivered (ADR 0059, owner decision of 2026-12-21: a window per server):
+   health names `api_versions` and `api_revision`; clients send
+   `X-Imgstow-Api` and get a plain 400 `incompatible_client` when they need
+   more; the web UI checks health first and explains a page that does not
+   fit; the desktop keeps a list of servers (https, or http on loopback),
+   checks each over rustls with the system's authorities and opens it in a
+   window of its own without native capability, navigation limited to the
+   server; the top bar shows the server's host; a lost server makes the web
+   UI read-only with a banner until it answers again. Offline copies of
+   server media remain open.
 7. Several users at once (DEP-02, API-02): changes of other users arrive as
    catalog events per library; concurrent edits meet the existing revision
    checks and are shown as conflicts, never lost; tests with two and more
@@ -430,8 +440,8 @@ into the server. The desktop keeps its account-free single-user mode
 | ID | Requirement | MS | Depends | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
-| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: headless binary (loopback only) verified |
-| DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | Planned |
+| DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | In Progress: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059) verified; several users at once open |
+| DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
 | DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
 
 ### Architecture (§3, §4)
@@ -539,7 +549,7 @@ into the server. The desktop keeps its account-free single-user mode
 | API-01 | REST/JSON with OpenAPI as primary interface; binary data via HTTP | M0 | Verified (drift tests in Rust and web) |
 | API-02 | Job progress and catalog changes via SSE or WebSocket | M1 | Implemented for job progress (`GET /api/v1/libraries/{id}/events`, SSE; UI polls only as fallback); catalog-change events follow with ratings/albums |
 | API-03 | Narrow desktop IPC for native dialogs and bootstrap only | M0 | Implemented (`select_folder`) |
-| API-04 | Server/client API compatibility negotiation | M5 | Planned |
+| API-04 | Server/client API compatibility negotiation | M5 | Verified (ADR 0059) |
 
 ### UX (§11)
 

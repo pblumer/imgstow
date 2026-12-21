@@ -2463,11 +2463,15 @@ dependencies = [
  "imgstow-api",
  "imgstow-application",
  "imgstow-server",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2545,8 +2549,12 @@ version = "0.1.0-m0"
 dependencies = [
  "anyhow",
  "axum",
+ "bytes",
  "clap",
  "dunce",
+ "http-body-util",
+ "hyper-rustls",
+ "hyper-util",
  "imgstow-api",
  "imgstow-application",
  "imgstow-catalog",
@@ -2555,6 +2563,8 @@ dependencies = [
  "imgstow-storage",
  "imgstow-storage-s3",
  "rustls",
+ "rustls-native-certs",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

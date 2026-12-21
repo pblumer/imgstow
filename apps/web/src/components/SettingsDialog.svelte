@@ -9,6 +9,8 @@
   import AccountSettings from './AccountSettings.svelte';
   import MapTilesSettings from './MapTilesSettings.svelte';
   import MembersSettings from './MembersSettings.svelte';
+  import ServersSettings from './ServersSettings.svelte';
+  import { isDesktopMain } from '../lib/platform';
   import UsersSettings from './UsersSettings.svelte';
 
   /** Where the source of this build is available (AGPL-3.0 section 13). */
@@ -80,6 +82,9 @@
   <AccountSettings />
   <UsersSettings />
   <MembersSettings />
+  {#if isDesktopMain()}
+    <ServersSettings />
+  {/if}
   <fieldset>
     <legend>{app.t('settings.theme')}</legend>
     {#each themes as theme (theme)}

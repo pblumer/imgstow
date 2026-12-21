@@ -62,7 +62,12 @@ aws-smithy-runtime-api = { version = "1", features = ["client"] }
 # In-process S3 server for the storage contract tests; dev-dependency only.
 s3s = "0.17.0"
 s3s-fs = "0.17.0"
-hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+hyper-util = { version = "0.1", features = ["server-auto", "client-legacy", "http1", "http2", "tokio"] }
+# The desktop's check of a server (ADR 0059): the HTTPS client the S3 SDK
+# already brings, with the system's certificate store.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "native-tokio"] }
+rustls-native-certs = "0.8"
+bytes = "1"
 # Built-in TLS of the server (ADR 0058): the rustls and ring already used by the
 # S3 client, without AWS-LC.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

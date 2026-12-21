@@ -9,6 +9,7 @@ import {
   eventsUrl,
   isActive,
   mergeJobs,
+  serverFits,
   setupTokenFromHash,
   shareTokenFromHash,
   upsertJob,
@@ -91,7 +92,7 @@ export interface PendingChange {
   items: AssetVersion[];
 }
 
-export type Phase = 'loading' | 'unreachable' | 'signin' | 'setup' | 'onboarding' | 'ready' | 'shared';
+export type Phase = 'loading' | 'unreachable' | 'incompatible' | 'signin' | 'setup' | 'onboarding' | 'ready' | 'shared';
 
 /** Items per page; pages are aligned to multiples of PAGE. */
 const PAGE = 200;
@@ -114,11 +115,19 @@ function readStoredSettings(): Settings {
 
 /** Pause after typing before the timeline follows the search field. */
 const SEARCH_DELAY_MS = 250;
+/** How often an unreachable server is asked whether it is back. */
+const RECONNECT_MS = 5000;
 
 export class AppState {
   readonly api = new Api();
 
   phase = $state<Phase>('loading');
+  /** The server's version when it does not offer the API of this page. */
+  serverVersion = $state<string | null>(null);
+  /** The server stopped answering after the app had loaded: what is shown
+   * stays, but nothing can be changed until it is back (DEP-03). */
+  disconnected = $state(false);
+  #reconnect: ReturnType<typeof setInterval> | null = null;
   /** The album a visitor opened with a share link. */
   sharedAlbum = $state<SharedAlbum | null>(null);
   sharedError = $state<string | null>(null);
@@ -223,6 +232,23 @@ export class AppState {
       this.disconnectEvents();
       this.phase = 'signin';
     };
+    this.api.onReachable = (reachable) => this.setReachable(reachable);
+  }
+
+  /** Read-only while the server cannot be reached; asks it every few
+   * seconds whether it is back. */
+  private setReachable(reachable: boolean): void {
+    if (reachable) {
+      if (this.#reconnect) clearInterval(this.#reconnect);
+      this.#reconnect = null;
+      this.disconnected = false;
+      return;
+    }
+    if (this.phase !== 'ready' || this.disconnected) return;
+    this.disconnected = true;
+    this.#reconnect = setInterval(() => {
+      void this.api.health().catch(() => undefined);
+    }, RECONNECT_MS);
   }
 
   // ----- texts ---------------------------------------------------------------
@@ -258,6 +284,14 @@ export class AppState {
   async start(): Promise<void> {
     this.phase = 'loading';
     try {
+      // A page from an older or newer server (e.g. from the browser cache)
+      // says so instead of failing somewhere (ADR 0059).
+      const health = await this.api.health();
+      if (!serverFits(health)) {
+        this.serverVersion = health.version;
+        this.phase = 'incompatible';
+        return;
+      }
       if (await this.openSharedLink()) return;
       const setup = setupTokenFromHash(location.hash);
       if (setup) {
@@ -403,7 +437,7 @@ export class AppState {
   /** Whether the account's role in the open library allows `permission`
    * (ADR 0055). Only hides what the server would refuse. */
   can(permission: Permission): boolean {
-    return allows(this.library?.role, permission);
+    return !this.disconnected && allows(this.library?.role, permission);
   }
 
   /** Managed storage of the library: folders and buckets imports copy into. */

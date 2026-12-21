@@ -33,6 +33,8 @@ use subtle::ConstantTimeEq;
 
 /// Name of the header every state-changing request must carry (value `1`).
 pub const REQUEST_HEADER: &str = "x-imgstow-request";
+/// The API version a client was built for, `<major>.<revision>` (ADR 0059).
+pub const API_HEADER: &str = "x-imgstow-api";
 pub const SESSION_COOKIE: &str = "imgstow_session";
 /// Cookie of a visitor who opened a share link (ADR 0057).
 pub const SHARE_COOKIE: &str = "imgstow_share";
@@ -540,6 +542,16 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
     let mut request = request;
     request.extensions_mut().insert(client);
     let is_api = request.uri().path().starts_with("/api/");
+    // Health always answers, so that any client can read what is offered.
+    if is_api
+        && request.uri().path() != "/api/v1/health"
+        && let Some(refusal) = request
+            .headers()
+            .get(API_HEADER)
+            .and_then(|v| incompatible_client(v.to_str().unwrap_or("")))
+    {
+        return with_security_headers(refusal.into_response(), true);
+    }
     if is_api && !is_safe(request.method()) {
         let headers = request.headers();
         if headers.get(REQUEST_HEADER).map(|v| v.as_bytes()) != Some(b"1") {
@@ -623,6 +635,32 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientAddr {
                 .map(|c| c.0.ip()),
         ))
     }
+}
+
+/// Refuses a client that needs an API this server does not offer: an
+/// unknown major version, or a newer revision (ADR 0059). Older revisions
+/// are served, since revisions only add.
+fn incompatible_client(value: &str) -> Option<ApiError> {
+    use crate::routes::{API_REVISION, API_VERSIONS};
+    let offered = format!("{}.{API_REVISION}", API_VERSIONS.last().unwrap_or(&"1"));
+    let refuse = |message: String| Some(ApiError::new(StatusCode::BAD_REQUEST, "incompatible_client", message));
+    let Some((major, revision)) = value.trim().split_once('.') else {
+        return refuse(format!("{API_HEADER} must be <major>.<revision>, e.g. {offered}"));
+    };
+    let Ok(revision) = revision.parse::<u32>() else {
+        return refuse(format!("{API_HEADER} must be <major>.<revision>, e.g. {offered}"));
+    };
+    if !API_VERSIONS.contains(&major) {
+        return refuse(format!(
+            "this app uses API {major}, which this server does not offer (it offers {offered}); update the older of the two"
+        ));
+    }
+    if revision > API_REVISION {
+        return refuse(format!(
+            "this app needs API {major}.{revision}, the server offers {offered}: update the server"
+        ));
+    }
+    None
 }
 
 /// The connecting peer, or behind a trusted proxy the last address it added
