@@ -350,7 +350,11 @@ impl App {
             )));
         }
         let target = self.managed_root(import.library_id, import.target_root_id).await?;
-        if let Some(active) = self.inner.catalog.active_job_for_root(target.id).await? {
+        // The plan's own job is marked finished just after the import is
+        // marked planned: it does not make the folder busy for its import.
+        if let Some(active) = self.inner.catalog.active_job_for_root(target.id).await?
+            && Some(active) != import.plan_job_id
+        {
             return Err(AppError::Conflict(format!(
                 "the managed folder is busy (job {active}); try again when it has finished"
             )));
