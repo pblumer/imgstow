@@ -540,6 +540,12 @@ desktop, the family server and SQLite stay as they are. Order:
    - Tenants may add their own buckets under the cloud endpoint policy: public
      endpoints only, no private networks, no plain HTTP.
    - Quotas per tenant, measured bytes and requests.
+   Delivered in part 5a (ADR 0065): `tenant storage` gives a tenant a
+   prefix of the operator's bucket with a key limited to it; a library
+   takes managed storage below it with one request (`provided-storage`,
+   one button in the S3 dialog); tenants' own buckets only on public HTTPS
+   endpoints, the operator's endpoint trusted. The S3 test server limits
+   keys to prefixes as a provider's policy does. Open for 5b: quotas.
 6. Cloud Compose profile and operations handbook (DEP-04, SEC-01.1):
    - `deploy/cloud` with the server in cloud mode, PostgreSQL, the S3 test
      server and Caddy.

@@ -123,9 +123,29 @@ Points to know:
   - `media` (the only folder its libraries may use until provided storage);
   - `backups`;
   - `database-password` (0600).
-- **S3 endpoints.** Tenants may only reach public HTTPS endpoints.
+- **S3 endpoints.** A tenant's own buckets must be on public HTTPS endpoints. Your provided storage is the exception, see below.
 - **Database access.** As the database administrator you can read every tenant's database outside imgstow. Treat that access as the households' trust in you.
 - **Not yet available.** Deleting a tenant and quotas.
+
+### Provided storage
+
+You can give each tenant storage in a bucket of yours (ADR 0065). Create a key for the tenant at your provider and limit it to the tenant's prefix:
+- objects only below `tenants/<slug>/` (read, write, delete);
+- listing only with a prefix below `tenants/<slug>/`;
+- no listing of buckets.
+
+With AWS this is an IAM policy on `arn:aws:s3:::<bucket>/tenants/<slug>/*`, plus `s3:ListBucket` with the condition `s3:prefix` like `tenants/<slug>/*`. Then:
+
+```sh
+export IMGSTOW_TENANT_S3_ACCESS_KEY_ID=…  IMGSTOW_TENANT_S3_SECRET_ACCESS_KEY=…
+imgstow-server tenant storage familie-muster --endpoint https://s3.example.ch \
+  --bucket imgstow-provided --prefix tenants/familie-muster
+imgstow-server tenant disable familie-muster && imgstow-server tenant enable familie-muster
+```
+
+The tenant's administrators then find "Use the storage of this service" in the S3 dialog. Each library gets its own prefix below the tenant's, and the key is never shown to them.
+
+Your endpoint may be in your private network, because tenants never reach other endpoints there. Never give two tenants the same key: the key is what keeps one tenant's media out of another's reach.
 
 ## Updating
 

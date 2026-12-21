@@ -104,6 +104,7 @@ pub const RULES: &[(&str, &str, Rule)] = &[
     ("POST", "/folders/{folder_id}/scans", In(Change)),
     ("POST", "/libraries/{library_id}/managed-folders", In(Storage)),
     ("POST", "/libraries/{library_id}/s3-roots", In(Storage)),
+    ("POST", "/libraries/{library_id}/provided-storage", In(Storage)),
     ("GET", "/libraries/{library_id}/imports", In(Import)),
     ("POST", "/libraries/{library_id}/imports", In(Import)),
     ("GET", "/libraries/{library_id}/exports", In(Download)),

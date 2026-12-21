@@ -155,6 +155,9 @@ export const en = {
 
   's3.addTitle': 'Add S3 storage',
   's3.intro': 'imgstow catalogs the photos and videos of a bucket, or of a folder in it, and only reads them.',
+  's3.providedIntro': 'This service provides storage. Imports copy your photos and videos into it; nobody else can reach them.',
+  's3.useProvided': 'Use the storage of this service',
+  's3.orOwn': 'Or add a bucket of your own:',
   's3.endpoint': 'Endpoint',
   's3.endpointHint': 'Leave empty for Amazon S3. Other services: their address, for example https://s3.example.ch',
   's3.bucket': 'Bucket',
@@ -1302,6 +1305,9 @@ export const deCH: Messages = {
 
   's3.addTitle': 'S3-Speicher hinzufügen',
   's3.intro': 'imgstow katalogisiert die Fotos und Videos eines Buckets oder eines Ordners darin und liest sie nur.',
+  's3.providedIntro': 'Dieser Dienst stellt Speicher bereit. Importe kopieren deine Fotos und Videos dorthin; niemand sonst erreicht sie.',
+  's3.useProvided': 'Speicher dieses Dienstes verwenden',
+  's3.orOwn': 'Oder einen eigenen Bucket hinzufügen:',
   's3.endpoint': 'Endpunkt',
   's3.endpointHint': 'Für Amazon S3 leer lassen. Andere Dienste: ihre Adresse, zum Beispiel https://s3.example.ch',
   's3.bucket': 'Bucket',

@@ -5448,6 +5448,91 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/provided-storage": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Gives the library managed storage in the storage the operator provides\n(ADR 0065): a prefix of its own below the installation's, reached with the\noperator's key, which is never shown. Imports can then copy into it.",
+        "operationId": "add_provided_storage",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProvidedStorage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageRoot"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The library uses the provided storage already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This installation provides no storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/s3-roots": {
       "post": {
         "tags": [
@@ -8519,6 +8604,19 @@
             "description": "Absolute path of an existing folder on the machine that runs imgstow."
           }
         }
+      },
+      "AddProvidedStorage": {
+        "type": "object",
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown name; defaults to the prefix."
+          }
+        },
+        "additionalProperties": false
       },
       "Album": {
         "type": "object",
@@ -13215,7 +13313,8 @@
           "api_version",
           "folder_policy",
           "media_roots",
-          "tools"
+          "tools",
+          "provided_storage"
         ],
         "properties": {
           "api_version": {
@@ -13230,6 +13329,10 @@
               "type": "string"
             },
             "description": "Folders below which libraries may reference media (only for `allow_list`)."
+          },
+          "provided_storage": {
+            "type": "boolean",
+            "description": "The operator provides storage that libraries can use (ADR 0065)."
           },
           "tools": {
             "type": "array",

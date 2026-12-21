@@ -261,7 +261,79 @@ pub fn validate_prefix(prefix: &str) -> AppResult<String> {
     Ok(format!("{trimmed}/"))
 }
 
+/// Storage the operator of a cloud installation provides to a tenant
+/// (ADR 0065): a prefix of a bucket, with a key that may reach only that
+/// prefix. Each library that uses it gets managed storage below
+/// `<prefix>/<library id>/`. The key is kept by the server and never shown.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProvidedStorage {
+    /// `http(s)://host[:port]`; empty for AWS.
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    #[serde(default)]
+    pub region: String,
+    pub bucket: String,
+    /// The tenant's prefix, e.g. `tenants/familie-muster`.
+    pub prefix: String,
+    #[serde(default)]
+    pub path_style: Option<bool>,
+    pub access_key_id: String,
+    pub secret_access_key: Secret,
+}
+
+impl ProvidedStorage {
+    /// The request for the managed storage of `library` below the prefix.
+    pub fn request_for(&self, library: LibraryId, display_name: Option<String>) -> S3RootRequest {
+        S3RootRequest {
+            display_name,
+            endpoint: self.endpoint.clone(),
+            region: self.region.clone(),
+            bucket: self.bucket.clone(),
+            prefix: format!("{}/{library}", self.prefix.trim().trim_matches('/')),
+            path_style: self.path_style,
+            access_key_id: self.access_key_id.clone(),
+            secret_access_key: self.secret_access_key.clone(),
+            managed: true,
+        }
+    }
+
+    /// Checks the settings; returns the normalized endpoint, which the
+    /// installation's endpoint policy does not apply to: the operator chose it.
+    pub fn check(&self) -> AppResult<Option<String>> {
+        if validate_prefix(&self.prefix)?.is_empty() {
+            return Err(invalid("provided storage needs a prefix of its own for each tenant"));
+        }
+        let (connection, _, _) = self.request_for(LibraryId::new(), None).validate("check")?;
+        Ok(connection.endpoint)
+    }
+}
+
 impl App {
+    /// Offers storage provided by the operator (ADR 0065); set once, when the
+    /// host builds the application.
+    pub fn set_provided_storage(&self, provided: ProvidedStorage) {
+        let _ = self.inner.provided_storage.set(provided);
+    }
+
+    /// Whether this installation provides storage.
+    pub fn provides_storage(&self) -> bool {
+        self.inner.provided_storage.get().is_some()
+    }
+
+    /// Gives `library` managed storage in the provided storage (ADR 0065):
+    /// below the tenant's prefix, in a prefix of the library's own.
+    pub async fn add_provided_root(&self, library: LibraryId, display_name: Option<String>) -> AppResult<StorageRoot> {
+        let provided = self
+            .inner
+            .provided_storage
+            .get()
+            .cloned()
+            .ok_or_else(|| AppError::Unsupported("this installation provides no storage".into()))?;
+        let name = display_name.filter(|n| !n.trim().is_empty());
+        self.add_s3_root(library, provided.request_for(library, name)).await
+    }
+
     /// Adds a bucket or a prefix of it as a read-only root of `library`
     /// (STO-02, ADR 0047). The provider checks that the endpoint is allowed
     /// and the objects can be listed, then keeps the credentials in its secret

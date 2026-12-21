@@ -165,7 +165,30 @@ enum TenantAction {
     Disable { slug: String },
     /// Serves a disabled tenant again.
     Enable { slug: String },
+    /// Gives a tenant provided storage (ADR 0065): a prefix of your bucket, with a key that
+    /// reaches only that prefix, from IMGSTOW_TENANT_S3_ACCESS_KEY_ID and
+    /// IMGSTOW_TENANT_S3_SECRET_ACCESS_KEY. Takes effect when the tenant is next opened.
+    Storage {
+        slug: String,
+        /// The storage service, e.g. https://s3.example.ch; empty for AWS.
+        #[arg(long)]
+        endpoint: Option<String>,
+        #[arg(long, default_value = "")]
+        region: String,
+        #[arg(long)]
+        bucket: String,
+        /// The tenant's prefix in the bucket, e.g. tenants/familie-muster.
+        #[arg(long)]
+        prefix: String,
+        /// Path-style addressing (default: on with --endpoint).
+        #[arg(long)]
+        path_style: Option<bool>,
+    },
 }
+
+/// The key of a tenant's provided storage (environment only).
+const TENANT_KEY_ENV: &str = "IMGSTOW_TENANT_S3_ACCESS_KEY_ID";
+const TENANT_SECRET_ENV: &str = "IMGSTOW_TENANT_S3_SECRET_ACCESS_KEY";
 
 /// The operator database's connection string from the environment.
 fn operator_url() -> anyhow::Result<imgstow_application::s3::Secret> {
@@ -205,6 +228,35 @@ async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow:
             TenantAction::Enable { slug } => {
                 let t = operator.set_status(&slug, TenantStatus::Active).await?;
                 println!("Tenant {} is served again.", t.slug);
+            }
+            TenantAction::Storage {
+                slug,
+                endpoint,
+                region,
+                bucket,
+                prefix,
+                path_style,
+            } => {
+                operator.find(&slug).await?;
+                let provided = imgstow_application::s3::ProvidedStorage {
+                    endpoint,
+                    region,
+                    bucket,
+                    prefix,
+                    path_style,
+                    access_key_id: std::env::var(TENANT_KEY_ENV)
+                        .with_context(|| format!("{TENANT_KEY_ENV} is not set"))?,
+                    secret_access_key: imgstow_application::s3::Secret::new(
+                        std::env::var(TENANT_SECRET_ENV).with_context(|| format!("{TENANT_SECRET_ENV} is not set"))?,
+                    ),
+                };
+                imgstow_server::cloud::set_provided_storage(data_dir, &slug, &provided)?;
+                println!(
+                    "Tenant {slug} gets storage in {}/{}; it takes effect when the tenant is next opened \
+                     (disable and enable it, or restart the cloud host).",
+                    provided.bucket,
+                    provided.prefix.trim_matches('/')
+                );
             }
         }
         anyhow::Ok(())

@@ -177,6 +177,10 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         )
         .route("/libraries/{library_id}/s3-roots", post(routes::add_s3_root))
         .route(
+            "/libraries/{library_id}/provided-storage",
+            post(routes::add_provided_storage),
+        )
+        .route(
             "/libraries/{library_id}/imports",
             get(routes::list_imports).post(routes::create_import),
         )
