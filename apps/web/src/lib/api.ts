@@ -84,6 +84,17 @@ import type {
 export const API_BASE = '/api/v1';
 /** Header every state-changing request must carry (see the server's request guard). */
 export const REQUEST_HEADER = 'X-Imgstow-Request';
+/** The API this page was built for, sent with every request (ADR 0059). The
+ * revision grows with the server's `API_REVISION`. */
+export const API_HEADER = 'X-Imgstow-Api';
+export const API_MAJOR = '1';
+export const API_REVISION = 1;
+
+/** Whether a server offers what this page needs: its major version, and at
+ * least its revision (revisions only add). */
+export function serverFits(health: Pick<Health, 'api_versions' | 'api_revision'>): boolean {
+  return health.api_versions.includes(API_MAJOR) && health.api_revision >= API_REVISION;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -167,6 +178,9 @@ export function isErrorBody(value: unknown): value is ErrorBody {
 export class Api {
   /** Called when the server answers 401 to a request that needed a session. */
   onUnauthenticated: () => void = () => {};
+  /** Called with false when a request finds no server, and with true when
+   * one answers again. */
+  onReachable: (reachable: boolean) => void = () => {};
 
   constructor(private readonly fetcher: Fetch = (input, init) => fetch(input, init)) {}
 
@@ -176,7 +190,10 @@ export class Api {
     body?: unknown,
     raw?: { body: Blob; signal?: AbortSignal },
   ): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      [API_HEADER]: `${API_MAJOR}.${API_REVISION}`,
+    };
     if (method !== 'GET') headers[REQUEST_HEADER] = '1';
     if (raw) headers['Content-Type'] = 'application/octet-stream';
     else if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -191,8 +208,10 @@ export class Api {
       });
     } catch (err) {
       if (raw?.signal?.aborted) throw err;
+      this.onReachable(false);
       throw new ApiError(0, 'network', 'the imgstow service cannot be reached');
     }
+    this.onReachable(true);
     if (response.status === 204) return undefined as T;
     let payload: unknown;
     try {
@@ -565,7 +584,12 @@ export class Api {
     try {
       response = await this.fetcher(`${API_BASE}/assets/${encodeURIComponent(asset)}/edit-preview`, {
         method: 'POST',
-        headers: { Accept: 'image/jpeg', 'Content-Type': 'application/json', [REQUEST_HEADER]: '1' },
+        headers: {
+          Accept: 'image/jpeg',
+          'Content-Type': 'application/json',
+          [REQUEST_HEADER]: '1',
+          [API_HEADER]: `${API_MAJOR}.${API_REVISION}`,
+        },
         credentials: 'same-origin',
         body: JSON.stringify({ recipe, max_edge: maxEdge }),
         signal,

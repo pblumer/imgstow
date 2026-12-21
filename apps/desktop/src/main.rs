@@ -3,16 +3,24 @@
 //!
 //! Security model: the window loads only the embedded API's origin (navigation
 //! elsewhere is blocked) and signs in with a per-start access key passed in the
-//! URL fragment. The only IPC command is `select_folder`, granted to that origin
-//! by `capabilities/main.json`. CSP and other headers come from the API server.
+//! URL fragment. Its IPC commands (`select_folder` and the server list) are
+//! granted to that window and origin only by `capabilities/main.json`. CSP and
+//! other headers come from the API server.
+//!
+//! Servers (ADR 0059) open in windows of their own (`server-<id>`) with the
+//! server's web UI: no capability, navigation limited to the server's origin.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod servers;
+
 use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
+use imgstow_server::probe::{ServerAddress, probe};
 use imgstow_server::{HostOptions, RunningHost};
+use servers::{SavedServer, ServerList, window_label};
 use std::sync::Mutex;
-use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 struct Host(Mutex<Option<RunningHost>>);
@@ -26,6 +34,55 @@ async fn select_folder(app: tauri::AppHandle) -> Result<Option<String>, String> 
     Ok(picked
         .and_then(|p| p.into_path().ok())
         .map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// The saved servers.
+#[tauri::command]
+fn list_servers(servers: State<'_, ServerList>) -> Vec<SavedServer> {
+    servers.all()
+}
+
+/// Checks a server (address, answer, imgstow, API) and saves it.
+#[tauri::command]
+async fn add_server(servers: State<'_, ServerList>, name: String, address: String) -> Result<SavedServer, String> {
+    let (name, address) = servers.validate(&name, &address)?;
+    probe(&address, &[]).await.map_err(|e| e.to_string())?;
+    servers.add(uuid::Uuid::now_v7().simple().to_string(), name, &address)
+}
+
+/// Removes a server from the list and closes its window.
+#[tauri::command]
+fn remove_server(app: AppHandle, servers: State<'_, ServerList>, id: String) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(&window_label(&id)) {
+        let _ = window.close();
+    }
+    servers.remove(&id)
+}
+
+/// Opens a server in its own window (or brings it to the front), after
+/// checking that it answers with a compatible API.
+#[tauri::command]
+async fn open_server(app: AppHandle, servers: State<'_, ServerList>, id: String) -> Result<(), String> {
+    let server = servers.get(&id).ok_or("this server is no longer in the list")?;
+    let label = window_label(&id);
+    if let Some(window) = app.get_webview_window(&label) {
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    let address = ServerAddress::parse(&server.address)?;
+    probe(&address, &[]).await.map_err(|e| e.to_string())?;
+    let url: Url = format!("{}/", address.origin())
+        .parse()
+        .map_err(|_| "invalid address")?;
+    let host = url.host_str().unwrap_or_default().to_owned();
+    let origin = url.origin();
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(format!("{} ({host}) · imgstow server", server.name))
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(720.0, 480.0)
+        .on_navigation(move |target| target.origin() == origin)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The app data directory belongs to imgstow: keep catalog and thumbnails
@@ -54,10 +111,17 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![select_folder])
+        .invoke_handler(tauri::generate_handler![
+            select_folder,
+            list_servers,
+            add_server,
+            remove_server,
+            open_server
+        ])
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             restrict_to_user(&data_dir);
+            app.manage(ServerList::load(&data_dir));
             let tools_dir = app
                 .path()
                 .resource_dir()

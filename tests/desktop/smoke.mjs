@@ -107,6 +107,30 @@ try {
   // Thumbnails are served by the embedded API (or a placeholder without tools).
   await until('a tile', () => run('return document.querySelectorAll(\'[role="option"]\').length;'));
 
+  // Servers (ADR 0059): the main window manages the list; a server is
+  // checked before it is saved. The embedded API itself answers as a server.
+  const ipc = (cmd, args = {}) =>
+    run(
+      `return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(
+         (value) => ({ ok: true, value }),
+         (error) => ({ ok: false, error: String(error) }));`,
+      [cmd, args],
+    );
+  assert.deepEqual((await ipc('list_servers')).value, []);
+  const lan = await ipc('add_server', { name: 'LAN', address: 'http://192.168.1.5:8787' });
+  assert.ok(!lan.ok && lan.error.includes('https://'), `plain http to another machine is refused: ${lan.error}`);
+  const origin = await run('return location.origin;');
+  const added = await ipc('add_server', { name: 'Here', address: origin });
+  assert.ok(added.ok, `a compatible server is saved: ${added.error}`);
+  assert.equal((await ipc('list_servers')).value.length, 1);
+  assert.ok((await ipc('remove_server', { id: added.value.id })).ok);
+  assert.deepEqual((await ipc('list_servers')).value, []);
+  // The settings show the list in the main window.
+  assert.ok(await click('button[aria-label="Settings"]'));
+  await until('the servers section', () =>
+    run("return [...document.querySelectorAll('summary')].some((s) => s.textContent.trim() === 'Servers');"),
+  5_000);
+
   // The originals were only read.
   for (const file of readdirSync(media)) {
     assert.equal(statSync(join(media, file)).size, statSync(join(fixtures, file)).size);

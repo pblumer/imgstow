@@ -29,6 +29,8 @@ changes.
 3. Update the status in `docs/planning/development-program.md` and
    `docs/planning/traceability.md`. Use "Verified" only with test evidence.
 4. API changes: regenerate `docs/api/openapi.json` and `apps/web/src/lib/api-types.ts`.
+   An addition clients may rely on raises `API_REVISION` in `crates/api/src/routes.rs`
+   and in `apps/web/src/lib/api.ts`; a breaking change needs a new `/api/v<n>` (ADR 0059).
 5. Schema changes: add a new migration and never edit a released one. Add a test for
    any backfill.
 

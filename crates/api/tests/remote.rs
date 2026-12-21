@@ -213,3 +213,50 @@ async fn only_a_trusted_proxy_names_the_client() {
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// API negotiation (API-04, ADR 0059): health states what is offered; a
+/// client that needs more is refused with a plain message.
+#[tokio::test]
+async fn clients_needing_a_newer_api_are_refused_plainly() {
+    use http_body_util::BodyExt;
+    let data = tempfile::tempdir().unwrap();
+    let router = remote_router(data.path()).await;
+    let get = |path: &'static str, api: Option<&'static str>| {
+        let router = router.clone();
+        async move {
+            let mut request = Request::builder().uri(path).header(header::HOST, PUBLIC);
+            if let Some(api) = api {
+                request = request.header("x-imgstow-api", api);
+            }
+            let response = router.oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            let status = response.status();
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            (
+                status,
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default(),
+            )
+        }
+    };
+
+    let (status, health) = get("/api/v1/health", Some("9.9")).await;
+    assert_eq!(status, StatusCode::OK, "health answers every client");
+    assert_eq!(health["api_versions"], json!(["1"]));
+    let revision = health["api_revision"].as_u64().unwrap();
+
+    // The same or an older revision is served (here: needs a session).
+    for api in ["1.0", "1.1"] {
+        let (status, _) = get("/api/v1/libraries", Some(api)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{api}");
+    }
+    let (status, _) = get("/api/v1/libraries", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let newer: &'static str = Box::leak(format!("1.{}", revision + 1).into_boxed_str());
+    for api in [newer, "2.0", "one", "1.x"] {
+        let (status, body) = get("/api/v1/libraries", Some(api)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{api}");
+        assert_eq!(body["error"]["code"], "incompatible_client", "{api}");
+    }
+    let (_, body) = get("/api/v1/libraries", Some(newer)).await;
+    assert!(body["error"]["message"].as_str().unwrap().contains("update the server"));
+}

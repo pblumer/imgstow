@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Api, ApiError, REQUEST_HEADER, accessKeyFromHash, isErrorBody, shareTokenFromHash, shareUrl } from './api';
+import { API_HEADER, API_REVISION, Api, ApiError, REQUEST_HEADER, accessKeyFromHash, serverFits, isErrorBody, shareTokenFromHash, shareUrl } from './api';
 import { eventsUrl, mergeJobs, previewUrl, thumbnailUrl, upsertJob } from './api';
 
 type Call = { input: string; init: RequestInit | undefined };
@@ -35,6 +35,32 @@ describe('Api', () => {
     // A wrong key at sign-in is not a lost session.
     await expect(api.signIn('wrong')).rejects.toBeInstanceOf(ApiError);
     expect(lost).toBe(1);
+  });
+
+  it('names the API it was built for and tells whether a server fits (ADR 0059)', async () => {
+    const calls: Call[] = [];
+    const api = new Api(fakeFetch(200, [], calls));
+    await api.libraries();
+    const headers = calls[0]!.init!.headers as Record<string, string>;
+    expect(headers[API_HEADER]).toBe(`1.${API_REVISION}`);
+    expect(serverFits({ api_versions: ['1'], api_revision: API_REVISION })).toBe(true);
+    expect(serverFits({ api_versions: ['1'], api_revision: API_REVISION + 3 })).toBe(true);
+    expect(serverFits({ api_versions: ['1'], api_revision: API_REVISION - 1 })).toBe(false);
+    expect(serverFits({ api_versions: ['2'], api_revision: 9 })).toBe(false);
+  });
+
+  it('reports when the server is lost and when it answers again', async () => {
+    const seen: boolean[] = [];
+    let up = false;
+    const api = new Api(async () => {
+      if (!up) throw new TypeError('failed to fetch');
+      return new Response('[]', { status: 200 });
+    });
+    api.onReachable = (reachable) => seen.push(reachable);
+    await expect(api.libraries()).rejects.toMatchObject({ code: 'network' });
+    up = true;
+    await api.libraries();
+    expect(seen).toEqual([false, true]);
   });
 
   it('reports unreachable services as network errors', async () => {

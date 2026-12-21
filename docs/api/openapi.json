@@ -10362,12 +10362,27 @@
         "required": [
           "status",
           "version",
-          "api_version"
+          "api_version",
+          "api_versions",
+          "api_revision"
         ],
         "properties": {
+          "api_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Revision within the major version; clients send theirs as\n`X-Imgstow-Api: <major>.<revision>`.",
+            "minimum": 0
+          },
           "api_version": {
             "type": "string",
             "description": "Major API version (`1` for `/api/v1`)."
+          },
+          "api_versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All major versions this server serves, oldest first."
           },
           "status": {
             "type": "string",

@@ -1,16 +1,21 @@
 <script lang="ts">
-  import { isTauri } from '@tauri-apps/api/core';
+  import { isDesktopMain, remoteHost } from '../lib/platform';
   import { app } from '../lib/state.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
 
   let { onSettings }: { onSettings: () => void } = $props();
   // The desktop window signs in by itself; signing out there would lock the user out.
-  const canSignOut = !isTauri();
+  const canSignOut = !isDesktopMain();
+  // Which server this window shows, when it is not this machine (ADR 0059).
+  const server = remoteHost(location);
 </script>
 
 <header class="bar">
   <div class="brand"><Logo /> <span>imgstow</span></div>
+  {#if server}
+    <span class="server" title={app.t('top.server', { host: server })}>{server}</span>
+  {/if}
   {#if app.libraries.length > 1}
     <label class="visually-hidden" for="library-select">{app.t('top.library')}</label>
     <select
@@ -60,6 +65,18 @@
 </header>
 
 <style>
+  .server {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-accent);
+    background: var(--accent);
+    border-radius: 999px;
+    padding: 1px var(--space-2);
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .role {
     color: var(--muted);
     font-size: 12px;

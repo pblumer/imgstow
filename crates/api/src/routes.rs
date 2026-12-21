@@ -36,6 +36,12 @@ use utoipa::{IntoParams, ToSchema};
 
 /// Major version of this API. Breaking changes get a new path prefix.
 pub const API_VERSION: &str = "1";
+/// Major versions this server serves (path prefixes `/api/v<major>`).
+pub const API_VERSIONS: &[&str] = &["1"];
+/// Additive revision within the major version: grows with every new
+/// endpoint or field a client may rely on (ADR 0059). A client that needs a
+/// higher revision than the server offers is refused with a plain message.
+pub const API_REVISION: u32 = 1;
 
 // ----- health and session ----------------------------------------------------
 
@@ -47,6 +53,11 @@ pub struct Health {
     pub version: String,
     /// Major API version (`1` for `/api/v1`).
     pub api_version: String,
+    /// All major versions this server serves, oldest first.
+    pub api_versions: Vec<String>,
+    /// Revision within the major version; clients send theirs as
+    /// `X-Imgstow-Api: <major>.<revision>`.
+    pub api_revision: u32,
 }
 
 /// Liveness and version information. Does not require a session.
@@ -57,6 +68,8 @@ pub async fn health() -> Json<Health> {
         status: "ok".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: API_VERSION.into(),
+        api_versions: API_VERSIONS.iter().map(|v| (*v).to_owned()).collect(),
+        api_revision: API_REVISION,
     })
 }
 

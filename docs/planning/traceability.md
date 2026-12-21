@@ -27,7 +27,8 @@ Recorded evidence runs:
 | ID | Code | Tests | Evidence | Status |
 | --- | --- | --- | --- | --- |
 | DEP-01 | `apps/desktop/src/main.rs`, `apps/server/src/lib.rs` | — (manual) | D1 | In Progress |
-| DEP-02 | `apps/server/src/main.rs`, `lib.rs` (`check_remote`), `tls.rs`, `deploy/docker/Dockerfile`, `deploy/compose`, `docs/operations/server.md` (ADR 0058) | `headless_server_runs_the_media_slice`, `non_loopback_bind_is_refused`, `remote_mode_needs_tls_or_a_trusted_proxy`, `built_in_tls_serves_https_only` (`apps/server/tests/smoke.rs`), `deploy/docker/smoke.sh` on x86_64 and ARM64 | L1, CI | In Progress (desktop as client and several users: M5 steps 6 and 7) |
+| DEP-02 | `apps/server/src/main.rs`, `lib.rs` (`check_remote`), `tls.rs`, `deploy/docker/Dockerfile`, `deploy/compose`, `docs/operations/server.md` (ADR 0058) | `headless_server_runs_the_media_slice`, `non_loopback_bind_is_refused`, `remote_mode_needs_tls_or_a_trusted_proxy`, `built_in_tls_serves_https_only` (`apps/server/tests/smoke.rs`), `deploy/docker/smoke.sh` on x86_64 and ARM64; API negotiation see API-04 | L1, CI | In Progress (several users: M5 step 7) |
+| DEP-03 | `apps/desktop/src/servers.rs`, `main.rs` (`add_server`, `open_server`), `apps/server/src/probe.rs`, `apps/web/src/components/ServersSettings.svelte`, `TopBar.svelte` (server badge), `state.svelte.ts` (`disconnected`) (ADR 0059) | `servers_are_saved_checked_and_removed`, `addresses_are_https_or_this_machine`, `apps/server/tests/probe.rs`, `web: platform.test.ts`, E2E `21-connection`, desktop smoke test (server list) | L1, CI | In Progress (offline copies of server media open) |
 | DEP-04 | `apps/web`, `crates/api/src/web.rs` | `web_ui_paths_never_fall_through_to_the_api_or_the_file_system` | E1 | In Progress |
 | ARC-01 | `apps/server/src/lib.rs` (`build_app`, `start`) used by `apps/desktop` | smoke test + D1 | L1, D1 | Verified |
 | ARC-02, ARC-03 | crate layout, `crates/application/src/ports.rs` | — (structure, review) | ADR 0001 | Implemented |
@@ -100,6 +101,7 @@ Recorded evidence runs:
 | API-02 | `crates/application/src/events.rs`, `crates/api/src/routes.rs` (`library_events`), `apps/web/src/lib/state.svelte.ts` (`connectEvents`) | `job_progress_is_streamed_as_server_sent_events` (auth, 404, event order, sign-out and shutdown end the stream), `web: api.test.ts` (job events), browser check (no `/jobs` polling while a scan runs) | L1 | Implemented |
 | API-01 | `crates/api/src/openapi.rs`, `docs/api/openapi.json`, `apps/web/scripts/gen-api-types.mjs` | `committed_openapi_document_matches_the_code`, security-declaration test (`crates/api/tests/openapi.rs`), `npm run check:api`, `web: api.test.ts` | L1, CI | Verified |
 | API-03 | `apps/desktop/src/main.rs` (`select_folder`), `apps/web/src/lib/platform.ts` | — (manual) | D1 | Implemented |
+| API-04 | `crates/api/src/routes.rs` (`API_VERSIONS`, `API_REVISION`, `health`), `security.rs` (`incompatible_client`), `apps/web/src/lib/api.ts` (`API_HEADER`, `serverFits`), `apps/server/src/probe.rs` (ADR 0059) | `clients_needing_a_newer_api_are_refused_plainly`, `other_services_and_other_apis_are_refused_plainly`, `web: api.test.ts`, E2E `21-connection` | L1, CI | Verified |
 | UX-01 | `apps/web` | `web:` all unit tests | E1, D1 | Verified |
 | UX-02 | `apps/web/src/app.css`, `Logo.svelte`, `Icon.svelte`, `docs/design/*` | — | — | Implemented |
 | UX-03 | `Onboarding.svelte`, `SignIn.svelte`, `lib/api.ts` (`accessKeyFromHash`) | `web: api.test.ts` | E1 | Implemented |

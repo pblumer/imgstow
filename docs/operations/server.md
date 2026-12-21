@@ -27,6 +27,16 @@ Each option has an environment variable: `IMGSTOW_BIND`, `IMGSTOW_PUBLIC_URL`,
   - Do not publish the server's own port: whoever reaches it directly bypasses HTTPS.
 - **The first administrator**: on the first start the server prints a setup link with a one-time token. In Compose it is in `docker compose logs imgstow`. Alternatively set `IMGSTOW_SETUP_TOKEN`. The link uses the public address.
 
+## Opening a server in the desktop app
+
+In the desktop app, settings, "Servers": add the server with a name and its
+address (`https://photos.example`). The app checks that it answers, is
+imgstow, offers a compatible API and has a certificate this computer trusts,
+then opens it in a window of its own. People sign in there with their
+account. A self-signed certificate is refused: use Let's Encrypt (Caddy
+does it) or install your own authority in the system. Nothing passes between
+the server window and the libraries on the computer (ADR 0059).
+
 ## Docker image
 
 The image is built from this repository; no image is published.
