@@ -15,8 +15,11 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > S3 and S3-compatible buckets, cataloged or as managed storage, copies or moves them
 > between folders and buckets, keeps pinned media viewable offline, and imports Google
 > Takeout, Apple Photos and its own exports (see the
-> [M4 exit report](docs/planning/m4-exit-report.md)).
-> Multi-user and installers are planned. See the [development program](docs/planning/development-program.md)
+> [M4 exit report](docs/planning/m4-exit-report.md)). As a server it serves a family:
+> accounts, roles per library, personal stars, share links, HTTPS, a Docker image,
+> several people at once, and checked backups (see the
+> [M5 exit report](docs/planning/m5-exit-report.md)).
+> The cloud profile and installers are planned. See the [development program](docs/planning/development-program.md)
 > for the status of every requirement.
 
 ## What works today
