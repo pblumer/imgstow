@@ -240,7 +240,10 @@ jobs:
       - name: Build
         run: |
           (cd apps/web && npm ci && npm run build)
-          cd apps/desktop && npx --yes "$TAURI_CLI" build --target universal-apple-darwin --bundles dmg
+          # No licence agreement in the image: the AGPL needs no consent to
+          # use the program, and a click-through would only stand in the way.
+          echo '{"bundle":{"licenseFile":null}}' > "$RUNNER_TEMP/dmg.json"
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --target universal-apple-darwin --bundles dmg --config "$RUNNER_TEMP/dmg.json"
       - name: Open the image and smoke test (without media tools)
         run: |
           dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
