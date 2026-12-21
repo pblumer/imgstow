@@ -1,0 +1,46 @@
+# Release checklist (beta)
+
+Every item must be done, or explicitly blocked with a reason, before `v0.1.0-beta.1` is tagged (ADR 0068; specification §14). Status: **Done**, **Open**, **Blocked** (with the reason). The M7 step that closes an item is named in brackets.
+
+## Product
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Source builds from a clean checkout with the documented commands | Done | README "Build"; CI builds every job from a fresh checkout |
+| Web UI in English and German (CH), no dead controls or demo features | Open (step 6) | `i18n.test.ts` checks that both languages have every key; walk-through of every screen still to do |
+| Clear error messages; features that are not offered are hidden or marked as such | Open (step 6) | Same walk-through |
+| Clean exit: a whole library exported with verified originals and metadata, and readable by a new installation | Open (step 3) | `export-v1`, applying exports (`apply_export.rs`); an automated round trip into a new installation is missing |
+
+## Artefacts
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Headless server binary for Linux x86_64 and ARM64 | Open (step 2) | — |
+| Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Open (step 2) | Image built and smoke-tested in CI (ADR 0058, 0067); not yet published |
+| Compose examples without real passwords, buckets, keys or addresses | Done | `deploy/compose`, `deploy/cloud`; passwords without defaults |
+| Linux: Arch package and .deb using the distribution's libvips and FFmpeg | Open (step 2) | — |
+| Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Open (step 2) | — |
+| Every artefact installed and smoke-tested in CI | Open (step 2) | — |
+| Signing and notarization | Blocked: no certificates; signing needs the owner's separate approval | Release notes say so |
+| Media tools bundled (own LGPL builds) | Blocked: owner decision 2026-12-22, after the beta (LEG-02) | ADR 0068 |
+
+## Documentation
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| API definition and version model | Done | `docs/api/openapi.json`, ADR 0059, ADR 0068 |
+| Architecture overview, data model, ADRs, design system and wireframes | Done | `docs/architecture`, `docs/adr`, `docs/design` |
+| Capability matrix per platform and operating model | Open (step 5) | `docs/formats/support-matrix.md` covers formats only |
+| Installation, update, backup and restore for the server and the cloud profile | Done | `docs/operations/server.md`, `backup.md`, `cloud.md` |
+| User manual in German and English: first installation, folders, NAS, S3, Apple and Google import, permissions, editing, export, backup, restore, portability, troubleshooting, limits | Open (step 5) | — |
+| Release notes with known limits, unsigned artefacts and the MSI version mapping | Open (step 7) | — |
+
+## Quality and security
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| No known critical security or data-loss bugs | Open (step 7) | Threat model, M1 to M6 exit reports; final review in step 7 |
+| Dependency audits clean (cargo-deny, npm audit) | Done | CI jobs `dependencies` and `web` |
+| SBOM and licence notices for every artefact | Open (step 4) | Notices in the image (ADR 0058); SBOM missing |
+| Test report: platform matrix, results, benchmarks, data integrity, crash recovery, storage and import contracts, security and licence inventory, blockers | Open (step 7) | Exit reports M1 to M6, `poc-results.md`, `traceability.md` |
+| One version everywhere, matching the tag | Done | `scripts/version.mjs check` in CI (ADR 0068) |

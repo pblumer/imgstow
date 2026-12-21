@@ -50,6 +50,8 @@ async function fill(secret: string) {
 
 test('a wrong key is refused with a reason', async () => {
   await page.getByRole('button', { name: 'Add S3 storage' }).click();
+  // This server provides no storage (ADR 0065): only own buckets are offered.
+  await expect(dialog().getByRole('button', { name: 'Use the storage of this service' })).toHaveCount(0);
   await fill('not-the-right-secret');
   await dialog().getByRole('button', { name: 'Check, add and scan' }).click();
   await expect(dialog().getByRole('alert')).toContainText('the access key ID or the secret access key is wrong');
@@ -215,4 +217,26 @@ test('a photo from the bucket is kept offline and found with the storage filter'
   await details.getByRole('button', { name: 'Stop keeping offline' }).click();
   await expect(details).toContainText('Not kept offline');
   await expect(count(page)).toHaveText('11 items');
+});
+
+// Provided storage of the cloud profile (ADR 0065): offered when the server
+// says it provides storage. Here `/system` is made to say so; the real server
+// provides none and refuses, and the dialog shows why. Adding it for real is
+// covered by `provided_storage_keeps_each_tenant_in_its_prefix` and the
+// cloud Compose smoke test.
+test('the storage of the service is offered when the server provides it', async () => {
+  await page.route('**/api/v1/system', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), provided_storage: true } });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Add S3 storage' }).click();
+  await expect(dialog()).toContainText('This service provides storage.');
+  await expect(dialog()).toContainText('Or add a bucket of your own:');
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/libraries\/[^/]+\/provided-storage$/.test(r.url()));
+  await dialog().getByRole('button', { name: 'Use the storage of this service' }).click();
+  expect((await sent).postDataJSON()).toEqual({ display_name: null });
+  await expect(dialog().getByRole('alert')).toContainText('this installation provides no storage');
+  await dialog().getByRole('button', { name: 'Cancel' }).click();
+  await page.unroute('**/api/v1/system');
 });
