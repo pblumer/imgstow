@@ -38,7 +38,7 @@ Last update: 2026-12-20 (M3 plan).
 | M3 Video | original unchanged, decode/probe/output validated, cancel/retry/resource tests | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m3-exit-report.md](m3-exit-report.md); open items listed there |
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m5-exit-report.md](m5-exit-report.md); OIDC and publishing the image stated as limitations by decision; open items listed there |
-| M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | Planned |
+| M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | In Progress (plan, see [M6 plan](#m6-plan)) |
 | M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
 
 ### M1 plan (done)
@@ -452,6 +452,69 @@ into the server. The desktop keeps its account-free single-user mode
    writing at once while the server is killed keep every confirmed change
    and a sound catalog; the Docker smoke backs up, checks and restores inside
    the image; the gate is checked in [m5-exit-report.md](m5-exit-report.md).
+
+### M6 plan
+
+Gate (specification §15): a cloud profile with test tenants locally or in a
+test environment, cross-tenant tests, auth and TLS configuration, no real
+charges or deployment without consent. Owner decisions (2026-12-21):
+- tenants are isolated by **one PostgreSQL database per tenant**, with a role
+  of its own, and a small operator database that knows only the tenants;
+- **full PostgreSQL parity** in M6: a second catalog adapter with its own
+  migrations, and the same repository and API tests against SQLite and
+  PostgreSQL;
+- the deployment template is a **Compose profile** that runs locally as the
+  test environment, with test tenants;
+- the provided object storage in that environment is the **S3 test server of
+  this repository**, started as a small program (no new image, no download);
+  tenants may bring their own buckets (BYOS).
+
+Nothing is deployed to a real cloud, and no paid resource is created. The
+desktop, the family server and SQLite stay as they are. Order:
+
+1. Responsive web (UX-08, DEP-04): the same SPA works on phones and tablets.
+   - Layout: sidebar as a drawer, top bar and grid that fit narrow screens.
+   - Touch: swiping in the viewer, larger targets.
+   - Core flows: viewing, uploading from the phone, rating, flagging, albums.
+   - Browser E2E in a phone and a tablet viewport, and accessibility checks there.
+2. PostgreSQL foundation (CAT-01, DEP-04; ADR): a PostgreSQL catalog adapter
+   behind the existing repository port.
+   - Its own migration set, with the type mapping decided in an ADR.
+   - One test harness runs the catalog tests against both databases: locally
+     a throw-away cluster started with the installed `pg_ctl`, in CI a
+     PostgreSQL service container.
+   - First slice: libraries, folders, media, scans and jobs.
+3. PostgreSQL parity: every repository method on PostgreSQL.
+   - Covers organisation, edits, imports, exports, transfers, offline copies,
+     accounts, members, share links and backups (`pg_dump` based, with the
+     manifest of ADR 0061).
+   - The API and browser E2E suites run against both databases in CI.
+4. Tenants (IAM-01.6; ADR):
+   - An operator database with the tenant registry; one database and role
+     per tenant, created and migrated by an operator command.
+   - Requests are routed by host name. Everything of a tenant is scoped to it:
+     catalog, sessions, storage, secrets, caches, jobs and quotas.
+   - No deduplication across tenants. The operator gets no way into a
+     tenant's data through imgstow; a tenant's first administrator signs up
+     with a one-time setup link.
+   - Cross-tenant tests over every route (IDOR/BOLA, sessions, share links,
+     events, files).
+5. Provided storage and BYOS (STO, DEP-04):
+   - Each tenant gets managed storage under its own prefix of the provided
+     bucket, with credentials of its own.
+   - Tenants may add their own buckets under the cloud endpoint policy: public
+     endpoints only, no private networks, no plain HTTP.
+   - Quotas per tenant, measured bytes and requests.
+6. Cloud Compose profile and operations handbook (DEP-04, SEC-01.1):
+   - `deploy/cloud` with the server in cloud mode, PostgreSQL, the S3 test
+     server and Caddy.
+   - Test tenants, auth and TLS configuration.
+   - A CI smoke that creates two tenants and checks that they are isolated.
+   - A handbook for operators: tenants, backups, updates, secrets and
+     limits, with no real hosting.
+7. Robustness and the M6 exit report: migration and crash tests on
+   PostgreSQL, cross-tenant tests at scale, the gate checked criterion by
+   criterion.
 
 ## Requirements
 
