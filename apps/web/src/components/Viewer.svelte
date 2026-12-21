@@ -129,7 +129,7 @@
     else if (key === 'f') toggleFullscreen();
     else if (key === 's' && single) slideshow = !slideshow;
     else if (key === 'm' && current?.motion) void toggleMotion(current);
-    else if (key === 'e' && current) {
+    else if (key === 'e' && current && app.can('change')) {
       slideshow = false;
       app.openEditor(current);
     }
@@ -209,7 +209,7 @@
           </button>
         {/if}
         {#if current}
-          <button class="button edit" type="button" onclick={() => app.openEditor(current)}>
+          <button class="button edit" type="button" disabled={!app.can('change')} onclick={() => app.openEditor(current)}>
             <Icon name="edit" size={16} />
             {app.t('viewer.edit')}
           </button>

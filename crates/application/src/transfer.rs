@@ -319,6 +319,13 @@ impl App {
             .catalog
             .transfer_sources(library, target.id, assets, request.from_root)
             .await?;
+        // Media of other libraries are not quietly left out (ADR 0055).
+        if let Some(assets) = assets {
+            let found: HashSet<AssetId> = sources.iter().map(|s| s.asset_id).collect();
+            if assets.iter().any(|a| !found.contains(a)) {
+                return Err(AppError::NotFound("some of the media are not in this library".into()));
+            }
+        }
         let mut items = Vec::new();
         let mut reserved = HashSet::new();
         let (mut already_there, mut unavailable) = (0u64, 0u64);

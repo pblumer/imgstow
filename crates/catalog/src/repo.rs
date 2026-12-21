@@ -554,6 +554,7 @@ impl CatalogRepository for SqliteCatalog {
                     name: get(row, "name")?,
                     trash_retention_days: retention(row)?,
                     created_at: parse_ts("created_at", &get::<String>(row, "created_at")?)?,
+                    role: None,
                 })
             })
             .collect()
@@ -571,6 +572,7 @@ impl CatalogRepository for SqliteCatalog {
                 name: get(&row, "name")?,
                 trash_retention_days: retention(&row)?,
                 created_at: parse_ts("created_at", &get::<String>(&row, "created_at")?)?,
+                role: None,
             })
         })
         .transpose()
@@ -2393,6 +2395,66 @@ impl CatalogRepository for SqliteCatalog {
         user: imgstow_domain::UserId,
     ) -> AppResult<Vec<imgstow_application::accounts::SessionRecord>> {
         crate::accounts::list_sessions(&self.pool, user).await
+    }
+
+    async fn library_of(&self, resource: imgstow_application::access::Resource) -> AppResult<Option<LibraryId>> {
+        crate::members::library_of(&self.pool, resource).await
+    }
+
+    async fn library_role(
+        &self,
+        library: LibraryId,
+        user: imgstow_domain::UserId,
+    ) -> AppResult<Option<imgstow_application::access::LibraryRole>> {
+        crate::members::role_of(&self.pool, library, user).await
+    }
+
+    async fn member_libraries(
+        &self,
+        user: imgstow_domain::UserId,
+    ) -> AppResult<Vec<(LibraryId, imgstow_application::access::LibraryRole)>> {
+        crate::members::libraries_of(&self.pool, user).await
+    }
+
+    async fn library_members(&self, library: LibraryId) -> AppResult<Vec<imgstow_application::access::LibraryMember>> {
+        crate::members::members(&self.pool, library).await
+    }
+
+    async fn set_library_member(
+        &self,
+        library: LibraryId,
+        user: imgstow_domain::UserId,
+        role: imgstow_application::access::LibraryRole,
+        at: OffsetDateTime,
+    ) -> AppResult<()> {
+        crate::members::set(&self.pool, library, user, role, at).await
+    }
+
+    async fn remove_library_member(&self, library: LibraryId, user: imgstow_domain::UserId) -> AppResult<bool> {
+        crate::members::remove(&self.pool, library, user).await
+    }
+
+    async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64> {
+        let mut total = 0;
+        let mut distinct: Vec<String> = assets.iter().map(ToString::to_string).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        for chunk in distinct.chunks(500) {
+            let mut query = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM assets WHERE library_id = ");
+            query.push_bind(library.to_string()).push(" AND id IN (");
+            let mut list = query.separated(", ");
+            for id in chunk {
+                list.push_bind(id.clone());
+            }
+            query.push(")");
+            let n: i64 = query.build_query_scalar().fetch_one(&self.pool).await.map_err(db_err)?;
+            total += ucount("assets", n)?;
+        }
+        Ok(total)
+    }
+
+    async fn adopt_libraries(&self, user: imgstow_domain::UserId, at: OffsetDateTime) -> AppResult<u64> {
+        crate::members::adopt(&self.pool, user, at).await
     }
 }
 

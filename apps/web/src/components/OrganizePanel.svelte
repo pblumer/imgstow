@@ -46,7 +46,7 @@
   }
 </script>
 
-<div class="organize">
+<fieldset class="organize" disabled={!app.can('change')}>
   <div class="row">
     <span class="label" id="{listId}-rating">{app.t('rating.label')}</span>
     <div class="stars" role="group" aria-labelledby="{listId}-rating">
@@ -243,7 +243,7 @@
     {/if}
   </div>
   <p class="hint">{app.t('details.shortcuts')}</p>
-</div>
+</fieldset>
 
 <style>
   .trash-actions .button {
@@ -255,6 +255,11 @@
     color: var(--danger);
   }
   .organize {
+    min-width: 0;
+    border-width: 0 0 1px;
+    padding-top: 0;
+    padding-inline: 0;
+    margin-inline: 0;
     display: grid;
     gap: var(--space-3);
     padding-bottom: var(--space-4);

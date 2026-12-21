@@ -5,8 +5,10 @@
 //! [`router`].
 
 pub mod accounts;
+pub mod authz;
 pub mod edits;
 pub mod error;
+pub mod members;
 pub mod offline;
 pub mod openapi;
 pub mod presets;
@@ -64,6 +66,14 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
         )
         .route("/libraries", get(routes::list_libraries).post(routes::create_library))
         .route("/libraries/{library_id}", patch(routes::update_library))
+        .route(
+            "/libraries/{library_id}/members",
+            get(members::list_members).put(members::set_member),
+        )
+        .route(
+            "/libraries/{library_id}/members/{user_id}",
+            axum::routing::delete(members::remove_member),
+        )
         .route(
             "/libraries/{library_id}/trash",
             post(routes::trash_assets).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
@@ -248,6 +258,8 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/edit-presets/{preset_id}/apply",
             post(presets::apply_preset).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
+        // Inner layer: the route's access rule (ADR 0055); outer: the session.
+        .route_layer(middleware::from_fn_with_state(state.app.clone(), authz::authorize))
         .route_layer(middleware::from_fn_with_state(
             sessions.clone(),
             security::require_session,

@@ -112,6 +112,7 @@
   <section>
     <div class="heading">
       <h2>{app.t('sidebar.albums')}</h2>
+      {#if app.can('create')}
       <button
         class="icon-button small"
         type="button"
@@ -130,6 +131,7 @@
       >
         <Icon name="plus" size={15} />
       </button>
+      {/if}
     </div>
     {#if albums.length === 0}
       <p class="hint">{app.t('sidebar.noAlbums')}</p>
@@ -178,6 +180,7 @@
                 <span class="count">{album.count}</span>
               </button>
             {/if}
+            {#if app.can('change')}
             <button
               class="icon-button small more"
               type="button"
@@ -187,6 +190,7 @@
             >
               <Icon name="more" size={15} />
             </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -195,6 +199,7 @@
   <section>
     <div class="heading">
       <h2>{app.t('sidebar.smartAlbums')}</h2>
+      {#if app.can('create')}
       <button
         class="icon-button small"
         type="button"
@@ -204,6 +209,7 @@
       >
         <Icon name="plus" size={15} />
       </button>
+      {/if}
     </div>
     {#if app.smartAlbums.length === 0}
       <p class="hint">{app.t('sidebar.noSmartAlbums')}</p>
@@ -266,6 +272,7 @@
     {#each app.folders as folder (folder.id)}
       <FolderTree {folder} busy={busyFolders.has(folder.id)} onRules={onFolderRules} />
     {/each}
+    {#if app.can('storage')}
     <button class="button quiet add" type="button" onclick={onAddFolder}>
       <Icon name="plus" size={16} />
       {app.t('sidebar.addFolder')}
@@ -274,15 +281,18 @@
       <Icon name="cloud" size={16} />
       {app.t('sidebar.addS3')}
     </button>
+    {/if}
+    {#if app.can('import')}
     <button class="button quiet add" type="button" onclick={onImport}>
       <Icon name="import" size={16} />
       {app.t('import.open')}
     </button>
+    {/if}
     <button class="button quiet add" type="button" onclick={onExport}>
       <Icon name="export" size={16} />
       {app.t('export.open')}
     </button>
-    {#if app.managedFolders.length > 0}
+    {#if app.managedFolders.length > 0 && app.can('storage')}
       <button class="button quiet add" type="button" onclick={() => app.transfer(true)}>
         <Icon name="cloud" size={16} />
         {app.t('transfer.openAll')}

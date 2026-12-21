@@ -23,6 +23,9 @@ pub struct Library {
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub created_at: OffsetDateTime,
+    /// The role of the signed-in account (server); absent on the desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<crate::access::LibraryRole>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -224,6 +224,7 @@ impl App {
             name: name.to_owned(),
             trash_retention_days: crate::trash::DEFAULT_TRASH_RETENTION_DAYS,
             created_at: OffsetDateTime::now_utc(),
+            role: None,
         };
         self.inner.catalog.create_library(&library).await?;
         self.inner

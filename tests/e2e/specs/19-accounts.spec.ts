@@ -1,6 +1,8 @@
-// Server accounts (IAM-01.2, ADR 0054): the administrator adds an account,
-// the new person signs in and changes their password, wrong passwords are
-// refused, and a disabled account is signed out at once.
+// Server accounts and library roles (IAM-01.2/.3, ADR 0054/0055): the
+// administrator adds an account and lets it into the library as a viewer,
+// the new person signs in and changes their password, sees but does not
+// change, becomes an editor, wrong passwords are refused, and a disabled
+// account is signed out at once.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { ADMIN, count, setUpLibrary, signIn, startServer, type Server } from '../support/server';
 
@@ -37,13 +39,22 @@ test('the administrator adds an account for Ben', async () => {
   await setUpLibrary(anna, server);
   const settings = await openSettings(anna);
   await settings.getByText('Accounts', { exact: true }).click();
-  await settings.getByLabel('Name', { exact: true }).fill('Ben');
-  await settings.getByLabel('User name').fill('ben');
-  await settings.getByLabel('Password', { exact: true }).fill('ben first password');
+  const addAccount = settings.getByRole('form', { name: 'Add account' });
+  await addAccount.getByLabel('Name', { exact: true }).fill('Ben');
+  await addAccount.getByLabel('User name').fill('ben');
+  await addAccount.getByLabel('Password', { exact: true }).fill('ben first password');
   await settings.getByRole('button', { name: 'Add account' }).click();
   const list = settings.getByRole('list', { name: 'Accounts' });
   await expect(list).toContainText('Ben');
   await expect(list).toContainText('Anna');
+  // Ben sees nothing of the library until Anna lets him in.
+  await settings.getByText('People in this library').click();
+  const addPerson = settings.getByRole('form', { name: 'Add person' });
+  await addPerson.getByLabel('User name').fill('ben');
+  await addPerson.getByLabel('Role').selectOption('viewer');
+  await settings.getByRole('button', { name: 'Add person' }).click();
+  const people = settings.getByRole('list', { name: 'People in this library' });
+  await expect(people.getByRole('listitem').filter({ hasText: 'Ben' })).toBeVisible();
   await settings.getByRole('button', { name: 'Close' }).click();
 });
 
@@ -55,6 +66,30 @@ test('a wrong password is refused, the right one opens the library', async () =>
   await ben.getByRole('button', { name: 'Sign in' }).click();
   await expect(count(ben)).toHaveText('8 items', { timeout: 30_000 });
   await expect(ben.getByRole('banner')).toContainText('Ben');
+  await expect(ben.getByRole('banner')).toContainText('Viewer');
+});
+
+test('a viewer looks but does not change, an editor may', async () => {
+  await expect(ben.getByRole('button', { name: 'Import…' })).toHaveCount(0);
+  await expect(ben.getByRole('button', { name: 'Add folder' })).toHaveCount(0);
+  await expect(ben.getByRole('button', { name: 'New album' })).toHaveCount(0);
+
+  const settings = await openSettings(anna);
+  const people = settings.getByRole('list', { name: 'People in this library' });
+  await people
+    .getByRole('listitem')
+    .filter({ hasText: 'Ben' })
+    .getByLabel('Role')
+    .selectOption('editor');
+  await settings.getByRole('button', { name: 'Close' }).click();
+
+  await ben.reload();
+  await expect(count(ben)).toHaveText('8 items', { timeout: 30_000 });
+  await expect(ben.getByRole('banner')).toContainText('Editor');
+  await expect(ben.getByRole('button', { name: 'Import…' })).toBeVisible();
+  await expect(ben.getByRole('button', { name: 'New album' })).toBeVisible();
+  // Storage stays with the library's administrators.
+  await expect(ben.getByRole('button', { name: 'Add folder' })).toHaveCount(0);
 });
 
 test('Ben changes his password and does not manage accounts', async () => {

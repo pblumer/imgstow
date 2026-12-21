@@ -135,6 +135,8 @@ impl App {
     pub async fn start_photo_export(&self, library: LibraryId, request: PhotoExportRequest) -> AppResult<Export> {
         request.check()?;
         let lib = self.require_library(library).await?;
+        let assets: Vec<AssetId> = request.items.iter().map(|i| i.asset).collect();
+        self.require_own(library, &assets, &[]).await?;
         let (parent, parent_str) = self.export_parent(&request.parent).await?;
         let running = self.inner.catalog.exports_with_status(ExportStatus::Running).await?;
         if running.iter().any(|e| e.library_id == library) {

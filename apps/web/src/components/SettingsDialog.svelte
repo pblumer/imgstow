@@ -8,6 +8,7 @@
   import Dialog from './Dialog.svelte';
   import AccountSettings from './AccountSettings.svelte';
   import MapTilesSettings from './MapTilesSettings.svelte';
+  import MembersSettings from './MembersSettings.svelte';
   import UsersSettings from './UsersSettings.svelte';
 
   /** Where the source of this build is available (AGPL-3.0 section 13). */
@@ -78,6 +79,7 @@
 <Dialog bind:this={dialog} title={app.t('top.settings')}>
   <AccountSettings />
   <UsersSettings />
+  <MembersSettings />
   <fieldset>
     <legend>{app.t('settings.theme')}</legend>
     {#each themes as theme (theme)}

@@ -598,6 +598,38 @@ pub trait CatalogRepository: Send + Sync {
         keep: Option<imgstow_domain::SessionId>,
     ) -> AppResult<u64>;
     async fn list_sessions(&self, user: imgstow_domain::UserId) -> AppResult<Vec<crate::accounts::SessionRecord>>;
+
+    // Roles per library (IAM-01.3, ADR 0055).
+    /// The library a resource belongs to (`Library` and `Upload` are
+    /// resolved by the application).
+    async fn library_of(&self, resource: crate::access::Resource) -> AppResult<Option<LibraryId>>;
+    async fn library_role(
+        &self,
+        library: LibraryId,
+        user: imgstow_domain::UserId,
+    ) -> AppResult<Option<crate::access::LibraryRole>>;
+    async fn member_libraries(
+        &self,
+        user: imgstow_domain::UserId,
+    ) -> AppResult<Vec<(LibraryId, crate::access::LibraryRole)>>;
+    /// Sorted by display name.
+    async fn library_members(&self, library: LibraryId) -> AppResult<Vec<crate::access::LibraryMember>>;
+    /// Adds or changes a membership. Fails with a conflict when the library
+    /// would be left without an administrator.
+    async fn set_library_member(
+        &self,
+        library: LibraryId,
+        user: imgstow_domain::UserId,
+        role: crate::access::LibraryRole,
+        at: time::OffsetDateTime,
+    ) -> AppResult<()>;
+    /// Whether there was such a membership. Fails with a conflict when the
+    /// library would be left without an administrator.
+    async fn remove_library_member(&self, library: LibraryId, user: imgstow_domain::UserId) -> AppResult<bool>;
+    /// How many of `assets` (distinct) belong to `library`.
+    async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64>;
+    /// Makes `user` the administrator of every library without members.
+    async fn adopt_libraries(&self, user: imgstow_domain::UserId, at: time::OffsetDateTime) -> AppResult<u64>;
 }
 
 /// A file discovered while walking a storage root.

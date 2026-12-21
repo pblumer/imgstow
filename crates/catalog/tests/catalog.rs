@@ -41,6 +41,7 @@ async fn fixture() -> Fixture {
         name: "Family".into(),
         trash_retention_days: 30,
         created_at: OffsetDateTime::now_utc(),
+        role: None,
     };
     catalog.create_library(&library).await.unwrap();
     let root = StorageRoot {
