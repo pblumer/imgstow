@@ -12,7 +12,18 @@
 </script>
 
 <header class="bar">
-  <div class="brand"><Logo /> <span>imgstow</span></div>
+  <button
+    class="icon-button menu"
+    type="button"
+    aria-expanded={app.navOpen}
+    aria-controls="sidebar"
+    aria-label={app.t('top.menu')}
+    title={app.t('top.menu')}
+    onclick={() => (app.navOpen = !app.navOpen)}
+  >
+    <Icon name="menu" />
+  </button>
+  <div class="brand"><Logo /> <span class="brand-name">imgstow</span></div>
   {#if server}
     <span class="server" title={app.t('top.server', { host: server })}>{server}</span>
   {/if}
@@ -38,10 +49,10 @@
   <button
     class="icon-button"
     type="button"
-    aria-pressed={app.settings.detailsOpen}
+    aria-pressed={app.detailsVisible}
     aria-label={app.t('top.details')}
     title={app.t('top.details')}
-    onclick={() => app.updateSettings({ detailsOpen: !app.settings.detailsOpen })}
+    onclick={() => app.toggleDetails()}
   >
     <Icon name="panel" />
   </button>
@@ -118,5 +129,33 @@
   }
   .spacer {
     flex: 1;
+  }
+  .menu {
+    display: none;
+  }
+  /* Phones (UX-08): a menu for the sidebar, only what is needed in the bar. */
+  @media (max-width: 640px) {
+    .bar {
+      gap: var(--space-2);
+      padding: 0 var(--space-2);
+    }
+    .menu {
+      display: inline-grid;
+    }
+    .brand {
+      margin-right: 0;
+    }
+    .brand-name,
+    .role,
+    .who {
+      display: none;
+    }
+    .library {
+      min-width: 0;
+      max-width: 42vw;
+    }
+    .server {
+      max-width: 30vw;
+    }
   }
 </style>

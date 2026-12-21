@@ -12,6 +12,12 @@
   import { formatCapture } from '../lib/format';
   import Icon from './Icon.svelte';
 
+  // On phones the filters fold away behind a button (UX-08).
+  let filtersOpen = $state(false);
+  const activeFilters = $derived(
+    (app.kind ? 1 : 0) + (app.storage ? 1 : 0) + (app.minRating > 0 ? 1 : 0) + (app.mark !== 'all' ? 1 : 0),
+  )
+
   let {
     onEditAlbum,
     onEditSmartAlbum,
@@ -149,90 +155,102 @@
         }
       }}
     />
-    <label>
-      <span class="visually-hidden">{app.t('view.kind')}</span>
-      <select
-        value={app.kind ?? 'all'}
-        onchange={(e) => {
-          const v = e.currentTarget.value;
-          void app.setKind(v === 'all' ? null : (v as KindFilter));
-        }}
-      >
-        <option value="all">{app.t('view.kindAll')}</option>
-        <option value="photos">{app.t('view.kindPhotos')}</option>
-        <option value="videos">{app.t('view.kindVideos')}</option>
-      </select>
-    </label>
-    <label>
-      <span class="visually-hidden">{app.t('view.storage')}</span>
-      <select
-        aria-label={app.t('view.storage')}
-        value={app.storage ?? 'all'}
-        onchange={(e) => {
-          const v = e.currentTarget.value;
-          void app.setStorage(v === 'all' ? null : (v as StorageFilter));
-        }}
-      >
-        <option value="all">{app.t('view.storageAll')}</option>
-        {#each STORAGE_FILTERS as s (s)}
-          <option value={s}>{app.t(`view.storage.${s}`)}</option>
-        {/each}
-      </select>
-    </label>
-    <label>
-      <span class="visually-hidden">{app.t('view.rating')}</span>
-      <select value={String(app.minRating)} onchange={(e) => void app.setMinRating(Number(e.currentTarget.value))}>
-        <option value="0">{app.t('view.ratingAll')}</option>
-        {#each [1, 2, 3, 4, 5] as n (n)}
-          <option value={String(n)}>{app.tp('view.ratingMin', n)}</option>
-        {/each}
-      </select>
-    </label>
-    <label>
-      <span class="visually-hidden">{app.t('view.mark')}</span>
-      <select value={app.mark} onchange={(e) => void app.setMark(e.currentTarget.value as MarkFilter)}>
-        {#each MARK_FILTERS as m (m)}
-          <option value={m}>{app.t(`mark.${m}`)}</option>
-        {/each}
-      </select>
-    </label>
-    <label>
-      <span class="visually-hidden">{app.t('view.order')}</span>
-      <select value={app.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
-        {#if album}
-          <option value="manual">{app.t('view.orderManual')}</option>
-        {/if}
-        <option value="newest">{app.t('view.orderNewest')}</option>
-        <option value="oldest">{app.t('view.orderOldest')}</option>
-      </select>
-    </label>
-    <div class="segmented view-mode" role="group" aria-label={app.t('view.mode')}>
-      {#each ['grid', 'list'] as const as mode (mode)}
-        <button
-          type="button"
-          class="icon-button"
-          aria-pressed={app.settings.viewMode === mode}
-          title={app.t(`view.mode.${mode}`)}
-          aria-label={app.t(`view.mode.${mode}`)}
-          onclick={() => app.updateSettings({ viewMode: mode })}
+    <button
+      class="button small filters-toggle"
+      class:active={activeFilters > 0}
+      type="button"
+      aria-expanded={filtersOpen}
+      aria-controls="view-filters"
+      onclick={() => (filtersOpen = !filtersOpen)}
+    >
+      {activeFilters > 0 ? app.t('view.filtersActive', { count: activeFilters }) : app.t('view.filters')}
+    </button>
+    <div class="filters" class:open={filtersOpen} id="view-filters">
+      <label>
+        <span class="visually-hidden">{app.t('view.kind')}</span>
+        <select
+          value={app.kind ?? 'all'}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            void app.setKind(v === 'all' ? null : (v as KindFilter));
+          }}
         >
-          <Icon name={mode} size={16} />
-        </button>
-      {/each}
-    </div>
-    <label>
-      <span class="visually-hidden">{app.t('view.groupBy')}</span>
-      <select
-        value={app.groupBy}
-        disabled={app.order === 'manual'}
-        title={app.order === 'manual' ? app.t('view.groupManual') : undefined}
-        onchange={(e) => app.setGroupBy(e.currentTarget.value as GroupBy)}
-      >
-        {#each GROUP_BY as g (g)}
-          <option value={g}>{app.t(`view.group.${g}`)}</option>
+          <option value="all">{app.t('view.kindAll')}</option>
+          <option value="photos">{app.t('view.kindPhotos')}</option>
+          <option value="videos">{app.t('view.kindVideos')}</option>
+        </select>
+      </label>
+      <label>
+        <span class="visually-hidden">{app.t('view.storage')}</span>
+        <select
+          aria-label={app.t('view.storage')}
+          value={app.storage ?? 'all'}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            void app.setStorage(v === 'all' ? null : (v as StorageFilter));
+          }}
+        >
+          <option value="all">{app.t('view.storageAll')}</option>
+          {#each STORAGE_FILTERS as s (s)}
+            <option value={s}>{app.t(`view.storage.${s}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        <span class="visually-hidden">{app.t('view.rating')}</span>
+        <select value={String(app.minRating)} onchange={(e) => void app.setMinRating(Number(e.currentTarget.value))}>
+          <option value="0">{app.t('view.ratingAll')}</option>
+          {#each [1, 2, 3, 4, 5] as n (n)}
+            <option value={String(n)}>{app.tp('view.ratingMin', n)}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        <span class="visually-hidden">{app.t('view.mark')}</span>
+        <select value={app.mark} onchange={(e) => void app.setMark(e.currentTarget.value as MarkFilter)}>
+          {#each MARK_FILTERS as m (m)}
+            <option value={m}>{app.t(`mark.${m}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        <span class="visually-hidden">{app.t('view.order')}</span>
+        <select value={app.order} onchange={(e) => void app.setOrder(e.currentTarget.value as TimelineOrder)}>
+          {#if album}
+            <option value="manual">{app.t('view.orderManual')}</option>
+          {/if}
+          <option value="newest">{app.t('view.orderNewest')}</option>
+          <option value="oldest">{app.t('view.orderOldest')}</option>
+        </select>
+      </label>
+      <div class="segmented view-mode" role="group" aria-label={app.t('view.mode')}>
+        {#each ['grid', 'list'] as const as mode (mode)}
+          <button
+            type="button"
+            class="icon-button"
+            aria-pressed={app.settings.viewMode === mode}
+            title={app.t(`view.mode.${mode}`)}
+            aria-label={app.t(`view.mode.${mode}`)}
+            onclick={() => app.updateSettings({ viewMode: mode })}
+          >
+            <Icon name={mode} size={16} />
+          </button>
         {/each}
-      </select>
-    </label>
+      </div>
+      <label>
+        <span class="visually-hidden">{app.t('view.groupBy')}</span>
+        <select
+          value={app.groupBy}
+          disabled={app.order === 'manual'}
+          title={app.order === 'manual' ? app.t('view.groupManual') : undefined}
+          onchange={(e) => app.setGroupBy(e.currentTarget.value as GroupBy)}
+        >
+          {#each GROUP_BY as g (g)}
+            <option value={g}>{app.t(`view.group.${g}`)}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
   </div>
 </div>
 {#if app.view.kind === 'trash'}
@@ -261,6 +279,44 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .filters {
+    display: contents;
+  }
+  .filters-toggle {
+    display: none;
+  }
+  @media (max-width: 640px) {
+    .header {
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+    }
+    .controls {
+      width: 100%;
+      justify-content: flex-start;
+    }
+    .search {
+      flex: 1;
+      width: auto;
+      min-width: 0;
+    }
+    .filters-toggle {
+      display: inline-flex;
+    }
+    .filters-toggle.active {
+      border-color: var(--accent);
+      color: var(--accent-strong);
+    }
+    .filters {
+      display: none;
+    }
+    .filters.open {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      width: 100%;
+    }
   }
   .search {
     width: 20ch;

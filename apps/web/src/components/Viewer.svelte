@@ -142,7 +142,25 @@
     zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, event.clientX, event.clientY);
   }
 
+  // A swipe to the side moves to the next or previous medium (UX-08).
+  let swipe: { x: number; y: number } | null = null;
+
+  function onPointerUp(event: PointerEvent) {
+    drag = null;
+    const start = swipe;
+    swipe = null;
+    if (!start || !single) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    app.viewAt(dx < 0 ? single.index + 1 : single.index - 1);
+  }
+
   function onPointerDown(event: PointerEvent) {
+    if (zoom.scale <= 1 && event.pointerType === 'touch') {
+      swipe = { x: event.clientX, y: event.clientY };
+      return;
+    }
     if (zoom.scale <= 1 || event.button !== 0) return;
     drag = { x: event.clientX, y: event.clientY, zx: zoom.x, zy: zoom.y };
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -232,8 +250,11 @@
       onwheel={onWheel}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
-      onpointerup={() => (drag = null)}
-      onpointercancel={() => (drag = null)}
+      onpointerup={onPointerUp}
+      onpointercancel={() => {
+        drag = null;
+        swipe = null;
+      }}
       ondblclick={onDoubleClick}
     >
       {#each panes as asset (asset.id)}
@@ -362,6 +383,27 @@
   }
   .tools .icon-button {
     color: #eee;
+  }
+  /* Phones (UX-08): the tools get a row of their own, the close button stays in reach. */
+  @media (max-width: 640px) {
+    .bar {
+      flex-wrap: wrap;
+      gap: var(--space-1);
+    }
+    .title {
+      flex: 1 1 100%;
+    }
+    .title .muted:first-of-type {
+      display: none;
+    }
+    .tools {
+      flex: 1 1 100%;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+    .zoom {
+      display: none;
+    }
   }
   .zoom {
     min-width: 4.5ch;

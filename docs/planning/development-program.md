@@ -472,11 +472,17 @@ charges or deployment without consent. Owner decisions (2026-12-21):
 Nothing is deployed to a real cloud, and no paid resource is created. The
 desktop, the family server and SQLite stay as they are. Order:
 
-1. Responsive web (UX-08, DEP-04): the same SPA works on phones and tablets.
+1. DONE — Responsive web (UX-08, DEP-04): the same SPA works on phones and tablets.
    - Layout: sidebar as a drawer, top bar and grid that fit narrow screens.
    - Touch: swiping in the viewer, larger targets.
    - Core flows: viewing, uploading from the phone, rating, flagging, albums.
    - Browser E2E in a phone and a tablet viewport, and accessibility checks there.
+   Delivered (ADR 0062): below 640 px the sidebar is a drawer behind a menu
+   button and the filters fold away; below 900 px the details are an
+   overlay; touch targets of 40 px; a tap opens a medium, a swipe moves on, a
+   long press starts selecting with a bar for organizing; upload through the
+   phone's file picker; E2E `24-responsive` in phone and tablet viewports.
+   The editor and the map are not yet arranged for phones.
 2. PostgreSQL foundation (CAT-01, DEP-04; ADR): a PostgreSQL catalog adapter
    behind the existing repository port.
    - Its own migration set, with the type mapping decided in an ADR.
@@ -645,7 +651,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | UX-05 | English and German (CH) with i18n from day one | M0 | Verified (completeness test) |
 | UX-06 | Configurability with reset and safe fallback (theme, thumbnail size, panels, shortcuts, scaling) | M0–M2 | In Progress: theme, language, size, details panel, reset |
 | UX-07 | Clear empty states, progress and cancel for long jobs, per-item errors, no false success | M0 | Implemented |
-| UX-08 | Responsive browser view, mobile core flows | M6 | Planned |
+| UX-08 | Responsive browser view, mobile core flows | M6 | Verified: phone and tablet layouts, touch gestures, 40 px targets (ADR 0062, E2E `24-responsive`); editor and map on phones open |
 
 ### Performance and quality (§12)
 

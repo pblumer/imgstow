@@ -185,6 +185,18 @@
     width: 28px;
     height: 28px;
   }
+  /* Touch screens (UX-08): targets of 40px. */
+  @media (pointer: coarse) {
+    .rescan {
+      width: 40px;
+      height: 40px;
+    }
+    .toggle,
+    .toggle-space {
+      width: 32px;
+      height: 40px;
+    }
+  }
   .rescan.active {
     color: var(--accent);
   }
