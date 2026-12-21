@@ -881,12 +881,14 @@ impl App {
             .catalog
             .set_root_scanned(target.id, OffsetDateTime::now_utc())
             .await;
-        self.finish(job, job_status, &progress, message.as_deref()).await;
+        // The extraction is removed before the job reports its end, so whoever
+        // waits for the job finds it gone.
         if let Some(import) = takeout
             && import_status == ImportStatus::Finished
         {
             self.remove_extracted(import).await;
         }
+        self.finish(job, job_status, &progress, message.as_deref()).await;
         let _ = inner
             .catalog
             .append_audit(
