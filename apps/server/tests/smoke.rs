@@ -4,11 +4,13 @@
 //! Thumbnails need libvips; without it the test accepts 503 unless
 //! `IMGSTOW_REQUIRE_MEDIA_TOOLS=1`.
 
+use rustls::pki_types::pem::PemObject;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 struct Server {
@@ -326,7 +328,131 @@ fn non_loopback_bind_is_refused() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("loopback"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("HTTPS address"));
+}
+
+#[test]
+fn remote_mode_needs_tls_or_a_trusted_proxy() {
+    let data = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args([
+            "--bind",
+            "0.0.0.0:0",
+            "--public-url",
+            "https://photos.example",
+            "--data-dir",
+        ])
+        .arg(data.path())
+        .arg("--media-root")
+        .arg(data.path())
+        .env_remove("IMGSTOW_TLS_CERT")
+        .env_remove("IMGSTOW_TRUSTED_PROXIES")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("without TLS"));
+
+    let output = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args(["--public-url", "http://photos.example", "--data-dir"])
+        .arg(data.path())
+        .arg("--media-root")
+        .arg(data.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("https://"));
+}
+
+/// Built-in TLS (ADR 0058) with the test-only certificate in `fixtures`.
+#[test]
+fn built_in_tls_serves_https_only() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let data = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+        .args([
+            "--bind",
+            "127.0.0.1:0",
+            "--public-url",
+            "https://photos.example",
+            "--data-dir",
+        ])
+        .arg(data.path())
+        .arg("--media-root")
+        .arg(data.path())
+        .arg("--tls-cert")
+        .arg(fixtures.join("test-only-cert.pem"))
+        .arg("--tls-key")
+        .arg(fixtures.join("test-only-key.pem"))
+        .env_remove("IMGSTOW_SETUP_TOKEN")
+        .env("RUST_LOG", "warn")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("server starts");
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut addr = None;
+    let mut setup = None;
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        if let Some(rest) = line.split_once(" listening on ").map(|(_, r)| r.to_owned()) {
+            addr = Some(
+                rest.strip_prefix("https://")
+                    .expect("an https address")
+                    .parse::<SocketAddr>()
+                    .unwrap(),
+            );
+        }
+        if line.contains("/#setup=") {
+            setup = Some(line);
+            break;
+        }
+    }
+    let server = Server {
+        child,
+        addr: addr.expect("listening line"),
+        setup: None,
+    };
+    // People are sent to the public address.
+    assert!(setup.unwrap().starts_with("https://photos.example/#setup="));
+
+    // Plain HTTP gets no answer.
+    let mut plain = TcpStream::connect(server.addr).unwrap();
+    plain.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    plain
+        .write_all(b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut raw = Vec::new();
+    let _ = plain.read_to_end(&mut raw);
+    assert!(!raw.starts_with(b"HTTP/1.1 200"), "plain HTTP was served");
+
+    // HTTPS with the certificate.
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls::pki_types::CertificateDer::pem_file_iter(fixtures.join("test-only-ca.pem")).unwrap() {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    let connection = rustls::ClientConnection::new(Arc::new(config), name).unwrap();
+    let socket = TcpStream::connect(server.addr).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let mut tls = rustls::StreamOwned::new(connection, socket);
+    let request = format!(
+        "GET /api/v1/health HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n",
+        server.addr.port()
+    );
+    tls.write_all(request.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    // The server may end without close_notify after `Connection: close`.
+    let _ = tls.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+    assert!(text.starts_with("http/1.1 200"), "{text}");
+    assert!(text.contains("strict-transport-security: max-age=31536000"), "{text}");
 }
 
 #[test]

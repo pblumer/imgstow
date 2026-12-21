@@ -1,0 +1,60 @@
+# Example: the imgstow server behind Caddy, which gets a certificate for your
+# domain and serves HTTPS (ADR 0058). Copy this folder, set the values in
+# `.env` (see `example.env`) and start it with `docker compose up -d`.
+# Contains no real passwords, domains or addresses; see docs/operations/server.md.
+name: imgstow
+
+services:
+  imgstow:
+    # Built from this repository; there is no published image.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: imgstow-server:local
+    restart: unless-stopped
+    environment:
+      IMGSTOW_PUBLIC_URL: https://${IMGSTOW_DOMAIN:?set IMGSTOW_DOMAIN in .env}
+      # Only Caddy (fixed address below) may name the client.
+      IMGSTOW_TRUSTED_PROXIES: 172.30.87.2
+    command: ["--media-root", "/media"]
+    volumes:
+      # Catalog, thumbnails and sessions: back this volume up.
+      - imgstow-data:/data
+      # Your photos and videos. imgstow writes XMP sidecars and managed
+      # libraries here, so it is mounted writable.
+      - ${IMGSTOW_MEDIA:?set IMGSTOW_MEDIA in .env}:/media
+    networks:
+      imgstow:
+        ipv4_address: 172.30.87.3
+    # No published port: people reach the server only through Caddy.
+
+  caddy:
+    # caddy:2.11-alpine
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment:
+      IMGSTOW_DOMAIN: ${IMGSTOW_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      imgstow:
+        ipv4_address: 172.30.87.2
+    depends_on:
+      - imgstow
+
+networks:
+  imgstow:
+    ipam:
+      config:
+        - subnet: 172.30.87.0/24
+
+volumes:
+  imgstow-data:
+  caddy-data:
+  caddy-config:

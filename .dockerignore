@@ -1,0 +1,8 @@
+# Build context of deploy/docker/Dockerfile: sources only.
+.git
+target
+test-results
+**/node_modules
+apps/web/dist
+tests/e2e
+.imgstow-data

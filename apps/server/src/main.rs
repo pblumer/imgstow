@@ -4,7 +4,7 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
-use imgstow_server::{HostAuth, HostOptions, Limits, start};
+use imgstow_server::{HostAuth, HostOptions, Limits, PublicAddress, Remote, TlsFiles, start};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -21,9 +21,32 @@ struct Args {
     #[arg(long, env = "IMGSTOW_DATA_DIR")]
     data_dir: PathBuf,
 
-    /// Address to listen on. Only loopback addresses are accepted in this version.
+    /// Address to listen on. Other than loopback only with --public-url and either
+    /// --tls-cert/--tls-key or --trusted-proxy (ADR 0058).
     #[arg(long, env = "IMGSTOW_BIND", default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
+
+    /// The HTTPS address people open, e.g. https://photos.example (remote mode).
+    #[arg(long, env = "IMGSTOW_PUBLIC_URL")]
+    public_url: Option<String>,
+
+    /// PEM certificate chain for built-in TLS (with --tls-key and --public-url).
+    #[arg(long, env = "IMGSTOW_TLS_CERT", requires_all = ["tls_key", "public_url"])]
+    tls_cert: Option<PathBuf>,
+
+    /// PEM private key for built-in TLS.
+    #[arg(long, env = "IMGSTOW_TLS_KEY", requires = "tls_cert")]
+    tls_key: Option<PathBuf>,
+
+    /// Address of a reverse proxy that terminates TLS for --public-url; its
+    /// X-Forwarded-For is believed. Repeat for several proxies.
+    #[arg(
+        long = "trusted-proxy",
+        env = "IMGSTOW_TRUSTED_PROXIES",
+        value_delimiter = ',',
+        requires = "public_url"
+    )]
+    trusted_proxies: Vec<std::net::IpAddr>,
 
     /// Folder below which libraries may reference media. Repeat for several folders.
     #[arg(long = "media-root", required = true)]
@@ -93,10 +116,23 @@ async fn main() -> anyhow::Result<()> {
         Err(_) => (None, false),
     };
 
+    let remote = match &args.public_url {
+        Some(url) => Some(Remote {
+            public_address: PublicAddress::parse(url).map_err(anyhow::Error::msg)?,
+            tls: args
+                .tls_cert
+                .clone()
+                .zip(args.tls_key.clone())
+                .map(|(cert, key)| TlsFiles { cert, key }),
+            trusted_proxies: args.trusted_proxies.clone(),
+        }),
+        None => None,
+    };
     let host = start(
         HostOptions {
             data_dir: args.data_dir,
             bind: args.bind,
+            remote,
             folder_policy: FolderPolicy::AllowList(media_roots),
             tools_dir: args.tools_dir,
             auth: HostAuth::Accounts { setup_token },

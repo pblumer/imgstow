@@ -162,6 +162,30 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast
 
+  docker:
+    # Server image (DEP-02, ADR 0058): built natively on x86_64 and ARM64 and
+    # smoke-tested over HTTPS; never pushed anywhere.
+    name: docker image (${{ matrix.arch }}, build and smoke test)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -f deploy/docker/Dockerfile -t imgstow-server:ci .
+      - name: Smoke test
+        run: deploy/docker/smoke.sh imgstow-server:ci
+      - name: The Compose example is valid
+        run: docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/example.env config --quiet
+
   dependencies:
     name: dependency licenses, advisories and sources (cargo-deny)
     runs-on: ubuntu-24.04

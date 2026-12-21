@@ -67,6 +67,7 @@ fn main() {
             let options = HostOptions {
                 data_dir,
                 bind: ([127, 0, 0, 1], 0).into(),
+                remote: None,
                 folder_policy: FolderPolicy::AnyLocalFolder,
                 tools_dir,
                 auth: imgstow_server::HostAuth::AccessKey(AccessKey::generate()),

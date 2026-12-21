@@ -1,7 +1,10 @@
 # Security policy
 
-imgstow is pre-release software (milestone M0). It is not yet suitable for exposing to
-a network: the API only listens on loopback addresses by design.
+imgstow is pre-release software. By default the API listens on loopback addresses only.
+A server reaches other machines only in remote mode, with accounts and HTTPS, built in
+or through a trusted reverse proxy (ADR 0058, `docs/operations/server.md`). Do not
+expose a pre-release server to the internet without a reason; keep it behind your
+router or a VPN where you can.
 
 ## Reporting a vulnerability
 

@@ -388,7 +388,7 @@ into the server. The desktop keeps its account-free single-user mode
    `/api/v1/shared`; every request checks the link again; visitors get
    pictures and video previews without metadata, never originals, file
    names or camera data; wrong tokens count against the address limit.
-5. Remote mode, TLS and Docker (DEP-02, SEC-01.1): addresses other than
+5. DONE — Remote mode, TLS and Docker (DEP-02, SEC-01.1): addresses other than
    loopback only with accounts and either built-in TLS (rustls, certificate
    and key files) or a trusted reverse proxy with a configured HTTPS address;
    Host and Origin checked against that address, `Secure` cookies; OCI image
@@ -396,6 +396,16 @@ into the server. The desktop keeps its account-free single-user mode
    example with persistent volumes and a Caddy proxy, without real passwords
    or addresses; CI builds x86_64 and ARM64 (QEMU) and smoke-tests both; no
    publishing; migration and update guide.
+   Delivered (ADR 0058): `--public-url` with built-in TLS (rustls and ring,
+   PEM files, TLS 1.2/1.3, HTTP/2) or `--trusted-proxy`; otherwise the
+   server refuses any address but loopback; the public host and origin join
+   the allow-lists, cookies are `Secure`, responses carry HSTS;
+   `X-Forwarded-For` only from listed proxies; image in
+   `deploy/docker` (Debian trixie slim, libvips and FFmpeg, uid 10001,
+   licence texts of all crates); Compose with Caddy in `deploy/compose`;
+   CI builds and smoke-tests the image on native x86_64 and ARM64 runners
+   instead of QEMU (faster, the real architecture); guide in
+   `docs/operations/server.md`.
 6. API compatibility and the desktop as a client (API-04, DEP-03): the server
    states its API version range; clients check it and refuse an
    incompatible server with a plain message; the desktop adds remote
