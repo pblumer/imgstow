@@ -39,7 +39,7 @@ Last update: 2026-12-20 (M3 plan).
 | M4 Storage & Import | S3 contract (+ authorized bucket optionally), retry/crash/SHA/migration, Takeout and Apple fixtures, PhotoKit test | **Gate met on Linux** (2026-12-20): every criterion has evidence, see [m4-exit-report.md](m4-exit-report.md); real bucket, PhotoKit and OAuth stated as limitations; open items listed there |
 | M5 Family & Server | ≥ 2 users concurrently, negative access tests, conflicts, consistent restore, Docker smoke, version compatibility | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m5-exit-report.md](m5-exit-report.md); OIDC and publishing the image stated as limitations by decision; open items listed there |
 | M6 Web & Cloud-ready | cloud profile with test tenants, cross-tenant tests, auth/TLS configuration | **Gate met on Linux** (2026-12-21): every criterion has evidence, see [m6-exit-report.md](m6-exit-report.md); nothing deployed or published, by decision; open items listed there |
-| M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | Planned |
+| M7 Beta | release checklist, artefacts (or explicitly blocked), no critical security/data-loss bugs, open risks transparent | In Progress (plan, see [M7 plan](#m7-plan)) |
 
 ### M1 plan (done)
 
@@ -575,6 +575,48 @@ desktop, the family server and SQLite stay as they are. Order:
    once with every pair checked; a tenant is served only once its creation
    finished, a failed creation is rolled back and an interrupted one removed
    with `tenant discard`. Report: [m6-exit-report.md](m6-exit-report.md).
+
+### M7 plan
+
+Gate (specification §15): the release checklist is complete, the artefacts can be
+tested (or are explicitly blocked), there are no critical security or data-loss
+bugs, open risks are transparent, and the beta is clearly labelled. Owner
+decisions (2026-12-22, ADR 0068):
+- artefacts are built in CI from a tag and published as a GitHub **pre-release**;
+  the server image goes to **GHCR** under the beta's version, without `latest`;
+  nothing is signed without certificates;
+- **Linux in full**: an Arch package and a .deb that use the distribution's
+  libvips and FFmpeg (no codecs of our own); an AppImage would need bundling and
+  is left out for now;
+- **Windows and macOS as an early beta**: unsigned MSI and DMG, media tools
+  installed with winget or Homebrew, the app says when they are missing;
+  bundled LGPL builds come after the beta (LEG-02);
+- **no fixed date**: `v0.1.0-beta.1` is tagged when the
+  [release checklist](../release/checklist.md) is complete.
+
+Nothing is hosted for real, no certificate is bought and no store listing made.
+Order:
+
+1. DONE — Release checklist, version model and the cleanup of M6:
+   - one version in every file, checked in CI (`scripts/version.mjs`,
+     ADR 0068), now `0.1.0-beta.0`;
+   - one's own quick changes went out with an old revision and came back
+     as a conflict with oneself (the tag after the stars); they now go out
+     one after the other with the revision the previous one confirmed;
+   - a browser test for "Use the storage of this service".
+2. Packaging in CI: server binaries, the image on GHCR (on a tag), Arch
+   package, .deb, MSI and DMG; each installed and smoke-tested on its
+   platform; a draft pre-release from a tag.
+3. The exit scenario as an automated test: a whole library exported with
+   originals and metadata and taken into a new installation.
+4. SBOM and licence notices for every artefact; security review against the
+   threat model.
+5. User manual in German and English, and the capability matrix per platform
+   and operating model.
+6. Walk-through of every screen in both languages: no dead controls, missing
+   tools and features not offered said plainly.
+7. Test report, release notes, the checklist closed, and `v0.1.0-beta.1`
+   tagged once the owner agrees to publish.
 
 ## Requirements
 

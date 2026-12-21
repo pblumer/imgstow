@@ -72,13 +72,27 @@ test('marks of an imported file are written to an XMP sidecar next to it', async
   const details = page.getByRole('complementary', { name: 'Details' });
   await page.locator('[role="listbox"][aria-multiselectable="true"]').getByRole('option').first().click();
   await expect(details).toContainText('IMG_0001.jpg');
+  // The tag right after the stars, while the rating is still on its way (its
+  // answer held back for a second): one's own changes go out one after the
+  // other, never as a conflict with oneself.
+  let held = false;
+  await page.route('**/assets/changes', async (route) => {
+    if (!held) {
+      held = true;
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, 1000));
+      await route.fulfill({ response });
+    } else {
+      await route.continue();
+    }
+  });
   await details.getByRole('button', { name: '4 stars' }).click();
-  // The tag only once the rating is stored: the details are drawn again
-  // then, and a tag typed meanwhile would be lost (slower on PostgreSQL).
-  await expect(details.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
   await details.getByRole('combobox', { name: 'Add tag' }).fill('Trips/Card');
   await details.getByRole('button', { name: 'Add tag' }).click();
   await expect(details).toContainText('Trips/Card');
+  await expect(details.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('dialog', { name: 'Changed elsewhere' })).toHaveCount(0);
+  await page.unroute('**/assets/changes');
   const library = join(server.root, 'Library');
   const sidecar = () =>
     (readdirSync(library, { recursive: true }) as string[]).find((p) => p.endsWith('.xmp') && !p.startsWith('.imgstow'));

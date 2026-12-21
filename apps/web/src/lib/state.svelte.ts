@@ -64,6 +64,7 @@ import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings'
 import { albumConflict, planMove, type Placed } from './albums';
 import { smartConflict } from './smart';
 import { markQuery, type Change, type MarkFilter } from './organize';
+import { ChangeQueue } from './changes';
 import { dayStarts, locate, type GroupBy } from './timeline';
 import { ancestors } from './tree';
 
@@ -220,6 +221,8 @@ export class AppState {
 
   selected = $state<number>(-1);
   detail = $state<AssetDetail | null>(null);
+  /** Own changes to media, one after the other. */
+  private readonly changes = new ChangeQueue();
   /** The viewer (LIB-02.5): one item of the timeline, or two media side by side. */
   viewer = $state.raw<{ kind: 'single'; index: number } | { kind: 'compare'; assets: [AssetSummary, AssetSummary] } | null>(
     null,
@@ -1688,7 +1691,12 @@ export class AppState {
     const library = this.libraryId;
     if (!library) return;
     try {
-      const result = await this.api.changeAssets(library, { ...change, items });
+      // After any earlier own change, with the revision it confirmed.
+      const result = await this.changes.run(items, async (current) => {
+        const result = await this.api.changeAssets(library, { ...change, items: current });
+        this.changes.learn(result.updated);
+        return result;
+      });
       for (const v of result.updated) if (this.selection.has(v.id)) this.selection.set(v.id, v.revision);
       for (const id of result.missing) this.selection.delete(id);
       if (result.conflicts.length > 0) this.conflict = { change, items: result.conflicts };
