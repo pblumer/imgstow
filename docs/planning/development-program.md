@@ -503,6 +503,13 @@ desktop, the family server and SQLite stay as they are. Order:
      accounts, members, share links and backups (`pg_dump` based, with the
      manifest of ADR 0061).
    - The API and browser E2E suites run against both databases in CI.
+   Delivered in part 3a: the remaining queries run on PostgreSQL. JSON lists
+   (`json_texts!`, `json_array_agg!`), distinct id lists, the map grid
+   (`FLOOR`, newest id per cell), sums cast to BIGINT and upserts that name
+   their table are covered. The API and integration suites run on both
+   databases (`IMGSTOW_TEST_CATALOG=postgres`; CI runs them a second time).
+   Open for 3b: `pg_dump` backups and restore, the server on PostgreSQL
+   (`--database-url`) and the browser E2E suite on PostgreSQL.
 4. Tenants (IAM-01.6; ADR):
    - An operator database with the tenant registry; one database and role
      per tenant, created and migrated by an operator command.

@@ -16,6 +16,35 @@ macro_rules! unindexed {
     };
 }
 
+/// The strings of a JSON array bound as text, as a one-column `SELECT`.
+macro_rules! json_texts {
+    ($param:literal) => {
+        concat!("SELECT jsonb_array_elements_text(CAST(", $param, " AS jsonb))")
+    };
+}
+
+/// The distinct asset ids of a group, comma-separated.
+macro_rules! distinct_ids {
+    () => {
+        "string_agg(DISTINCT a.id, ',')"
+    };
+}
+
+/// A JSON array (as text) of an expression over the rows of a subquery; `[]`
+/// when there are none.
+macro_rules! json_array_agg {
+    ($e:expr) => {
+        concat!("COALESCE(CAST(json_agg(", $e, ") AS TEXT), '[]')")
+    };
+}
+
+/// The function that builds a JSON object from key/value pairs.
+macro_rules! json_object {
+    () => {
+        "json_build_object"
+    };
+}
+
 #[path = "../shared/accounts.rs"]
 mod accounts;
 #[path = "../shared/albums.rs"]

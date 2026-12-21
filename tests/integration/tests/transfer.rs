@@ -11,7 +11,6 @@ use imgstow_application::s3::{S3RootRequest, Secret};
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::transfer::{TransferItemState, TransferMode, TransferRequest, TransferStatus};
 use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, Availability, JobId, JobStatus, LibraryId, StorageRootId};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -25,7 +24,7 @@ use std::time::{Duration, Instant};
 
 struct Env {
     app: App,
-    catalog: Arc<SqliteCatalog>,
+    catalog: Arc<dyn CatalogRepository>,
     storage: Arc<StorageRouter>,
     server: TestServer,
     library: LibraryId,
@@ -36,7 +35,7 @@ async fn env() -> Env {
     let server = TestServer::start().await;
     server.create_bucket("family").await;
     let data = tempfile::tempdir().unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let s3 = Arc::new(S3Storage::new(S3Options::new(
         data.path().join("secrets"),
         data.path().join("cache/originals"),

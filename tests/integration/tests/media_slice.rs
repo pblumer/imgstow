@@ -5,7 +5,6 @@
 
 use imgstow_application::model::{PageStart, TimelineFilter};
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{CaptureTimeSource, JobStatus};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -54,7 +53,7 @@ async fn folder_to_timeline_with_real_metadata_and_thumbnails() {
     }
     let data = tempfile::tempdir().unwrap();
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),

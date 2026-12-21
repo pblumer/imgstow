@@ -90,7 +90,7 @@ pub async fn wanted(pool: &Pool, library: Option<LibraryId>) -> AppResult<Vec<Of
                      ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS sha256,
                    (SELECT l.size_bytes FROM asset_locations l WHERE l.asset_id = m.id
                      ORDER BY (l.presence = 'present') DESC, l.id LIMIT 1) AS size_bytes,
-                   (SELECT group_concat(l.storage_root_id) FROM asset_locations l
+                   (SELECT string_agg(l.storage_root_id, ',') FROM asset_locations l
                       JOIN storage_roots r ON r.id = l.storage_root_id
                      WHERE l.asset_id = m.id AND l.presence = 'present'
                        AND r.provider = 'filesystem' AND r.availability <> 'offline') AS local_roots

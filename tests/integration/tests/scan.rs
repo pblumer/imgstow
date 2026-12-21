@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use imgstow_application::model::{ExtractedMetadata, Job, PageStart, TimelineFilter, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{Availability, JobStatus, LibraryId, MediaFormat, Presence, StorageRootId};
 use imgstow_storage::FilesystemStorage;
 use std::collections::BTreeMap;
@@ -78,9 +77,9 @@ async fn env_with(files: &[&str], metadata: Arc<dyn MetadataReader>) -> Env {
         write(&media, f, format!("content {n}").as_bytes());
     }
     fs::create_dir_all(&media).unwrap();
-    let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(FilesystemStorage::new()),
         metadata,
         Arc::new(StubRenderer),
@@ -327,7 +326,6 @@ impl MetadataReader for CountingMetadata {
 
 #[tokio::test]
 async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
-    use imgstow_application::ports::CatalogRepository;
     use imgstow_domain::RelativeMediaPath;
     use std::sync::atomic::Ordering;
 
@@ -335,7 +333,7 @@ async fn outdated_metadata_is_read_again_without_counting_as_a_change() {
     let media = tempfile::tempdir().unwrap();
     write(media.path(), "a.jpg", b"one");
     write(media.path(), "sub/b.jpg", b"two");
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let metadata = Arc::new(CountingMetadata(Default::default()));
     let app = App::new(
         catalog.clone(),

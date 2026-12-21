@@ -13,7 +13,6 @@ use imgstow_api::{AccessKey, SecurityConfig, router};
 use imgstow_application::model::{ExtractedMetadata, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::MediaFormat;
 use imgstow_storage::FilesystemStorage;
 use serde_json::{Value, json};
@@ -85,7 +84,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
     std::fs::write(media.path().join("a.jpg"), b"first").unwrap();
     std::fs::write(media.path().join("b.png"), b"second").unwrap();
     std::fs::write(media.path().join("broken.jpg"), b"third").unwrap();
-    let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let s3 = imgstow_storage_s3::S3Storage::new(imgstow_storage_s3::S3Options::new(
         data.path().join("secrets"),
         data.path().join("cache/originals"),
@@ -93,7 +92,7 @@ async fn env_with(policy: impl FnOnce(&Path) -> FolderPolicy) -> Env {
     let storage = imgstow_application::storage_router::StorageRouter::new(Arc::new(FilesystemStorage::new()))
         .with_s3(Arc::new(s3));
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(storage),
         Arc::new(NoMetadata),
         Arc::new(StubRenderer),

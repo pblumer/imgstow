@@ -10,7 +10,6 @@ use imgstow_application::model::{AssetChanges, AssetVersion, ImportLayout, PageS
 use imgstow_application::s3::{S3RootRequest, Secret};
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AccessMode, Availability, CaptureTimeSource, JobId, JobStatus, Presence};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -90,7 +89,7 @@ async fn a_bucket_prefix_is_cataloged_read_only() {
     )));
     let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(s3.clone());
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(storage),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
@@ -200,7 +199,7 @@ async fn s3_app(data: &std::path::Path) -> (App, Arc<S3Storage>) {
     )));
     let storage = StorageRouter::new(Arc::new(FilesystemStorage::new())).with_s3(s3.clone());
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.join("db")).await,
         Arc::new(storage),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),
@@ -488,6 +487,10 @@ async fn an_import_stopped_by_a_failing_bucket_continues_without_duplicates() {
 /// kept beside the catalog and the root works again.
 #[tokio::test]
 async fn a_restored_catalog_gets_its_s3_credentials_again() {
+    if imgstow_catalog::testing::on_postgres() {
+        // Backups of a catalog on PostgreSQL come with pg_dump (M6 step 3b).
+        return;
+    }
     use imgstow_application::s3::S3CredentialsRequest;
 
     let server = TestServer::start().await;

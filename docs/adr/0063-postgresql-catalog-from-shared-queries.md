@@ -84,3 +84,4 @@ Type mapping:
   - sums of BIGINT columns;
   - backups with `pg_dump`. Until then a backup of a PostgreSQL catalog is refused plainly.
 - The server cannot be configured for PostgreSQL yet. That comes with tenants (M6 step 4).
+- Update (M6 step 3a): the query gaps above are closed. Two more SQL text macros cover them: `json_texts!` and `json_array_agg!`, plus `distinct_ids!` and `json_object!`. The API and integration suites now open their catalog through `imgstow_catalog::testing::open`. With `IMGSTOW_TEST_CATALOG=postgres` they run on PostgreSQL, and CI runs them a second time that way. Backups with `pg_dump` remain open.

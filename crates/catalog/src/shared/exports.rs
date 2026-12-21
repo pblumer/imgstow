@@ -147,17 +147,26 @@ pub async fn assets(
     after: Option<AssetId>,
     limit: u32,
 ) -> AppResult<Vec<ExportAssetRow>> {
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT a.*,
-                (SELECT json_group_array(path) FROM
+                (SELECT ",
+        json_array_agg!("path"),
+        " FROM
                    (SELECT t.path AS path FROM asset_tags x JOIN tags t ON t.id = x.tag_id
                      WHERE x.asset_id = a.id ORDER BY t.path)) AS tags_json,
-                (SELECT json_group_array(album_id) FROM
+                (SELECT ",
+        json_array_agg!("album_id"),
+        " FROM
                    (SELECT i.album_id AS album_id FROM album_items i WHERE i.asset_id = a.id ORDER BY i.album_id))
                    AS albums_json,
-                (SELECT json_group_array(json_object('root_id', root_id, 'relative_path', relative_path,
+                (SELECT ",
+        json_array_agg!(concat!(
+            json_object!(),
+            "('root_id', root_id, 'relative_path', relative_path,
                                                      'size_bytes', size_bytes, 'sha256', sha256,
-                                                     'presence', presence)) FROM
+                                                     'presence', presence)"
+        )),
+        " FROM
                    (SELECT l.storage_root_id AS root_id, l.relative_path AS relative_path,
                            l.size_bytes AS size_bytes, l.content_sha256 AS sha256, l.presence AS presence
                       FROM asset_locations l WHERE l.asset_id = a.id ORDER BY l.storage_root_id, l.relative_path))
@@ -165,7 +174,7 @@ pub async fn assets(
            FROM assets a
           WHERE a.library_id = $1 AND ($2 OR a.trashed_at IS NULL) AND ($3 IS NULL OR a.id > $3)
           ORDER BY a.id LIMIT $4",
-    )
+    ))
     .bind(library.to_string())
     .bind(include_trashed)
     .bind(after.map(|a| a.to_string()))

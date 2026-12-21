@@ -86,6 +86,13 @@ jobs:
           IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
           IMGSTOW_TEST_POSTGRES: postgres://postgres@postgres:5432/postgres
           IMGSTOW_REQUIRE_POSTGRES: "1"
+      - name: API and integration tests on PostgreSQL (ADR 0063)
+        run: cargo test --locked -p imgstow-api -p imgstow-integration-tests
+        env:
+          IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
+          IMGSTOW_TEST_CATALOG: postgres
+          IMGSTOW_TEST_POSTGRES: postgres://postgres@postgres:5432/postgres
+          IMGSTOW_REQUIRE_POSTGRES: "1"
       - run: cargo build -p imgstow-desktop --locked
 
   e2e:

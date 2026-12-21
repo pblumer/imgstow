@@ -8,7 +8,6 @@ use imgstow_application::ports::ThumbnailRenderer;
 use imgstow_application::video::{VideoPlayback, VideoPreviewRequest};
 use imgstow_application::video_preview::{VideoPreviewState, VideoPreviewStatus};
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{JobStatus, MediaFormat};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -78,7 +77,7 @@ async fn scanned_with(names: &[&str], renderer: Arc<dyn ThumbnailRenderer>) -> L
     }
     let data = tempfile::tempdir().unwrap();
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         renderer,

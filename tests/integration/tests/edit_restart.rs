@@ -7,8 +7,8 @@
 
 use imgstow_application::edit::EditStep;
 use imgstow_application::model::{PageStart, TimelineFilter};
+use imgstow_application::ports::CatalogRepository;
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{EditRecipe, JobStatus};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -37,8 +37,8 @@ fn tools_present() -> bool {
 }
 
 /// One server process: its own catalog connection and its own cache folder.
-async fn start(data: &Path, cache: &str) -> (App, Arc<SqliteCatalog>) {
-    let catalog = Arc::new(SqliteCatalog::open(&data.join("db")).await.unwrap());
+async fn start(data: &Path, cache: &str) -> (App, Arc<dyn CatalogRepository>) {
+    let catalog = imgstow_catalog::testing::open(&data.join("db")).await;
     let app = App::new(
         catalog.clone(),
         Arc::new(FilesystemStorage::new()),
@@ -123,7 +123,7 @@ async fn edits_and_their_history_survive_a_restart() {
     );
     let shown_before = pixels(&app.preview(photo, false).await.unwrap());
     drop(app);
-    catalog.close().await;
+    catalog.shutdown().await;
     drop(catalog);
 
     // Second process on the same data, with an empty cache.

@@ -374,8 +374,8 @@ pub async fn commit_item(
 
 pub async fn summary(pool: &Pool, id: ImportId) -> AppResult<ImportSummary> {
     let id = id.to_string();
-    let rows: Vec<(String, String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT format, action, state, renamed, COUNT(*), COALESCE(SUM(size_bytes), 0)
+    let rows: Vec<(String, String, String, bool, i64, i64)> = sqlx::query_as(
+        "SELECT format, action, state, renamed, COUNT(*), CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT)
            FROM import_items WHERE import_id = $1
           GROUP BY format, action, state, renamed",
     )
@@ -402,7 +402,7 @@ pub async fn summary(pool: &Pool, id: ImportId) -> AppResult<ImportSummary> {
             ImportAction::Copy => {
                 s.to_copy += n;
                 s.copy_bytes += bytes;
-                if renamed != 0 {
+                if renamed {
                     s.renamed += n;
                 }
             }

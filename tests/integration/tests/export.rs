@@ -12,7 +12,6 @@ use imgstow_application::model::{
 };
 use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{ExportId, Flag, JobId, JobStatus, MediaFormat, TagPath};
 use imgstow_storage::FilesystemStorage;
 use std::collections::BTreeMap;
@@ -45,7 +44,7 @@ impl ThumbnailRenderer for StubRenderer {
     }
 }
 
-fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
+fn app_on(catalog: Arc<dyn CatalogRepository>, data: &Path) -> App {
     App::new(
         catalog,
         Arc::new(FilesystemStorage::new()),
@@ -108,7 +107,7 @@ async fn metadata_export_writes_documented_files_and_never_touches_originals() {
     write(&media, "Ferien/Tom & Jerry.jpg", b"photo d");
     let out = dirs.path().join("Exports");
     fs::create_dir_all(&out).unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog.clone(), data.path());
     let library = app.create_library("Familie: <2024>").await.unwrap().id;
     let root = app
@@ -283,7 +282,7 @@ async fn an_export_interrupted_by_a_crash_is_removed_at_start() {
     let dirs = tempfile::tempdir().unwrap();
     let out = dirs.path().join("Exports");
     fs::create_dir_all(&out).unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog.clone(), data.path());
     let library = app.create_library("L").await.unwrap().id;
     let id = ExportId::new();
@@ -360,7 +359,7 @@ async fn full_export_copies_and_verifies_originals() {
     write(&media, "c.jpg", b"photo c");
     let out = dirs.path().join("Exports");
     fs::create_dir_all(&out).unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog, data.path());
     let library = app.create_library("Familie").await.unwrap().id;
     let root = app

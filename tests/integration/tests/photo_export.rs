@@ -11,7 +11,6 @@ use imgstow_application::model::{
 use imgstow_application::photo_export::{PhotoEncoding, PhotoExportItem, PhotoExportRequest, PhotoFormat};
 use imgstow_application::preset::{ApplyPresetRequest, PRESET_FILE_FORMAT, PresetUpdate};
 use imgstow_application::{App, AppConfig, AppError, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, EditRecipe, JobId, JobStatus, LibraryId, TagPath};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -107,7 +106,7 @@ async fn setup() -> Setup {
     let data = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),

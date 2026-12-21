@@ -20,7 +20,6 @@ use imgstow_application::model::{
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::smart::SmartRule;
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{EditRecipe, JobStatus, LibraryId, MediaFormat};
 use imgstow_storage::FilesystemStorage;
 use serde_json::{Value, json};
@@ -145,9 +144,9 @@ async fn world() -> World {
     std::fs::write(files.path().join("anna/b.jpg"), b"anna's other photo").unwrap();
     std::fs::write(files.path().join("ben/c.jpg"), b"ben's photo").unwrap();
     std::fs::write(files.path().join("card/d.jpg"), b"a photo on a card").unwrap();
-    let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(FilesystemStorage::new()),
         Arc::new(NoMetadata),
         Arc::new(StubRenderer),
@@ -805,13 +804,6 @@ async fn make_link(world: &World, album: &str, download: bool, location: bool) -
     )
 }
 
-async fn catalog_db(world: &World) -> sqlx::SqlitePool {
-    let path = world.data.path().join("db").join(imgstow_catalog::CATALOG_FILE);
-    sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display()))
-        .await
-        .unwrap()
-}
-
 #[tokio::test]
 async fn a_share_link_shows_its_album_and_nothing_else() {
     let world = world().await;
@@ -937,12 +929,13 @@ async fn share_links_end_expire_and_show_only_what_they_allow() {
         Some(json!({ "add": [asset] })),
     )
     .await;
-    let db = catalog_db(&world).await;
-    sqlx::query("UPDATE assets SET gps_latitude = 47.37, gps_longitude = 8.54 WHERE id = ?1")
-        .bind(&asset)
-        .execute(&db)
-        .await
-        .unwrap();
+    let db = world.data.path().join("db");
+    imgstow_catalog::testing::execute(
+        &db,
+        "UPDATE assets SET gps_latitude = 47.37, gps_longitude = 8.54 WHERE id = $1",
+        &[&asset],
+    )
+    .await;
 
     // Downloads and locations only when the link allows them.
     let (_, token) = make_link(&world, &album, true, true).await;
@@ -967,11 +960,12 @@ async fn share_links_end_expire_and_show_only_what_they_allow() {
     // An expired link opens nothing, also for a visitor who opened it before.
     let (link_id, token) = make_link(&world, &album, false, false).await;
     let (_, cookie, _) = open_link(&world.router, &token).await;
-    sqlx::query("UPDATE share_links SET expires_at = '2000-01-01T00:00:00Z' WHERE id = ?1")
-        .bind(&link_id)
-        .execute(&db)
-        .await
-        .unwrap();
+    imgstow_catalog::testing::execute(
+        &db,
+        "UPDATE share_links SET expires_at = '2000-01-01T00:00:00Z' WHERE id = $1",
+        &[&link_id],
+    )
+    .await;
     let (status, _) = visit(&world.router, "GET", "/api/v1/shared/album", cookie.as_deref(), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _, _) = open_link(&world.router, &token).await;

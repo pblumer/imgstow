@@ -11,7 +11,6 @@ use imgstow_application::model::{
 use imgstow_application::ports::{CatalogRepository, MetadataReader, StorageProvider, ThumbnailRenderer};
 use imgstow_application::smart::SmartRule;
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AccessMode, Availability, ImportId, JobStatus, LibraryId, MediaFormat, StorageRootId};
 use imgstow_storage::FilesystemStorage;
 use std::collections::BTreeMap;
@@ -47,7 +46,7 @@ impl ThumbnailRenderer for StubRenderer {
 struct Env {
     data: tempfile::TempDir,
     dirs: tempfile::TempDir,
-    catalog: Arc<SqliteCatalog>,
+    catalog: Arc<dyn CatalogRepository>,
     app: App,
     library: LibraryId,
     managed: StorageRootId,
@@ -66,7 +65,7 @@ impl Env {
     }
 }
 
-fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
+fn app_on(catalog: Arc<dyn CatalogRepository>, data: &Path) -> App {
     App::new(
         catalog,
         Arc::new(FilesystemStorage::new()),
@@ -98,7 +97,7 @@ fn put(base: &Path, rel: &str, content: &[u8], month: u32) {
 async fn env() -> Env {
     let data = tempfile::tempdir().unwrap();
     let dirs = tempfile::tempdir().unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog.clone(), data.path());
     let library = app.create_library("Family").await.unwrap().id;
     let target = dirs.path().join("Library");
