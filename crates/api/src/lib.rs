@@ -14,6 +14,7 @@ pub mod openapi;
 pub mod presets;
 pub mod routes;
 pub mod security;
+pub mod share;
 pub mod transfers;
 pub mod uploads;
 mod web;
@@ -258,6 +259,15 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
             "/libraries/{library_id}/edit-presets/{preset_id}/apply",
             post(presets::apply_preset).layer(DefaultBodyLimit::max(MAX_BATCH_BODY_BYTES)),
         )
+        .route(
+            "/albums/{album_id}/share-links",
+            get(share::album_links).post(share::create_link),
+        )
+        .route("/libraries/{library_id}/share-links", get(share::library_links))
+        .route(
+            "/share-links/{share_link_id}",
+            axum::routing::delete(share::revoke_link),
+        )
         // Inner layer: the route's access rule (ADR 0055); outer: the session.
         .route_layer(middleware::from_fn_with_state(state.app.clone(), authz::authorize))
         .route_layer(middleware::from_fn_with_state(
@@ -274,6 +284,21 @@ pub fn router(app: App, security: SecurityConfig) -> Router {
                 .delete(accounts::logout),
         )
         .route("/setup", post(accounts::setup))
+        // Visitors of share links: their own cookie, checked per request.
+        .route("/shared/session", post(share::open_link).delete(share::close_link))
+        .route("/shared/album", get(share::shared_album))
+        .route("/shared/items", get(share::shared_items))
+        .route("/shared/assets/{asset_id}/thumbnail", get(share::shared_thumbnail))
+        .route("/shared/assets/{asset_id}/preview", get(share::shared_preview))
+        .route("/shared/assets/{asset_id}/download", get(share::shared_download))
+        .route(
+            "/shared/assets/{asset_id}/video-preview",
+            get(share::shared_video_state).post(share::shared_video_start),
+        )
+        .route(
+            "/shared/assets/{asset_id}/video-preview/file",
+            get(share::shared_video_file),
+        )
         .merge(protected)
         .fallback(routes::api_not_found);
 

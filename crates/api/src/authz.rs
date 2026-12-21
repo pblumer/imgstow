@@ -167,6 +167,10 @@ pub const RULES: &[(&str, &str, Rule)] = &[
         "/libraries/{library_id}/edit-presets/{preset_id}/apply",
         In(Change),
     ),
+    ("GET", "/albums/{album_id}/share-links", In(Share)),
+    ("POST", "/albums/{album_id}/share-links", In(Share)),
+    ("GET", "/libraries/{library_id}/share-links", In(Share)),
+    ("DELETE", "/share-links/{share_link_id}", In(Share)),
 ];
 
 /// The rule of a route (`path` below `/api/v1`, as in the router).
@@ -201,6 +205,7 @@ fn resource(params: &RawPathParams) -> Result<Option<Resource>, ApiError> {
             "upload_id" => Some(Resource::Upload(value.parse().map_err(|_| invalid())?)),
             "folder_id" => Some(Resource::Root(value.parse().map_err(|_| invalid())?)),
             "variant_id" => Some(Resource::Variant(value.parse().map_err(|_| invalid())?)),
+            "share_link_id" => Some(Resource::ShareLink(value.parse().map_err(|_| invalid())?)),
             _ => None,
         };
         // The library wins when a path names it and something else.

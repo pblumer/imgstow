@@ -2544,6 +2544,40 @@ impl CatalogRepository for SqliteCatalog {
         Ok(())
     }
 
+    async fn insert_share_link(&self, link: &imgstow_application::share::ShareLink, token_hash: &str) -> AppResult<()> {
+        crate::share::insert(&self.pool, link, token_hash).await
+    }
+
+    async fn get_share_link(
+        &self,
+        id: imgstow_domain::ShareLinkId,
+    ) -> AppResult<Option<imgstow_application::share::ShareLink>> {
+        crate::share::by_id(&self.pool, id).await
+    }
+
+    async fn share_link_by_hash(&self, token_hash: &str) -> AppResult<Option<imgstow_application::share::ShareLink>> {
+        crate::share::by_hash(&self.pool, token_hash).await
+    }
+
+    async fn share_links_of_album(&self, album: AlbumId) -> AppResult<Vec<imgstow_application::share::ShareLink>> {
+        crate::share::of_album(&self.pool, album).await
+    }
+
+    async fn share_links_of_library(
+        &self,
+        library: LibraryId,
+    ) -> AppResult<Vec<imgstow_application::share::ShareLink>> {
+        crate::share::of_library(&self.pool, library).await
+    }
+
+    async fn revoke_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
+        crate::share::revoke(&self.pool, id, at).await
+    }
+
+    async fn touch_share_link(&self, id: imgstow_domain::ShareLinkId, at: OffsetDateTime) -> AppResult<()> {
+        crate::share::touch(&self.pool, id, at).await
+    }
+
     async fn count_assets_in_library(&self, library: LibraryId, assets: &[AssetId]) -> AppResult<u64> {
         let mut total = 0;
         let mut distinct: Vec<String> = assets.iter().map(ToString::to_string).collect();

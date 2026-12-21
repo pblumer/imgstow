@@ -102,6 +102,7 @@ pub enum Resource {
     Upload(UploadId),
     Root(StorageRootId),
     Variant(EditVariantId),
+    ShareLink(imgstow_domain::ShareLinkId),
 }
 
 /// A member of a library, as members see the list.

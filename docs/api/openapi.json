@@ -455,6 +455,143 @@
         ]
       }
     },
+    "/api/v1/albums/{album_id}/share-links": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "The links of an album, newest first (without their tokens).",
+        "operationId": "album_links",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShareLink"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Makes a read-only link to an album. The token is in the answer only.",
+        "operationId": "create_link",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewShareLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedShareLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid validity, or an album folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many links for this album",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/assets/{asset_id}": {
       "get": {
         "tags": [
@@ -5277,6 +5414,62 @@
         ]
       }
     },
+    "/api/v1/libraries/{library_id}/share-links": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Every link of a library, newest first.",
+        "operationId": "library_links",
+        "parameters": [
+          {
+            "name": "library_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LibraryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ShareLink"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/libraries/{library_id}/similar": {
       "get": {
         "tags": [
@@ -6753,6 +6946,504 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/share-links/{share_link_id}": {
+      "delete": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Ends a link at once.",
+        "operationId": "revoke_link",
+        "parameters": [
+          {
+            "name": "share_link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ShareLinkId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLink"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/album": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "The shared album.",
+        "operationId": "shared_album",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedAlbum"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/assets/{asset_id}/download": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "The preview as a file to save, if the link allows it (no metadata).",
+        "operationId": "shared_download",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The link does not allow saving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/assets/{asset_id}/preview": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Preview of a shared medium (no metadata).",
+        "operationId": "shared_preview",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/assets/{asset_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Thumbnail of a shared medium (no metadata).",
+        "operationId": "shared_thumbnail",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/assets/{asset_id}/video-preview": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "State of a shared video's converted preview.",
+        "operationId": "shared_video_state",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPreviewState"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Starts converting a shared video's preview unless it is ready or running.",
+        "operationId": "shared_video_start",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPreviewState"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/assets/{asset_id}/video-preview/file": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "The converted preview of a shared video (WebM, no metadata) with ranges.",
+        "operationId": "shared_video_file",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AssetId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "video/webm": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/items": {
+      "get": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "The shared album's media in album order.",
+        "operationId": "shared_items",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200 (default 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "share": []
+          }
+        ]
+      }
+    },
+    "/api/v1/shared/session": {
+      "post": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Opens a link: checks its token and sets a cookie for the shared routes.",
+        "operationId": "open_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedAlbum"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, expired or revoked link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong links from this address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sharing"
+        ],
+        "summary": "Forgets the opened link in this browser.",
+        "operationId": "close_link",
+        "responses": {
+          "204": {
+            "description": "Closed"
           }
         }
       }
@@ -8816,6 +9507,26 @@
         },
         "additionalProperties": false
       },
+      "CreatedShareLink": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ShareLink"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "description": "Put it into the address as `/#share=<token>`; it is not kept."
+              }
+            }
+          }
+        ],
+        "description": "A new link with its token, shown only this once."
+      },
       "CropRect": {
         "type": "object",
         "description": "A rectangle in normalised coordinates (0 … 1) of the straightened frame.",
@@ -10819,6 +11530,28 @@
           }
         }
       },
+      "NewShareLink": {
+        "type": "object",
+        "description": "What a new link allows.",
+        "required": [
+          "expires_in_days"
+        ],
+        "properties": {
+          "allow_download": {
+            "type": "boolean"
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days until the link ends, 1 to 365.",
+            "minimum": 0
+          },
+          "show_location": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "OfflinePinRequest": {
         "type": "object",
         "description": "Pins or unpins media and albums for offline use.",
@@ -10953,6 +11686,19 @@
           "online",
           "offline"
         ]
+      },
+      "OpenLink": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link (`/#share=<token>`)."
+          }
+        },
+        "additionalProperties": false
       },
       "PasswordChange": {
         "type": "object",
@@ -11542,6 +12288,194 @@
           },
           "username": {
             "type": "string"
+          }
+        }
+      },
+      "ShareLink": {
+        "type": "object",
+        "description": "A share link as its library's administrators see it (never its token).",
+        "required": [
+          "id",
+          "album_id",
+          "library_id",
+          "created_at",
+          "expires_at",
+          "allow_download",
+          "show_location"
+        ],
+        "properties": {
+          "album_id": {
+            "$ref": "#/components/schemas/AlbumId"
+          },
+          "allow_download": {
+            "type": "boolean",
+            "description": "Visitors may save pictures (rendered, without metadata)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserId",
+                "description": "The account that made it; absent for the desktop or a removed account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ShareLinkId"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "library_id": {
+            "$ref": "#/components/schemas/LibraryId"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "show_location": {
+            "type": "boolean",
+            "description": "Visitors see where media were taken."
+          }
+        }
+      },
+      "ShareLinkId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Identifier of a share link of an album (ADR 0057)."
+      },
+      "SharedAlbum": {
+        "type": "object",
+        "description": "The shared album as a visitor sees it.",
+        "required": [
+          "name",
+          "count",
+          "allow_download",
+          "show_location",
+          "expires_at"
+        ],
+        "properties": {
+          "allow_download": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "show_location": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SharedItem": {
+        "type": "object",
+        "description": "One medium of a shared album, without file names or camera data.",
+        "required": [
+          "id",
+          "kind",
+          "capture_day"
+        ],
+        "properties": {
+          "capture_day": {
+            "type": "string",
+            "description": "Local capture day `YYYY-MM-DD`."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "edit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Changes with the shown edit; add it to picture URLs as `e`."
+          },
+          "gps_latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Only when the link shows locations."
+          },
+          "gps_longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/AssetId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MediaKind"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "SharedPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -12942,6 +13876,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "imgstow_session"
+      },
+      "share": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "imgstow_share"
       }
     }
   },
@@ -12953,6 +13892,10 @@
     {
       "name": "session",
       "description": "Sign-in with the access key (desktop) or an account (server), and the server's first administrator"
+    },
+    {
+      "name": "sharing",
+      "description": "Read-only album links for people without an account: managed by library administrators, opened by visitors"
     },
     {
       "name": "accounts",

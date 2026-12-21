@@ -16,7 +16,7 @@ pub use edit::{EditRecipe, MIN_CLIP_MS, RECIPE_VERSION, RecipeError, VideoEdit};
 pub use filter::{FilterError, ScanFilter};
 pub use ids::{
     AlbumId, AssetId, EditPresetId, EditVariantId, ExportId, ImportId, JobId, LibraryId, LocationId, SessionId,
-    SmartAlbumId, StorageRootId, TagId, TransferId, UploadId, UserId,
+    ShareLinkId, SmartAlbumId, StorageRootId, TagId, TransferId, UploadId, UserId,
 };
 pub use media::{MediaFormat, MediaKind};
 pub use organize::{AlbumName, AlbumNameError, Flag, MAX_ALBUM_DEPTH, MAX_RATING, TagError, TagPath};

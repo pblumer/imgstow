@@ -1909,7 +1909,7 @@ pub async fn preview(
 }
 
 /// Serves a cached JPEG derivative with a content-derived validator.
-async fn serve_derivative(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResult<Response> {
+pub(crate) async fn serve_derivative(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResult<Response> {
     // The cache file name is "<sha256>-<edge>.jpg": a content-derived validator.
     let etag = path
         .file_stem()
@@ -2004,7 +2004,7 @@ pub async fn video(
 }
 
 /// Streams a video file with byte ranges so the player can seek.
-async fn stream_video(
+pub(crate) async fn stream_video(
     video: imgstow_application::thumbnails::PlayableVideo,
     headers: &HeaderMap,
 ) -> ApiResult<Response> {

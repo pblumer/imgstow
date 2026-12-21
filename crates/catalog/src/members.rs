@@ -27,6 +27,7 @@ pub async fn library_of(pool: &SqlitePool, resource: Resource) -> AppResult<Opti
             "SELECT a.library_id FROM edit_variants v JOIN assets a ON a.id = v.asset_id WHERE v.id = ?1",
             id.to_string(),
         ),
+        Resource::ShareLink(id) => ("SELECT library_id FROM share_links WHERE id = ?1", id.to_string()),
         Resource::Upload(_) => {
             return Err(AppError::Internal("uploads are resolved by the application".into()));
         }

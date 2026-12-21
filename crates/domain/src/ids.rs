@@ -81,6 +81,7 @@ id_type!(EditVariantId, "Identifier of an edit variant of an asset.");
 id_type!(EditPresetId, "Identifier of an edit preset.");
 id_type!(UserId, "Identifier of a server account (ADR 0054).");
 id_type!(SessionId, "Identifier of a signed-in session of an account (ADR 0054).");
+id_type!(ShareLinkId, "Identifier of a share link of an album (ADR 0057).");
 
 #[cfg(test)]
 mod tests {

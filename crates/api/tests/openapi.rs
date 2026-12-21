@@ -26,7 +26,12 @@ fn committed_openapi_document_matches_the_code() {
 #[test]
 fn every_protected_operation_declares_the_session_scheme() {
     let doc = serde_json::to_value(ApiDoc::openapi()).unwrap();
-    let public = ["/api/v1/health", "/api/v1/session", "/api/v1/setup"];
+    let public = [
+        "/api/v1/health",
+        "/api/v1/session",
+        "/api/v1/setup",
+        "/api/v1/shared/session",
+    ];
     for (path, item) in doc["paths"].as_object().unwrap() {
         for (method, op) in item.as_object().unwrap() {
             let secured = op.get("security").is_some();
@@ -47,7 +52,11 @@ fn every_protected_operation_has_an_access_rule() {
     let mut documented = Vec::new();
     for (path, item) in doc["paths"].as_object().unwrap() {
         for (method, op) in item.as_object().unwrap() {
-            if op.get("security").is_none() {
+            // Visitors of share links have no session and no rules (ADR 0057).
+            let signed_in = op["security"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|r| r.get("session").is_some()));
+            if !signed_in {
                 continue;
             }
             let method = method.to_uppercase();

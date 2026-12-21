@@ -10,6 +10,7 @@ import {
   isActive,
   mergeJobs,
   setupTokenFromHash,
+  shareTokenFromHash,
   upsertJob,
   type TimelineQuery,
 } from './api';
@@ -51,9 +52,13 @@ import type {
   TimelineOrder,
   Import,
   ImportLayout,
+  SharedAlbum,
 } from './api-types';
 import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
+
+/** Marks a tab that opened a share link, so a reload shows the album. */
+const SHARED_KEY = 'imgstow.shared';
 import { DEFAULTS, STORAGE_KEY, parseSettings, type Settings } from './settings';
 import { albumConflict, planMove, type Placed } from './albums';
 import { smartConflict } from './smart';
@@ -86,7 +91,7 @@ export interface PendingChange {
   items: AssetVersion[];
 }
 
-export type Phase = 'loading' | 'unreachable' | 'signin' | 'setup' | 'onboarding' | 'ready';
+export type Phase = 'loading' | 'unreachable' | 'signin' | 'setup' | 'onboarding' | 'ready' | 'shared';
 
 /** Items per page; pages are aligned to multiples of PAGE. */
 const PAGE = 200;
@@ -114,6 +119,9 @@ export class AppState {
   readonly api = new Api();
 
   phase = $state<Phase>('loading');
+  /** The album a visitor opened with a share link. */
+  sharedAlbum = $state<SharedAlbum | null>(null);
+  sharedError = $state<string | null>(null);
   /** How this host signs people in: the desktop's access key or accounts (server). */
   signInMethod = $state<SignInMethod>('access_key');
   /** The signed-in account (server only). */
@@ -250,6 +258,7 @@ export class AppState {
   async start(): Promise<void> {
     this.phase = 'loading';
     try {
+      if (await this.openSharedLink()) return;
       const setup = setupTokenFromHash(location.hash);
       if (setup) {
         // Like the key: out of the address bar and history at once.
@@ -277,6 +286,38 @@ export class AppState {
     } catch (err) {
       this.phase = err instanceof ApiError && err.code === 'network' ? 'unreachable' : 'signin';
     }
+  }
+
+  /** A visitor with a share link (ADR 0057): the album instead of the app.
+   * The token leaves the address bar at once; the server keeps it in a
+   * cookie for the shared routes, so a reload of this tab still works. */
+  async openSharedLink(): Promise<boolean> {
+    const token = shareTokenFromHash(location.hash);
+    if (token) {
+      history.replaceState(null, '', location.pathname + location.search);
+      try {
+        this.sharedAlbum = await this.api.openShare(token);
+        sessionStorage.setItem(SHARED_KEY, '1');
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'network') throw err;
+        this.sharedAlbum = null;
+        this.sharedError = this.describeError(err);
+      }
+      this.phase = 'shared';
+      return true;
+    }
+    if (sessionStorage.getItem(SHARED_KEY) !== '1') return false;
+    try {
+      this.sharedAlbum = await this.api.sharedAlbum();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'network') throw err;
+      // Revoked, expired or closed: say so instead of showing a sign-in.
+      sessionStorage.removeItem(SHARED_KEY);
+      this.sharedAlbum = null;
+      this.sharedError = this.describeError(err);
+    }
+    this.phase = 'shared';
+    return true;
   }
 
   /** Returns an error text, or null on success. */

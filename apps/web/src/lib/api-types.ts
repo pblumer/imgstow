@@ -468,6 +468,16 @@ export type CreateUpload = {
 };
 
 /**
+ * A new link with its token, shown only this once.
+ */
+export type CreatedShareLink = ShareLink & {
+  /**
+   * Put it into the address as `/#share=<token>`; it is not kept.
+   */
+  token: string;
+};
+
+/**
  * A rectangle in normalised coordinates (0 … 1) of the straightened frame.
  */
 export type CropRect = {
@@ -1325,6 +1335,18 @@ export type NewAccount = {
 };
 
 /**
+ * What a new link allows.
+ */
+export type NewShareLink = {
+  allow_download?: boolean | null;
+  /**
+   * Days until the link ends, 1 to 365.
+   */
+  expires_in_days: number;
+  show_location?: boolean | null;
+};
+
+/**
  * Pins or unpins media and albums for offline use.
  */
 export type OfflinePinRequest = {
@@ -1394,6 +1416,13 @@ export type OfflineStatus = {
  * Whether an original can be read now.
  */
 export type OnlineRule = "online" | "offline";
+
+export type OpenLink = {
+  /**
+   * The token from the link (`/#share=<token>`).
+   */
+  token: string;
+};
 
 export type PasswordChange = {
   current_password: string;
@@ -1683,6 +1712,73 @@ export type SetupRequest = {
    */
   setup_token: string;
   username: string;
+};
+
+/**
+ * A share link as its library's administrators see it (never its token).
+ */
+export type ShareLink = {
+  album_id: AlbumId;
+  /**
+   * Visitors may save pictures (rendered, without metadata).
+   */
+  allow_download: boolean;
+  created_at: string;
+  created_by?: UserId | null;
+  expires_at: string;
+  id: ShareLinkId;
+  last_used_at?: string | null;
+  library_id: LibraryId;
+  revoked_at?: string | null;
+  /**
+   * Visitors see where media were taken.
+   */
+  show_location: boolean;
+};
+
+/**
+ * Identifier of a share link of an album (ADR 0057).
+ */
+export type ShareLinkId = string;
+
+/**
+ * The shared album as a visitor sees it.
+ */
+export type SharedAlbum = {
+  allow_download: boolean;
+  count: number;
+  expires_at: string;
+  name: string;
+  show_location: boolean;
+};
+
+/**
+ * One medium of a shared album, without file names or camera data.
+ */
+export type SharedItem = {
+  /**
+   * Local capture day `YYYY-MM-DD`.
+   */
+  capture_day: string;
+  duration_ms?: number | null;
+  /**
+   * Changes with the shown edit; add it to picture URLs as `e`.
+   */
+  edit?: string | null;
+  /**
+   * Only when the link shows locations.
+   */
+  gps_latitude?: number | null;
+  gps_longitude?: number | null;
+  height?: number | null;
+  id: AssetId;
+  kind: MediaKind;
+  width?: number | null;
+};
+
+export type SharedPage = {
+  items: SharedItem[];
+  next_cursor?: string | null;
 };
 
 /**
