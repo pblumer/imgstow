@@ -3793,7 +3793,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). `albums`: albums or their media changed; reload albums and album views. `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
+            "description": "Server-sent events. `job`: a job of this library was created, made progress or finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). `albums`: albums or their media changed; reload albums and album views. `library`: settings, members or roles changed; reload the libraries. `resync`: events were missed; reload jobs and assets. A comment line is sent every 15 s to keep the connection open.",
             "content": {
               "text/event-stream": {
                 "schema": {

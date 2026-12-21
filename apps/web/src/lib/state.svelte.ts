@@ -1656,7 +1656,9 @@ export class AppState {
       for (const id of result.missing) this.selection.delete(id);
       if (result.conflicts.length > 0) this.conflict = { change, items: result.conflicts };
       if (result.missing.length > 0) this.error = this.tp('change.missing', result.missing.length);
-      await this.afterAssetsChanged([...result.updated.map((v) => v.id)]);
+      // Conflicting media show their current state, so the choice to apply
+      // anyway is made on what is really there (ADR 0060).
+      await this.afterAssetsChanged([...result.updated, ...result.conflicts].map((v) => v.id));
     } catch (err) {
       this.error = this.describeError(err);
     }
@@ -1916,6 +1918,10 @@ export class AppState {
         void this.afterAlbumsChanged();
       }, 300);
     });
+    // Settings, members or roles changed: the role may be another now (ADR 0060).
+    source.addEventListener('library', () => {
+      if (library === this.libraryId) void this.refreshLibraries().catch(() => undefined);
+    });
     source.addEventListener('open', () => {
       if (interrupted) void this.poll();
       interrupted = false;
@@ -1923,10 +1929,12 @@ export class AppState {
     source.addEventListener('error', () => {
       interrupted = true;
       if (source.readyState === EventSource.CLOSED && this.events === source) {
-        // Not retried by the browser (e.g. signed out or server gone): poll,
-        // which also detects an expired session.
+        // Not retried by the browser (signed out, removed from the library or
+        // server gone): poll, which also detects an expired session, and
+        // read the libraries again in case this one is no longer ours.
         this.events = null;
         this.schedulePoll();
+        void this.refreshLibraries().catch(() => undefined);
       }
     });
     this.events = source;

@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use futures_util::Stream;
 use imgstow_application::FolderPolicy;
+use imgstow_application::access::{Permission, Resource};
 use imgstow_application::apply_export::{ApplyExportSummary, ApplyMode};
 use imgstow_application::events::{AppEvent, Delivery};
 use imgstow_application::metrics::MetricsReport;
@@ -648,6 +649,7 @@ pub async fn list_jobs(
          description = "Server-sent events. `job`: a job of this library was created, made progress or \
 finished (data: the job). `assets`: ratings, flags or tags of media changed (data: `{\"ids\": [...]}`). \
 `albums`: albums or their media changed; reload albums and album views. \
+`library`: settings, members or roles changed; reload the libraries. \
 `resync`: events were missed; reload jobs and assets. A comment line is \
 sent every 15 s to keep the connection open."),
         (status = 404, body = ErrorBody)),
@@ -661,13 +663,23 @@ pub async fn library_events(
     Sse<impl Stream<Item = Result<Event, Infallible>>>,
 )> {
     let events = state.app.subscribe(library).await?;
-    // The session is checked again before every event: signing out (or the idle
-    // timeout) ends the stream instead of leaking further progress.
+    // Session and membership are checked again before every event: signing
+    // out, the idle timeout, a disabled account or leaving the library ends
+    // the stream instead of leaking further changes (ADR 0060).
     let token = session_token(&headers).ok_or_else(ApiError::unauthenticated)?;
     let sessions = state.sessions.clone();
-    let stream = futures_util::stream::unfold((events, sessions, token), |(mut events, sessions, token)| async move {
+    let app = state.app.clone();
+    let watch = (events, sessions, app, token);
+    let stream = futures_util::stream::unfold(watch, move |(mut events, sessions, app, token)| async move {
         let delivery = events.next().await?;
-        if !matches!(sessions.identify(&token).await, Ok(Some(_))) {
+        let Ok(Some(identity)) = sessions.identify(&token).await else {
+            return None;
+        };
+        if app
+            .authorize(identity.actor, Resource::Library(library), Permission::View)
+            .await
+            .is_err()
+        {
             return None;
         }
         let event = match delivery {
@@ -675,12 +687,13 @@ pub async fn library_events(
                 .event("job")
                 .data(serde_json::to_string(&job).unwrap_or_default()),
             Delivery::Event(AppEvent::Albums { .. }) => Event::default().event("albums").data("{}"),
+            Delivery::Event(AppEvent::Library { .. }) => Event::default().event("library").data("{}"),
             Delivery::Event(AppEvent::Assets { ids, .. }) => Event::default()
                 .event("assets")
                 .data(serde_json::json!({ "ids": ids }).to_string()),
             Delivery::Missed => Event::default().event("resync").data("{}"),
         };
-        Some((Ok(event), (events, sessions, token)))
+        Some((Ok(event), (events, sessions, app, token)))
     });
     let sse = Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15)));
     // Like every API response: never stored (axum's default for SSE is no-cache).
