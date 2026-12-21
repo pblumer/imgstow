@@ -1,12 +1,11 @@
 //! Metadata exports (LIB-04.4): their records, and the media of a library read
 //! in id order with tags, albums and locations, one page per query.
 
-use crate::convert::*;
+use super::convert::*;
+use super::{DbRow, Pool};
 use imgstow_application::model::*;
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AlbumId, AssetId, CaptureTimeSource, ExportId, Flag, LibraryId, MediaFormat, MediaKind};
-use sqlx::SqlitePool;
-use sqlx::sqlite::SqliteRow;
 
 macro_rules! export_columns {
     () => {
@@ -15,7 +14,7 @@ macro_rules! export_columns {
     };
 }
 
-fn export_from_row(row: &SqliteRow) -> AppResult<Export> {
+fn export_from_row(row: &DbRow) -> AppResult<Export> {
     let c = |column: &str| -> AppResult<u64> { ucount(column, get(row, column)?) };
     Ok(Export {
         id: get_id(row, "id")?,
@@ -38,11 +37,11 @@ fn export_from_row(row: &SqliteRow) -> AppResult<Export> {
     })
 }
 
-pub async fn insert(pool: &SqlitePool, export: &Export) -> AppResult<()> {
+pub async fn insert(pool: &Pool, export: &Export) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO exports (id, library_id, job_id, parent, folder, status, include_trashed, include_originals,
                               assets, files, bytes, message, created_at, finished_at, kind)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL, ?14)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULL, $14)",
     )
     .bind(export.id.to_string())
     .bind(export.library_id.to_string())
@@ -64,8 +63,8 @@ pub async fn insert(pool: &SqlitePool, export: &Export) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn get_one(pool: &SqlitePool, id: ExportId) -> AppResult<Option<Export>> {
-    sqlx::query(concat!("SELECT ", export_columns!(), " FROM exports WHERE id = ?1"))
+pub async fn get_one(pool: &Pool, id: ExportId) -> AppResult<Option<Export>> {
+    sqlx::query(concat!("SELECT ", export_columns!(), " FROM exports WHERE id = $1"))
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -75,11 +74,11 @@ pub async fn get_one(pool: &SqlitePool, id: ExportId) -> AppResult<Option<Export
         .transpose()
 }
 
-pub async fn list(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResult<Vec<Export>> {
+pub async fn list(pool: &Pool, library: LibraryId, limit: u32) -> AppResult<Vec<Export>> {
     sqlx::query(concat!(
         "SELECT ",
         export_columns!(),
-        " FROM exports WHERE library_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"
+        " FROM exports WHERE library_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2"
     ))
     .bind(library.to_string())
     .bind(i64::from(limit))
@@ -91,11 +90,11 @@ pub async fn list(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResul
     .collect()
 }
 
-pub async fn with_status(pool: &SqlitePool, status: ExportStatus) -> AppResult<Vec<Export>> {
+pub async fn with_status(pool: &Pool, status: ExportStatus) -> AppResult<Vec<Export>> {
     sqlx::query(concat!(
         "SELECT ",
         export_columns!(),
-        " FROM exports WHERE status = ?1 ORDER BY id"
+        " FROM exports WHERE status = $1 ORDER BY id"
     ))
     .bind(status.as_str())
     .fetch_all(pool)
@@ -106,12 +105,12 @@ pub async fn with_status(pool: &SqlitePool, status: ExportStatus) -> AppResult<V
     .collect()
 }
 
-pub async fn update(pool: &SqlitePool, export: &Export) -> AppResult<()> {
+pub async fn update(pool: &Pool, export: &Export) -> AppResult<()> {
     let done = export.status != ExportStatus::Running;
     let result = sqlx::query(
-        "UPDATE exports SET status = ?2, folder = ?3, assets = ?4, files = ?5, bytes = ?6, message = ?7,
-                finished_at = CASE WHEN ?8 THEN ?9 ELSE NULL END
-          WHERE id = ?1",
+        "UPDATE exports SET status = $2, folder = $3, assets = $4, files = $5, bytes = $6, message = $7,
+                finished_at = CASE WHEN $8 THEN $9 ELSE NULL END
+          WHERE id = $1",
     )
     .bind(export.id.to_string())
     .bind(export.status.as_str())
@@ -131,8 +130,8 @@ pub async fn update(pool: &SqlitePool, export: &Export) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn count_assets(pool: &SqlitePool, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assets WHERE library_id = ?1 AND (?2 OR trashed_at IS NULL)")
+pub async fn count_assets(pool: &Pool, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assets WHERE library_id = $1 AND ($2 OR trashed_at IS NULL)")
         .bind(library.to_string())
         .bind(include_trashed)
         .fetch_one(pool)
@@ -142,7 +141,7 @@ pub async fn count_assets(pool: &SqlitePool, library: LibraryId, include_trashed
 }
 
 pub async fn assets(
-    pool: &SqlitePool,
+    pool: &Pool,
     library: LibraryId,
     include_trashed: bool,
     after: Option<AssetId>,
@@ -164,8 +163,8 @@ pub async fn assets(
                       FROM asset_locations l WHERE l.asset_id = a.id ORDER BY l.storage_root_id, l.relative_path))
                    AS locations_json
            FROM assets a
-          WHERE a.library_id = ?1 AND (?2 OR a.trashed_at IS NULL) AND (?3 IS NULL OR a.id > ?3)
-          ORDER BY a.id LIMIT ?4",
+          WHERE a.library_id = $1 AND ($2 OR a.trashed_at IS NULL) AND ($3 IS NULL OR a.id > $3)
+          ORDER BY a.id LIMIT $4",
     )
     .bind(library.to_string())
     .bind(include_trashed)
@@ -177,12 +176,12 @@ pub async fn assets(
     rows.iter().map(asset_from_row).collect()
 }
 
-fn json<T: serde::de::DeserializeOwned>(row: &SqliteRow, column: &str) -> AppResult<T> {
+fn json<T: serde::de::DeserializeOwned>(row: &DbRow, column: &str) -> AppResult<T> {
     let text: String = get(row, column)?;
     serde_json::from_str(&text).map_err(|_| corrupt(column, text))
 }
 
-fn asset_from_row(row: &SqliteRow) -> AppResult<ExportAssetRow> {
+fn asset_from_row(row: &DbRow) -> AppResult<ExportAssetRow> {
     let albums: Vec<String> = json(row, "albums_json")?;
     Ok(ExportAssetRow {
         id: get_id(row, "id")?,
@@ -220,10 +219,10 @@ fn asset_from_row(row: &SqliteRow) -> AppResult<ExportAssetRow> {
 
 /// Organisation of every asset of a library, read in four queries (applying
 /// an export; ADR 0022).
-pub async fn organisation_snapshot(pool: &SqlitePool, library: LibraryId) -> AppResult<OrganisationSnapshot> {
+pub async fn organisation_snapshot(pool: &Pool, library: LibraryId) -> AppResult<OrganisationSnapshot> {
     let lib = library.to_string();
     let mut snapshot = OrganisationSnapshot::default();
-    let rows = sqlx::query("SELECT id, revision, rating, favorite, flag FROM assets WHERE library_id = ?1")
+    let rows = sqlx::query("SELECT id, revision, rating, favorite, flag FROM assets WHERE library_id = $1")
         .bind(&lib)
         .fetch_all(pool)
         .await
@@ -240,7 +239,7 @@ pub async fn organisation_snapshot(pool: &SqlitePool, library: LibraryId) -> App
         );
     }
     let rows = sqlx::query(
-        "SELECT at.asset_id, t.path FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE t.library_id = ?1",
+        "SELECT at.asset_id, t.path FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE t.library_id = $1",
     )
     .bind(&lib)
     .fetch_all(pool)
@@ -252,7 +251,7 @@ pub async fn organisation_snapshot(pool: &SqlitePool, library: LibraryId) -> App
     }
     let rows = sqlx::query(
         "SELECT DISTINCT l.content_sha256, l.asset_id FROM asset_locations l JOIN assets a ON a.id = l.asset_id
-          WHERE a.library_id = ?1",
+          WHERE a.library_id = $1",
     )
     .bind(&lib)
     .fetch_all(pool)
@@ -267,7 +266,7 @@ pub async fn organisation_snapshot(pool: &SqlitePool, library: LibraryId) -> App
             .push(id);
     }
     let rows = sqlx::query(
-        "SELECT i.album_id, i.asset_id FROM album_items i JOIN albums b ON b.id = i.album_id WHERE b.library_id = ?1",
+        "SELECT i.album_id, i.asset_id FROM album_items i JOIN albums b ON b.id = i.album_id WHERE b.library_id = $1",
     )
     .bind(&lib)
     .fetch_all(pool)

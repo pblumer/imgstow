@@ -3,14 +3,14 @@
 //! change in the same transaction, so a crash leaves either the old or the new
 //! state, never a medium without its journal record.
 
-use crate::convert::*;
-use crate::repo::insert_asset_rows;
+use super::convert::*;
+use super::repo::insert_asset_rows;
+use super::{Db, DbRow, Pool};
 use imgstow_application::model::*;
 use imgstow_application::takeout::{SidecarMatch, TakeoutEffect, TakeoutItem, TakeoutSummary};
 use imgstow_application::{AppError, AppResult};
 use imgstow_domain::{AssetId, ImportId, JobId, LibraryId, MediaFormat, MediaKind, RelativeMediaPath, StorageRootId};
-use sqlx::sqlite::SqliteRow;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::QueryBuilder;
 
 /// Columns of `imports` read by [`import_from_row`]; a macro, so that queries
 /// stay static strings (`concat!`).
@@ -21,7 +21,7 @@ macro_rules! import_columns {
     };
 }
 
-fn import_from_row(row: &SqliteRow) -> AppResult<Import> {
+fn import_from_row(row: &DbRow) -> AppResult<Import> {
     let source_kind = get_enum(row, "source_kind", ImportSourceKind::parse)?;
     let takeout = (source_kind == ImportSourceKind::Takeout)
         .then(|| -> AppResult<TakeoutSummary> {
@@ -60,13 +60,13 @@ fn import_from_row(row: &SqliteRow) -> AppResult<Import> {
     })
 }
 
-pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
+pub async fn insert(pool: &Pool, import: &Import) -> AppResult<()> {
     let now = now();
     sqlx::query(
         "INSERT INTO imports (id, library_id, target_root_id, source, layout, status, plan_job_id, copy_job_id,
                               message, created_at, updated_at, source_kind, media_root, extract_dir, archives,
                               export_manifest, export_library)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(import.id.to_string())
     .bind(import.library_id.to_string())
@@ -91,8 +91,8 @@ pub async fn insert(pool: &SqlitePool, import: &Import) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn get_import(pool: &SqlitePool, id: ImportId) -> AppResult<Option<Import>> {
-    let row = sqlx::query(concat!("SELECT ", import_columns!(), " FROM imports WHERE id = ?1"))
+pub async fn get_import(pool: &Pool, id: ImportId) -> AppResult<Option<Import>> {
+    let row = sqlx::query(concat!("SELECT ", import_columns!(), " FROM imports WHERE id = $1"))
         .bind(id.to_string())
         .fetch_optional(pool)
         .await
@@ -104,11 +104,11 @@ pub async fn get_import(pool: &SqlitePool, id: ImportId) -> AppResult<Option<Imp
     Ok(Some(import))
 }
 
-pub async fn list(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResult<Vec<Import>> {
+pub async fn list(pool: &Pool, library: LibraryId, limit: u32) -> AppResult<Vec<Import>> {
     let rows = sqlx::query(concat!(
         "SELECT ",
         import_columns!(),
-        " FROM imports WHERE library_id = ?1 AND status <> 'discarded' ORDER BY created_at DESC, id DESC LIMIT ?2"
+        " FROM imports WHERE library_id = $1 AND status <> 'discarded' ORDER BY created_at DESC, id DESC LIMIT $2"
     ))
     .bind(library.to_string())
     .bind(i64::from(limit))
@@ -125,12 +125,11 @@ pub async fn list(pool: &SqlitePool, library: LibraryId, limit: u32) -> AppResul
     Ok(imports)
 }
 
-pub async fn with_status(pool: &SqlitePool, status: &[ImportStatus]) -> AppResult<Vec<Import>> {
+pub async fn with_status(pool: &Pool, status: &[ImportStatus]) -> AppResult<Vec<Import>> {
     if status.is_empty() {
         return Ok(Vec::new());
     }
-    let mut query =
-        QueryBuilder::<Sqlite>::new(concat!("SELECT ", import_columns!(), " FROM imports WHERE status IN ("));
+    let mut query = QueryBuilder::<Db>::new(concat!("SELECT ", import_columns!(), " FROM imports WHERE status IN ("));
     let mut list = query.separated(", ");
     for s in status {
         list.push_bind(s.as_str());
@@ -141,7 +140,7 @@ pub async fn with_status(pool: &SqlitePool, status: &[ImportStatus]) -> AppResul
 }
 
 pub async fn set_status(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: ImportId,
     status: ImportStatus,
     plan_job: Option<JobId>,
@@ -150,9 +149,9 @@ pub async fn set_status(
 ) -> AppResult<()> {
     let changed = sqlx::query(
         "UPDATE imports
-            SET status = ?2, plan_job_id = COALESCE(?3, plan_job_id), copy_job_id = COALESCE(?4, copy_job_id),
-                message = ?5, updated_at = ?6
-          WHERE id = ?1",
+            SET status = $2, plan_job_id = COALESCE($3, plan_job_id), copy_job_id = COALESCE($4, copy_job_id),
+                message = $5, updated_at = $6
+          WHERE id = $1",
     )
     .bind(id.to_string())
     .bind(status.as_str())
@@ -170,8 +169,8 @@ pub async fn set_status(
     Ok(())
 }
 
-pub async fn clear_items(pool: &SqlitePool, id: ImportId) -> AppResult<()> {
-    sqlx::query("DELETE FROM import_items WHERE import_id = ?1")
+pub async fn clear_items(pool: &Pool, id: ImportId) -> AppResult<()> {
+    sqlx::query("DELETE FROM import_items WHERE import_id = $1")
         .bind(id.to_string())
         .execute(pool)
         .await
@@ -179,9 +178,9 @@ pub async fn clear_items(pool: &SqlitePool, id: ImportId) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn insert_items(pool: &SqlitePool, id: ImportId, items: &[NewImportItem]) -> AppResult<()> {
+pub async fn insert_items(pool: &Pool, id: ImportId, items: &[NewImportItem]) -> AppResult<()> {
     let id = id.to_string();
-    let mut tx = crate::convert::write_tx(pool).await?;
+    let mut tx = super::convert::write_tx(pool).await?;
     for item in items {
         let state = match item.action {
             ImportAction::Copy => ImportItemState::Planned,
@@ -191,7 +190,7 @@ pub async fn insert_items(pool: &SqlitePool, id: ImportId, items: &[NewImportIte
             "INSERT INTO import_items
                (import_id, seq, id, source_path, format, size_bytes, modified_at_ns, sha256, capture_local, action,
                 duplicate_of, target_path, target_key, renamed, state, message, sidecar_path)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(&id)
         .bind(count(item.seq))
@@ -222,7 +221,7 @@ fn parse_path(column: &str, value: String) -> AppResult<RelativeMediaPath> {
     RelativeMediaPath::new(value.clone()).map_err(|_| corrupt(column, value))
 }
 
-fn item_from_row(row: &SqliteRow) -> AppResult<ImportItem> {
+fn item_from_row(row: &DbRow) -> AppResult<ImportItem> {
     Ok(ImportItem {
         seq: ucount("seq", get(row, "seq")?)?,
         source_path: get(row, "source_path")?,
@@ -240,7 +239,7 @@ fn item_from_row(row: &SqliteRow) -> AppResult<ImportItem> {
 }
 
 pub async fn list_items(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: ImportId,
     action: Option<ImportAction>,
     after: Option<u64>,
@@ -250,8 +249,8 @@ pub async fn list_items(
         "SELECT seq, source_path, format, size_bytes, capture_local, action, duplicate_of, target_path, renamed,
                 state, message, asset_id
            FROM import_items
-          WHERE import_id = ?1 AND (?2 IS NULL OR action = ?2) AND seq > ?3
-          ORDER BY seq LIMIT ?4",
+          WHERE import_id = $1 AND ($2 IS NULL OR action = $2) AND seq > $3
+          ORDER BY seq LIMIT $4",
     )
     .bind(id.to_string())
     .bind(action.map(ImportAction::as_str))
@@ -263,17 +262,12 @@ pub async fn list_items(
     rows.iter().map(item_from_row).collect()
 }
 
-pub async fn pending_items(
-    pool: &SqlitePool,
-    id: ImportId,
-    after: Option<u64>,
-    limit: u32,
-) -> AppResult<Vec<JournalItem>> {
+pub async fn pending_items(pool: &Pool, id: ImportId, after: Option<u64>, limit: u32) -> AppResult<Vec<JournalItem>> {
     let rows = sqlx::query(
         "SELECT seq, id, source_path, format, size_bytes, sha256, target_path, state, sidecar_path
            FROM import_items
-          WHERE import_id = ?1 AND action = 'copy' AND state IN ('planned', 'staged', 'published') AND seq > ?2
-          ORDER BY seq LIMIT ?3",
+          WHERE import_id = $1 AND action = 'copy' AND state IN ('planned', 'staged', 'published') AND seq > $2
+          ORDER BY seq LIMIT $3",
     )
     .bind(id.to_string())
     .bind(after.map_or(-1, count))
@@ -302,13 +296,13 @@ pub async fn pending_items(
 }
 
 pub async fn set_item_state(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: ImportId,
     seq: u64,
     state: ImportItemState,
     message: Option<&str>,
 ) -> AppResult<()> {
-    sqlx::query("UPDATE import_items SET state = ?3, message = ?4 WHERE import_id = ?1 AND seq = ?2")
+    sqlx::query("UPDATE import_items SET state = $3, message = $4 WHERE import_id = $1 AND seq = $2")
         .bind(id.to_string())
         .bind(count(seq))
         .bind(state.as_str())
@@ -319,10 +313,10 @@ pub async fn set_item_state(
     Ok(())
 }
 
-pub async fn retarget(pool: &SqlitePool, id: ImportId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
+pub async fn retarget(pool: &Pool, id: ImportId, seq: u64, target: &RelativeMediaPath) -> AppResult<()> {
     sqlx::query(
-        "UPDATE import_items SET target_path = ?3, target_key = ?4, renamed = 1
-          WHERE import_id = ?1 AND seq = ?2 AND state = 'planned'",
+        "UPDATE import_items SET target_path = $3, target_key = $4, renamed = TRUE
+          WHERE import_id = $1 AND seq = $2 AND state = 'planned'",
     )
     .bind(id.to_string())
     .bind(count(seq))
@@ -334,10 +328,10 @@ pub async fn retarget(pool: &SqlitePool, id: ImportId, seq: u64, target: &Relati
     Ok(())
 }
 
-pub async fn skip(pool: &SqlitePool, id: ImportId, seq: u64, duplicate_of: AssetId) -> AppResult<()> {
+pub async fn skip(pool: &Pool, id: ImportId, seq: u64, duplicate_of: AssetId) -> AppResult<()> {
     sqlx::query(
-        "UPDATE import_items SET action = 'duplicate', duplicate_of = ?3, state = 'skipped'
-          WHERE import_id = ?1 AND seq = ?2 AND state = 'planned'",
+        "UPDATE import_items SET action = 'duplicate', duplicate_of = $3, state = 'skipped'
+          WHERE import_id = $1 AND seq = $2 AND state = 'planned'",
     )
     .bind(id.to_string())
     .bind(count(seq))
@@ -349,17 +343,17 @@ pub async fn skip(pool: &SqlitePool, id: ImportId, seq: u64, duplicate_of: Asset
 }
 
 pub async fn commit_item(
-    pool: &SqlitePool,
+    pool: &Pool,
     id: ImportId,
     seq: u64,
     asset: &NewAsset,
     location: &NewLocation,
     job: JobId,
 ) -> AppResult<()> {
-    let mut tx = crate::convert::write_tx(pool).await?;
+    let mut tx = super::convert::write_tx(pool).await?;
     let changed = sqlx::query(
-        "UPDATE import_items SET state = 'committed', asset_id = ?3, message = NULL
-          WHERE import_id = ?1 AND seq = ?2 AND state = 'published'",
+        "UPDATE import_items SET state = 'committed', asset_id = $3, message = NULL
+          WHERE import_id = $1 AND seq = $2 AND state = 'published'",
     )
     .bind(id.to_string())
     .bind(count(seq))
@@ -378,11 +372,11 @@ pub async fn commit_item(
     Ok(())
 }
 
-pub async fn summary(pool: &SqlitePool, id: ImportId) -> AppResult<ImportSummary> {
+pub async fn summary(pool: &Pool, id: ImportId) -> AppResult<ImportSummary> {
     let id = id.to_string();
     let rows: Vec<(String, String, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT format, action, state, renamed, COUNT(*), COALESCE(SUM(size_bytes), 0)
-           FROM import_items WHERE import_id = ?1
+           FROM import_items WHERE import_id = $1
           GROUP BY format, action, state, renamed",
     )
     .bind(&id)
@@ -432,7 +426,7 @@ pub async fn summary(pool: &SqlitePool, id: ImportId) -> AppResult<ImportSummary
     });
     s.formats = formats;
     let sidecars: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM import_items WHERE import_id = ?1 AND action = 'copy' AND sidecar_path IS NOT NULL",
+        "SELECT COUNT(*) FROM import_items WHERE import_id = $1 AND action = 'copy' AND sidecar_path IS NOT NULL",
     )
     .bind(&id)
     .fetch_one(pool)
@@ -442,10 +436,10 @@ pub async fn summary(pool: &SqlitePool, id: ImportId) -> AppResult<ImportSummary
     Ok(s)
 }
 
-pub async fn asset_with_content(pool: &SqlitePool, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>> {
+pub async fn asset_with_content(pool: &Pool, library: LibraryId, sha256: &str) -> AppResult<Option<AssetId>> {
     let id: Option<String> = sqlx::query_scalar(
         "SELECT a.id FROM asset_locations l JOIN assets a ON a.id = l.asset_id
-          WHERE l.content_sha256 = ?1 AND a.library_id = ?2
+          WHERE l.content_sha256 = $1 AND a.library_id = $2
           ORDER BY a.trashed_at IS NOT NULL, a.id LIMIT 1",
     )
     .bind(sha256)
@@ -458,21 +452,21 @@ pub async fn asset_with_content(pool: &SqlitePool, library: LibraryId, sha256: &
 }
 
 pub async fn target_taken(
-    pool: &SqlitePool,
+    pool: &Pool,
     root: StorageRootId,
     path: &RelativeMediaPath,
     except: Option<ImportId>,
 ) -> AppResult<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM asset_locations WHERE storage_root_id = ?1 AND collision_key = ?2)
+        "SELECT EXISTS (SELECT 1 FROM asset_locations WHERE storage_root_id = $1 AND collision_key = $2)
              OR EXISTS (SELECT 1 FROM import_items i JOIN imports m ON m.id = i.import_id
-                         WHERE i.target_key = ?2 AND i.action = 'copy'
+                         WHERE i.target_key = $2 AND i.action = 'copy'
                            AND i.state IN ('planned', 'staged', 'published')
-                           AND m.target_root_id = ?1 AND m.status <> 'discarded'
-                           AND (?3 IS NULL OR m.id <> ?3))
+                           AND m.target_root_id = $1 AND m.status <> 'discarded'
+                           AND ($3 IS NULL OR m.id <> $3))
              OR EXISTS (SELECT 1 FROM transfer_items i JOIN transfers t ON t.id = i.transfer_id
-                         WHERE i.target_key = ?2 AND i.state IN ('planned', 'staged', 'published')
-                           AND t.target_root_id = ?1 AND t.status IN ('planned', 'copying'))",
+                         WHERE i.target_key = $2 AND i.state IN ('planned', 'staged', 'published')
+                           AND t.target_root_id = $1 AND t.status IN ('planned', 'copying'))",
     )
     .bind(root.to_string())
     .bind(path.collision_key())
@@ -485,19 +479,19 @@ pub async fn target_taken(
 // ----- Google Takeout (ADR 0051) ----------------------------------------------------
 
 /// Fills the counts of a Takeout import from its stored sidecar results.
-async fn fill_takeout(pool: &SqlitePool, import: &mut Import) -> AppResult<()> {
+async fn fill_takeout(pool: &Pool, import: &mut Import) -> AppResult<()> {
     let Some(takeout) = import.takeout.as_mut() else {
         return Ok(());
     };
     let row = sqlx::query(
-        "SELECT COALESCE(SUM(sidecar_state = 'found'), 0) AS found,
-                COALESCE(SUM(sidecar_state = 'missing'), 0) AS missing,
-                COALESCE(SUM(sidecar_state = 'ambiguous'), 0) AS ambiguous,
+        "SELECT COALESCE(SUM(CASE WHEN sidecar_state = 'found' THEN 1 ELSE 0 END), 0) AS found,
+                COALESCE(SUM(CASE WHEN sidecar_state = 'missing' THEN 1 ELSE 0 END), 0) AS missing,
+                COALESCE(SUM(CASE WHEN sidecar_state = 'ambiguous' THEN 1 ELSE 0 END), 0) AS ambiguous,
                 COUNT(DISTINCT album) AS albums,
                 (SELECT COUNT(DISTINCT i.sha256)
                    FROM import_takeout f JOIN import_items i ON i.import_id = f.import_id AND i.seq = f.seq
-                  WHERE f.import_id = ?1 AND f.favorite = 1) AS favorites
-           FROM import_takeout WHERE import_id = ?1",
+                  WHERE f.import_id = $1 AND f.favorite = TRUE) AS favorites
+           FROM import_takeout WHERE import_id = $1",
     )
     .bind(import.id.to_string())
     .fetch_one(pool)
@@ -511,8 +505,8 @@ async fn fill_takeout(pool: &SqlitePool, import: &mut Import) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn set_media_root(pool: &SqlitePool, id: ImportId, root: &str) -> AppResult<()> {
-    sqlx::query("UPDATE imports SET media_root = ?2, updated_at = ?3 WHERE id = ?1")
+pub async fn set_media_root(pool: &Pool, id: ImportId, root: &str) -> AppResult<()> {
+    sqlx::query("UPDATE imports SET media_root = $2, updated_at = $3 WHERE id = $1")
         .bind(id.to_string())
         .bind(root)
         .bind(now())
@@ -522,8 +516,8 @@ pub async fn set_media_root(pool: &SqlitePool, id: ImportId, root: &str) -> AppR
     Ok(())
 }
 
-pub async fn set_trashed(pool: &SqlitePool, id: ImportId, trashed: u64) -> AppResult<()> {
-    sqlx::query("UPDATE imports SET takeout_trashed = ?2, updated_at = ?3 WHERE id = ?1")
+pub async fn set_trashed(pool: &Pool, id: ImportId, trashed: u64) -> AppResult<()> {
+    sqlx::query("UPDATE imports SET takeout_trashed = $2, updated_at = $3 WHERE id = $1")
         .bind(id.to_string())
         .bind(count(trashed))
         .bind(now())
@@ -533,7 +527,7 @@ pub async fn set_trashed(pool: &SqlitePool, id: ImportId, trashed: u64) -> AppRe
     Ok(())
 }
 
-pub async fn insert_takeout(pool: &SqlitePool, id: ImportId, items: &[TakeoutItem]) -> AppResult<()> {
+pub async fn insert_takeout(pool: &Pool, id: ImportId, items: &[TakeoutItem]) -> AppResult<()> {
     if items.is_empty() {
         return Ok(());
     }
@@ -545,9 +539,13 @@ pub async fn insert_takeout(pool: &SqlitePool, id: ImportId, items: &[TakeoutIte
             SidecarMatch::Ambiguous(names) => ("ambiguous", Some(names.join("\n"))),
         };
         sqlx::query(
-            "INSERT OR REPLACE INTO import_takeout
+            "INSERT INTO import_takeout
                (import_id, seq, sidecar_state, sidecar, taken_at, latitude, longitude, description, favorite, album)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (import_id, seq) DO UPDATE
+                SET sidecar_state = excluded.sidecar_state, sidecar = excluded.sidecar,
+                    taken_at = excluded.taken_at, latitude = excluded.latitude, longitude = excluded.longitude,
+                    description = excluded.description, favorite = excluded.favorite, album = excluded.album",
         )
         .bind(id.to_string())
         .bind(count(item.seq))
@@ -566,8 +564,8 @@ pub async fn insert_takeout(pool: &SqlitePool, id: ImportId, items: &[TakeoutIte
     tx.commit().await.map_err(db_err)
 }
 
-pub async fn takeout_item(pool: &SqlitePool, id: ImportId, seq: u64) -> AppResult<Option<TakeoutItem>> {
-    let row = sqlx::query("SELECT * FROM import_takeout WHERE import_id = ?1 AND seq = ?2")
+pub async fn takeout_item(pool: &Pool, id: ImportId, seq: u64) -> AppResult<Option<TakeoutItem>> {
+    let row = sqlx::query("SELECT * FROM import_takeout WHERE import_id = $1 AND seq = $2")
         .bind(id.to_string())
         .bind(count(seq))
         .fetch_optional(pool)
@@ -595,15 +593,15 @@ pub async fn takeout_item(pool: &SqlitePool, id: ImportId, seq: u64) -> AppResul
 }
 
 /// Favourites and album folders of the planned media, by content.
-pub async fn takeout_effects(pool: &SqlitePool, id: ImportId) -> AppResult<Vec<TakeoutEffect>> {
+pub async fn takeout_effects(pool: &Pool, id: ImportId) -> AppResult<Vec<TakeoutEffect>> {
     let rows = sqlx::query(
         "SELECT i.sha256, t.favorite, t.album
            FROM import_takeout t JOIN import_items i ON i.import_id = t.import_id AND i.seq = t.seq
-          WHERE t.import_id = ?1 AND i.sha256 IS NOT NULL AND (t.favorite = 1 OR t.album IS NOT NULL)
+          WHERE t.import_id = $1 AND i.sha256 IS NOT NULL AND (t.favorite = TRUE OR t.album IS NOT NULL)
             -- Only media this import added: marks and albums of media that
             -- were in the library before stay as they are.
             AND i.sha256 IN (SELECT sha256 FROM import_items
-                              WHERE import_id = ?1 AND action = 'copy' AND state = 'committed')
+                              WHERE import_id = $1 AND action = 'copy' AND state = 'committed')
           ORDER BY t.seq",
     )
     .bind(id.to_string())

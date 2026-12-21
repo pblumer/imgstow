@@ -53,6 +53,23 @@ corrections are fine.
 | [0044](0044-video-export.md) | Video export and conversion | Accepted |
 | [0045](0045-live-and-motion-photos.md) | Live Photos and Motion Photos | Accepted |
 | [0046](0046-guarded-ffmpeg-input.md) | Guarded FFmpeg input | Accepted |
+| [0047](0047-s3-storage-provider.md) | S3 storage provider | Accepted |
+| [0048](0048-managed-s3-storage.md) | Managed S3 storage | Accepted |
+| [0049](0049-transfers-between-storage.md) | Transfers between storage: copy, move, replicate | Accepted |
+| [0050](0050-offline-copies-and-storage-usage.md) | Offline copies, storage filter and measured usage | Accepted |
+| [0051](0051-google-takeout-import.md) | Google Takeout import | Accepted |
+| [0052](0052-apple-photos-export-import.md) | Import of Apple Photos exports: sidecars and Live Photos | Accepted |
+| [0053](0053-own-export-import-and-device-access.md) | Importing imgstow's own exports; no native MTP/PTP | Accepted |
+| [0054](0054-server-accounts-and-sessions.md) | Server accounts and sessions | Accepted |
+| [0055](0055-library-roles-and-access-checks.md) | Library roles and access checks | Accepted |
+| [0056](0056-personal-marks.md) | Personal stars and favourites | Accepted |
+| [0057](0057-share-links.md) | Share links | Accepted |
+| [0058](0058-remote-mode-tls-and-image.md) | Remote mode, TLS and the server image | Accepted |
+| [0059](0059-api-compatibility-and-server-windows.md) | API compatibility and servers in the desktop | Accepted |
+| [0060](0060-several-people-at-once.md) | Several people at once | Accepted |
+| [0061](0061-backup-and-restore.md) | Backup and restore of the catalog | Accepted |
+| [0062](0062-phones-and-tablets.md) | Phones and tablets | Accepted |
+| [0063](0063-postgresql-catalog-from-shared-queries.md) | A PostgreSQL catalog from the same queries | Accepted |
 
 Template:
 

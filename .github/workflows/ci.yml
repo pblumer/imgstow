@@ -50,6 +50,15 @@ jobs:
     name: rust on Arch Linux (fmt, clippy, tests with media tools, desktop build)
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
+    services:
+      # Throw-away PostgreSQL for the catalog tests on PostgreSQL (ADR 0063); the oldest
+      # supported version. Trust authentication: no password exists anywhere.
+      postgres:
+        image: postgres:16@sha256:2586e2a95d1c9b31cb2967feb562948f7d364854453d703039b6efa45fe48417
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Install toolchain and native dependencies
         run: |
@@ -71,10 +80,12 @@ jobs:
         run: npm ci && npm run build
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Tests (media tools required)
+      - name: Tests (media tools and PostgreSQL required)
         run: cargo test --workspace --locked
         env:
           IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
+          IMGSTOW_TEST_POSTGRES: postgres://postgres@postgres:5432/postgres
+          IMGSTOW_REQUIRE_POSTGRES: "1"
       - run: cargo build -p imgstow-desktop --locked
 
   e2e:

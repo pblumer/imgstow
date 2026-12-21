@@ -2,7 +2,7 @@
 //! `VACUUM INTO`, and a summary of a snapshot file (schema version, rows per
 //! table, integrity) that a restore compares with the backup's manifest.
 
-use crate::convert::db_err;
+use super::convert::db_err;
 use imgstow_application::backup::SnapshotSummary;
 use imgstow_application::{AppError, AppResult};
 use sqlx::sqlite::SqliteConnectOptions;
