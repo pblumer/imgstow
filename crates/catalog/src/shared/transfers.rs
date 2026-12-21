@@ -44,7 +44,7 @@ async fn transfer_from_row(pool: &Pool, row: &DbRow) -> AppResult<Transfer> {
 
 async fn summary(pool: &Pool, id: TransferId) -> AppResult<TransferSummary> {
     let rows: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT state, COUNT(*), COALESCE(SUM(size_bytes), 0) FROM transfer_items
+        "SELECT state, COUNT(*), CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) FROM transfer_items
           WHERE transfer_id = $1 GROUP BY state",
     )
     .bind(id.to_string())
@@ -84,7 +84,7 @@ pub async fn sources(
     let selected = assets.map(|ids| {
         serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.to_string())).collect()).to_string()
     });
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "WITH chosen AS (
            SELECT a.id AS asset_id,
                   EXISTS (SELECT 1 FROM asset_locations t
@@ -97,16 +97,20 @@ pub async fn sources(
              FROM assets a
             WHERE a.library_id = $1 AND a.trashed_at IS NULL
               AND ($3 IS NULL
-                   OR a.id IN (SELECT value FROM json_each($3))
-                   OR a.paired_photo_id IN (SELECT value FROM json_each($3)))
+                   OR a.id IN (",
+        json_texts!("$3"),
+        ")
+                   OR a.paired_photo_id IN (",
+        json_texts!("$3"),
+        "))
               AND ($4 IS NULL
                    OR EXISTS (SELECT 1 FROM asset_locations s WHERE s.asset_id = a.id AND s.storage_root_id = $4))
          )
          SELECT c.asset_id, c.on_target, l.id AS location_id, l.storage_root_id, l.relative_path, l.sidecar_path,
                 l.size_bytes, l.content_sha256
            FROM chosen c LEFT JOIN asset_locations l ON l.id = c.location_id
-          ORDER BY l.storage_root_id, l.relative_path",
-    )
+          ORDER BY l.storage_root_id, l.relative_path"
+    ))
     .bind(library.to_string())
     .bind(target.to_string())
     .bind(selected)
@@ -131,7 +135,7 @@ pub async fn sources(
             };
             Ok(TransferSource {
                 asset_id: get_id(row, "asset_id")?,
-                on_target: get::<i64>(row, "on_target")? != 0,
+                on_target: get::<bool>(row, "on_target")?,
                 location,
             })
         })

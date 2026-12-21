@@ -13,7 +13,6 @@ use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::model::{ExtractedMetadata, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::MediaFormat;
 use imgstow_storage::FilesystemStorage;
 use serde_json::json;
@@ -51,9 +50,9 @@ impl ThumbnailRenderer for NoRenderer {
 }
 
 async fn remote_router(data: &Path) -> Router {
-    let catalog = SqliteCatalog::open(&data.join("db")).await.unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.join("db")).await;
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(FilesystemStorage::new()),
         Arc::new(NoMetadata),
         Arc::new(NoRenderer),

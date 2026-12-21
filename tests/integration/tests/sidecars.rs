@@ -4,7 +4,6 @@
 
 use imgstow_application::model::{AssetChanges, AssetVersion, Job, PageStart, SidecarState, TimelineFilter};
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, Flag, JobId, JobStatus, LibraryId, StorageRootId, TagPath};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -106,7 +105,7 @@ async fn env() -> Env {
     let base = tempfile::tempdir().unwrap();
     let referenced = tempfile::tempdir().unwrap();
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),

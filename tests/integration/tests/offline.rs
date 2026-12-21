@@ -6,11 +6,9 @@
 
 use imgstow_application::model::{AlbumKind, PageStart, StorageFilter, TimelineFilter};
 use imgstow_application::offline::{OfflinePinRequest, OfflineStatus};
-use imgstow_application::ports::CatalogRepository;
 use imgstow_application::s3::{S3RootRequest, Secret};
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, Availability, JobStatus, LibraryId, StorageRootId};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -113,7 +111,7 @@ async fn pinned_media_stay_readable_without_their_bucket() {
         server.put("family", key, &fixture(name)).await;
     }
     let data = tempfile::tempdir().unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let s3 = Arc::new(S3Storage::new(S3Options::new(
         data.path().join("secrets"),
         data.path().join("cache/originals"),

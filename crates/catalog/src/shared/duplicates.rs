@@ -14,13 +14,13 @@ use time::OffsetDateTime;
 /// Columns: `sha`, `size`, `ids` (comma separated), `ignored`.
 macro_rules! groups_cte {
     () => {
-        "WITH candidates AS (
+        concat!("WITH candidates AS (
              SELECT content_sha256 AS sha FROM asset_locations
               GROUP BY content_sha256 HAVING COUNT(*) > 1
          ),
          groups AS (
              SELECT c.sha AS sha, MAX(l.size_bytes) AS size,
-                    GROUP_CONCAT(DISTINCT a.id) AS ids, COUNT(DISTINCT a.id) AS n,
+                    ", distinct_ids!(), " AS ids, COUNT(DISTINCT a.id) AS n,
                     EXISTS (SELECT 1 FROM duplicate_ignores d WHERE d.library_id = $1 AND d.sha256 = c.sha) AS ignored
                FROM candidates c
                JOIN asset_locations l ON l.content_sha256 = c.sha
@@ -28,15 +28,17 @@ macro_rules! groups_cte {
               WHERE a.library_id = $1 AND a.trashed_at IS NULL
               GROUP BY c.sha
              HAVING COUNT(DISTINCT a.id) > 1
-         )"
+         )")
     };
 }
 
 pub async fn summary(pool: &Pool, library: LibraryId) -> AppResult<DuplicateSummary> {
     let (groups, extra, bytes, ignored): (i64, i64, i64, i64) = sqlx::query_as(concat!(
         groups_cte!(),
-        " SELECT COALESCE(SUM(NOT ignored), 0), COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE n - 1 END), 0),
-                 COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE (n - 1) * size END), 0), COALESCE(SUM(ignored), 0)
+        " SELECT COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE 1 END), 0),
+                 CAST(COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE n - 1 END), 0) AS BIGINT),
+                 CAST(COALESCE(SUM(CASE WHEN ignored THEN 0 ELSE (n - 1) * size END), 0) AS BIGINT),
+                 COALESCE(SUM(CASE WHEN ignored THEN 1 ELSE 0 END), 0)
             FROM groups"
     ))
     .bind(library.to_string())

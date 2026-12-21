@@ -9,10 +9,10 @@ use imgstow_application::model::{
     AlbumKind, AlbumReorder, AssetChanges, AssetSummary, AssetVersion, ExtractedMetadata, Job, PageStart,
     TimelineFilter, TimelineOrder, ToolStatus,
 };
+use imgstow_application::ports::CatalogRepository;
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::smart::SmartRule;
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{Flag, JobId, JobStatus, LibraryId, MediaFormat, TagPath};
 use imgstow_storage::FilesystemStorage;
 use std::fs;
@@ -44,7 +44,7 @@ impl ThumbnailRenderer for StubRenderer {
     }
 }
 
-fn app_on(catalog: Arc<SqliteCatalog>, data: &Path) -> App {
+fn app_on(catalog: Arc<dyn CatalogRepository>, data: &Path) -> App {
     App::new(
         catalog,
         Arc::new(FilesystemStorage::new()),
@@ -129,7 +129,7 @@ async fn an_export_is_applied_to_another_library_by_content() {
     write(&new, "c.jpg", b"photo c");
     write(&new, "d.jpg", b"photo d");
     fs::create_dir_all(&out).unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog, data.path());
 
     // The exported library: marks, tags, albums and a smart album.
@@ -351,7 +351,7 @@ async fn a_full_export_is_imported_with_its_organisation() {
     write(&old, "b.jpg", b"photo b");
     write(&old, "gone.jpg", b"photo in the trash");
     fs::create_dir_all(&out).unwrap();
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = app_on(catalog, data.path());
 
     let from = library_with(&app, "Alt", &old).await;

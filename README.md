@@ -138,6 +138,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 IMGSTOW_REQUIRE_MEDIA_TOOLS=1 cargo test --workspace   # fails instead of skipping without media tools
 # The catalog tests on PostgreSQL as well (a throw-away server from the installed pg_ctl, ADR 0063)
 scripts/with-postgres.sh cargo test -p imgstow-catalog
+IMGSTOW_TEST_CATALOG=postgres scripts/with-postgres.sh cargo test -p imgstow-api -p imgstow-integration-tests
 
 cd apps/web
 npm run check && npm run lint && npm test && npm run check:api && npm run build

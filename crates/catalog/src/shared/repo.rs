@@ -585,6 +585,10 @@ impl CatalogRepository for Catalog {
         super::pairs::pair_live_photos(&self.pool, library).await
     }
 
+    async fn shutdown(&self) {
+        Catalog::close(self).await;
+    }
+
     fn round_trips(&self) -> u64 {
         self.round_trips.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -1264,7 +1268,7 @@ impl CatalogRepository for Catalog {
             if ids.is_empty() {
                 return Ok(Vec::new());
             }
-            sql.push_str(" AND l.asset_id IN (SELECT value FROM json_each($2))");
+            sql.push_str(concat!(" AND l.asset_id IN (", json_texts!("$2"), ")"));
         }
         sql.push_str(" LIMIT $1");
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(i64::from(limit));
@@ -1335,20 +1339,44 @@ impl CatalogRepository for Catalog {
 
     async fn map_clusters(&self, library: LibraryId, filter: &TimelineFilter, cell: f64) -> AppResult<Vec<MapCluster>> {
         // Cells are counted from the south-west corner of the world, so the
-        // truncating cast is a floor. SQLite returns the bare `a.id` of the
-        // row with the newest capture time for each cell.
+        // truncating cast is a floor (PostgreSQL rounds, hence FLOOR there).
+        // SQLite returns the bare `a.id` of the row with the newest capture
+        // time for each cell; PostgreSQL takes the first of the ordered ids.
+        let postgres = DIALECT == Dialect::Postgres;
         let mut query = QueryBuilder::<Db>::new(
             "SELECT g.cy, g.cx, g.n, g.lat, g.lon, g.id,
                     (SELECT CASE WHEN v.edited = TRUE THEN v.id || '-' || v.revision END FROM edit_variants v
                       WHERE v.asset_id = g.id ORDER BY v.updated_at DESC, v.id DESC LIMIT 1)
-               FROM (SELECT CAST((a.gps_latitude + 90.0) / ",
+               FROM (SELECT ",
         );
+        query.push(if postgres {
+            "CAST(FLOOR((a.gps_latitude + 90.0) / "
+        } else {
+            "CAST((a.gps_latitude + 90.0) / "
+        });
         query.push_bind(cell);
-        query.push(" AS INTEGER) AS cy, CAST((a.gps_longitude + 180.0) / ");
+        query.push(if postgres {
+            ") AS BIGINT) AS cy, CAST(FLOOR((a.gps_longitude + 180.0) / "
+        } else {
+            " AS INTEGER) AS cy, CAST((a.gps_longitude + 180.0) / "
+        });
         query.push_bind(cell);
+        query.push(if postgres {
+            ") AS BIGINT) AS cx,"
+        } else {
+            " AS INTEGER) AS cx,"
+        });
         query.push(
-            " AS INTEGER) AS cx, COUNT(*) AS n, AVG(a.gps_latitude) AS lat, AVG(a.gps_longitude) AS lon,
-                    MAX(a.capture_sort) AS newest, a.id AS id
+            " COUNT(*) AS n, AVG(a.gps_latitude) AS lat, AVG(a.gps_longitude) AS lon,
+                    MAX(a.capture_sort) AS newest, ",
+        );
+        query.push(if postgres {
+            "(array_agg(a.id ORDER BY a.capture_sort DESC, a.id DESC))[1]"
+        } else {
+            "a.id"
+        });
+        query.push(
+            " AS id
                FROM assets a WHERE a.library_id = ",
         );
         query.push_bind(library.to_string());
@@ -1381,8 +1409,8 @@ impl CatalogRepository for Catalog {
 
     async fn map_counts(&self, library: LibraryId, filter: &TimelineFilter) -> AppResult<(u64, u64)> {
         let mut query = QueryBuilder::<Db>::new(
-            "SELECT COALESCE(SUM(a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL), 0),
-                    COALESCE(SUM(a.gps_latitude IS NULL OR a.gps_longitude IS NULL), 0)
+            "SELECT COALESCE(SUM(CASE WHEN a.gps_latitude IS NOT NULL AND a.gps_longitude IS NOT NULL THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN a.gps_latitude IS NULL OR a.gps_longitude IS NULL THEN 1 ELSE 0 END), 0)
                FROM assets a WHERE a.library_id = ",
         );
         query.push_bind(library.to_string());
@@ -2200,7 +2228,7 @@ impl CatalogRepository for Catalog {
 
     async fn original_bytes(&self, library: LibraryId, include_trashed: bool) -> AppResult<u64> {
         let total: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(size), 0) FROM (
+            "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM (
                 SELECT MAX(l.size_bytes) AS size
                   FROM assets a JOIN asset_locations l ON l.asset_id = a.id
                  WHERE a.library_id = $1 AND ($2 OR a.trashed_at IS NULL) AND l.presence = 'present'
@@ -2550,7 +2578,8 @@ impl CatalogRepository for Catalog {
                  SELECT $1, a.id, COALESCE($3, a.rating), COALESCE($4, a.favorite), $5
                    FROM assets a WHERE a.id = $2 AND a.library_id = $6
                  ON CONFLICT (user_id, asset_id) DO UPDATE
-                    SET rating = COALESCE($3, rating), favorite = COALESCE($4, favorite), updated_at = $5",
+                    SET rating = COALESCE($3, asset_marks.rating), favorite = COALESCE($4, asset_marks.favorite),
+                        updated_at = $5",
             )
             .bind(user.to_string())
             .bind(asset.to_string())

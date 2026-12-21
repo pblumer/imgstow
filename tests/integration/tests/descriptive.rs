@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use imgstow_application::model::{AssetDetail, Job, PageStart, TimelineFilter, ToolStatus};
 use imgstow_application::ports::ThumbnailRenderer;
 use imgstow_application::{App, AppConfig, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{Flag, JobStatus, LibraryId, MediaFormat, SearchTerms, StorageRootId};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
 use imgstow_storage::FilesystemStorage;
@@ -87,7 +86,7 @@ async fn env() -> Env {
     // A sidecar without a medium is not cataloged.
     put(&media, "sidecar.xmp", "b/orphan.xmp");
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(NoRenderer),

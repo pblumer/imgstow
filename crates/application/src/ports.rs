@@ -17,6 +17,9 @@ use utoipa::ToSchema;
 #[async_trait]
 pub trait CatalogRepository: Send + Sync {
     /// Database round trips since the start, for the metrics (0 if not counted).
+    /// Closes the connections (and, on SQLite, releases the data directory).
+    async fn shutdown(&self) {}
+
     fn round_trips(&self) -> u64 {
         0
     }

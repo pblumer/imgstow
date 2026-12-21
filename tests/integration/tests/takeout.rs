@@ -6,7 +6,6 @@
 
 use imgstow_application::model::{AlbumKind, ImportLayout, ImportSourceKind, ImportStatus};
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{CaptureTimeSource, JobId, JobStatus};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -124,7 +123,7 @@ async fn takeout_archives_are_imported_with_their_sidecars() {
         ],
     );
     let managed = data.path().join("library");
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = App::new(
         catalog,
         Arc::new(FilesystemStorage::new()),
@@ -245,8 +244,8 @@ async fn extraction_folders_do_not_outlive_their_imports() {
             ),
         ],
     );
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
-    let make = |catalog: Arc<SqliteCatalog>| {
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
+    let make = |catalog: Arc<dyn CatalogRepository>| {
         let data = data.path().to_path_buf();
         async move {
             App::new(

@@ -38,3 +38,86 @@ mod tests {
         assert_eq!(newest(&crate::sqlite::MIGRATOR), newest(&crate::postgres::MIGRATOR));
     }
 }
+
+/// Catalogs for tests of other crates: SQLite by default, PostgreSQL with
+/// `IMGSTOW_TEST_CATALOG=postgres` (and a server in `IMGSTOW_TEST_POSTGRES`,
+/// see `scripts/with-postgres.sh`), so that the same suites run on both.
+pub mod testing {
+    use imgstow_application::ports::CatalogRepository;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    /// Selects the database of [`open`].
+    pub const ENV: &str = "IMGSTOW_TEST_CATALOG";
+
+    /// True when the tests run on PostgreSQL.
+    pub fn on_postgres() -> bool {
+        std::env::var(ENV).as_deref() == Ok("postgres")
+    }
+
+    /// Opens the test catalog that belongs to `dir`. On SQLite it is the file in
+    /// `dir`; on PostgreSQL a database whose name is kept in `dir`, so that
+    /// opening the same `dir` again (a restart) finds the same catalog.
+    pub async fn open(dir: &Path) -> Arc<dyn CatalogRepository> {
+        if !on_postgres() {
+            return Arc::new(crate::SqliteCatalog::open(dir).await.expect("open the test catalog"));
+        }
+        let server = crate::postgres::testing::server()
+            .unwrap_or_else(|| panic!("{ENV}=postgres needs {}", crate::postgres::testing::ENV));
+        let admin = crate::postgres::options(&server).expect("the test server's connection string");
+        std::fs::create_dir_all(dir).expect("create the test data directory");
+        let marker = dir.join("postgres-test-database");
+        let options = match std::fs::read_to_string(&marker) {
+            Ok(name) => admin.database(name.trim()),
+            Err(_) => {
+                let name = format!(
+                    "imgstow_test_{}",
+                    imgstow_domain::LibraryId::new().to_string().replace('-', "")
+                );
+                let options = crate::postgres::create_database(&admin, &name)
+                    .await
+                    .expect("create a test database");
+                std::fs::write(&marker, &name).expect("remember the test database");
+                options
+            }
+        };
+        Arc::new(
+            crate::PostgresCatalog::connect_with(options)
+                .await
+                .expect("open the test catalog"),
+        )
+    }
+
+    /// Runs one statement with text parameters (`$1`, `$2`, …) on the test
+    /// catalog of `dir`, for tests that arrange a state no API offers (an
+    /// expired link, a position).
+    pub async fn execute(dir: &Path, sql: &'static str, params: &[&str]) {
+        if on_postgres() {
+            let name = std::fs::read_to_string(dir.join("postgres-test-database")).expect("a test database");
+            let server = crate::postgres::testing::server().expect("the test server");
+            let options = crate::postgres::options(&server)
+                .expect("its connection string")
+                .database(name.trim());
+            let pool = sqlx::PgPool::connect_with(options)
+                .await
+                .expect("connect to the test catalog");
+            let mut query = sqlx::query(sql);
+            for p in params {
+                query = query.bind(*p);
+            }
+            query.execute(&pool).await.expect("run the statement");
+            pool.close().await;
+        } else {
+            let path = dir.join(crate::CATALOG_FILE);
+            let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display()))
+                .await
+                .expect("open the test catalog file");
+            let mut query = sqlx::query(sql);
+            for p in params {
+                query = query.bind(*p);
+            }
+            query.execute(&pool).await.expect("run the statement");
+            pool.close().await;
+        }
+    }
+}

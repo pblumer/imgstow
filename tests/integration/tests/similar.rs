@@ -5,7 +5,6 @@
 
 use imgstow_application::model::{Job, PageStart, SimilarLevel, TimelineFilter};
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{AssetId, JobId, JobStatus, LibraryId};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -95,7 +94,7 @@ async fn env() -> Env {
     fs::copy(fixtures.join("similar-base.jpg"), photos.path().join("copy.jpg")).unwrap();
     fs::copy(fixtures.join("video-rot90.mp4"), photos.path().join("clip.mp4")).unwrap();
     let app = App::new(
-        Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap()),
+        imgstow_catalog::testing::open(&data.path().join("db")).await,
         Arc::new(FilesystemStorage::new()),
         Arc::new(MediaMetadataReader::new(MetadataTools::discover(None))),
         Arc::new(MediaRenderer::detect(RenderTools::discover(None)).await),

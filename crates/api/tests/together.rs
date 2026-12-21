@@ -14,7 +14,6 @@ use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::model::{ExtractedMetadata, PageStart, TimelineFilter, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
 use imgstow_application::{App, AppConfig, AppError, AppResult, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{JobStatus, LibraryId, MediaFormat};
 use imgstow_storage::FilesystemStorage;
 use serde_json::{Value, json};
@@ -187,9 +186,9 @@ async fn family() -> Family {
     for (name, bytes) in [("a.jpg", "one"), ("b.jpg", "two"), ("c.jpg", "three")] {
         std::fs::write(files.path().join(name), bytes).unwrap();
     }
-    let catalog = SqliteCatalog::open(&data.path().join("db")).await.unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = App::new(
-        Arc::new(catalog),
+        catalog,
         Arc::new(FilesystemStorage::new()),
         Arc::new(NoMetadata),
         Arc::new(StubRenderer),

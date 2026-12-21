@@ -374,6 +374,9 @@ impl App {
             .catalog
             .append_audit("import.start", &id.to_string(), json!({ "job": job.id.to_string() }))
             .await?;
+        // Read before the copy starts: a short copy may finish before a later
+        // read, and the caller is told what was started.
+        let started = self.get_import(id).await?;
         let cancel = self.register_job(job.id)?;
         let app = self.clone();
         let source = self.source_root(&import);
@@ -381,7 +384,7 @@ impl App {
             app.run_copy(id, &source, &target, job.id, cancel).await;
             app.unregister_job(job.id);
         });
-        self.get_import(id).await
+        Ok(started)
     }
 
     /// Discards a plan that is not copying. Files already copied stay in the
@@ -878,12 +881,14 @@ impl App {
             .catalog
             .set_root_scanned(target.id, OffsetDateTime::now_utc())
             .await;
-        self.finish(job, job_status, &progress, message.as_deref()).await;
+        // The extraction is removed before the job reports its end, so whoever
+        // waits for the job finds it gone.
         if let Some(import) = takeout
             && import_status == ImportStatus::Finished
         {
             self.remove_extracted(import).await;
         }
+        self.finish(job, job_status, &progress, message.as_deref()).await;
         let _ = inner
             .catalog
             .append_audit(

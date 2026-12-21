@@ -7,7 +7,6 @@
 
 use imgstow_application::model::{ImportLayout, MotionKind, PageStart, TimelineFilter};
 use imgstow_application::{App, AppConfig, FolderPolicy};
-use imgstow_catalog::SqliteCatalog;
 use imgstow_domain::{CaptureTimeSource, JobId, JobStatus};
 use imgstow_media::{MediaRenderer, RenderTools};
 use imgstow_metadata::{MediaMetadataReader, MetadataTools};
@@ -100,7 +99,7 @@ async fn apple_exports_keep_their_sidecars_and_live_photos() {
     std::fs::write(export.join("IMG_0002.xmp"), apple_xmp("2018-01-02T10:00:00+01:00", "")).unwrap();
     std::fs::write(export.join("IMG_0002.AAE"), b"<plist/>").unwrap();
 
-    let catalog = Arc::new(SqliteCatalog::open(&data.path().join("db")).await.unwrap());
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
     let app = App::new(
         catalog,
         Arc::new(FilesystemStorage::new()),
