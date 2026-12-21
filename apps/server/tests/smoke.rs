@@ -32,7 +32,18 @@ fn start(data: &Path, media: &Path) -> Server {
 }
 
 fn start_with(data: &Path, media: &Path, extra: &[&std::ffi::OsStr]) -> Server {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+    start_on(None, data, media, extra)
+}
+
+/// Starts the server, with its catalog in the PostgreSQL database of
+/// `database` instead of the data directory.
+fn start_on(database: Option<&str>, data: &Path, media: &Path, extra: &[&std::ffi::OsStr]) -> Server {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_imgstow-server"));
+    match database {
+        Some(url) => command.env("IMGSTOW_DATABASE_URL", url),
+        None => command.env_remove("IMGSTOW_DATABASE_URL"),
+    };
+    let mut child = command
         .args(["--bind", "127.0.0.1:0", "--data-dir"])
         .arg(data)
         .arg("--media-root")
@@ -524,7 +535,16 @@ fn sign_in(server: &Server, username: &str, password: &str) -> String {
 
 /// Runs a backup command of the binary and returns its output.
 fn backup_command(args: &[&std::ffi::OsStr]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_imgstow-server"))
+    backup_command_on(None, args)
+}
+
+fn backup_command_on(database: Option<&str>, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_imgstow-server"));
+    match database {
+        Some(url) => command.env("IMGSTOW_DATABASE_URL", url),
+        None => command.env_remove("IMGSTOW_DATABASE_URL"),
+    };
+    command
         .args(args)
         .env_remove("IMGSTOW_DATA_DIR")
         .env("RUST_LOG", "warn")
@@ -532,11 +552,55 @@ fn backup_command(args: &[&std::ffi::OsStr]) -> std::process::Output {
         .expect("command runs")
 }
 
+/// The address of a new database on the test server of `IMGSTOW_TEST_POSTGRES`
+/// (not created yet), or `None` without one.
+fn postgres_database(name: &str) -> Option<String> {
+    let admin = match std::env::var("IMGSTOW_TEST_POSTGRES") {
+        Ok(url) if !url.is_empty() => url,
+        _ => {
+            assert!(
+                std::env::var_os("IMGSTOW_REQUIRE_POSTGRES").is_none(),
+                "IMGSTOW_REQUIRE_POSTGRES is set, but IMGSTOW_TEST_POSTGRES is not"
+            );
+            return None;
+        }
+    };
+    let mut url = url::Url::parse(&admin).expect("IMGSTOW_TEST_POSTGRES is a URL");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    url.set_path(&format!("/imgstow_smoke_{name}_{}_{nanos}", std::process::id()));
+    Some(url.to_string())
+}
+
 /// OPS-01.1/OPS-01.2 (ADR 0061): a library with media, ratings, tags and an
 /// album is backed up through the API, checked, restored into a new data
 /// directory and opened by a new server, which shows the same.
 #[test]
 fn a_backup_restores_into_a_new_installation() {
+    backup_round_trip(None);
+}
+
+/// The same with the catalog in PostgreSQL (ADR 0063): the backup is a
+/// `pg_dump` archive, restored into a new, empty database.
+#[test]
+fn a_backup_from_postgres_restores_into_a_new_database() {
+    let Some(source) = postgres_database("source") else {
+        return;
+    };
+    let created = backup_command_on(Some(&source), &["create-database".as_ref()]);
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    assert!(String::from_utf8_lossy(&created.stdout).contains("Created the empty catalog database"));
+    backup_round_trip(Some(&source));
+}
+
+fn backup_round_trip(database: Option<&str>) {
+    let snapshot = if database.is_some() {
+        "catalog.pgdump"
+    } else {
+        "catalog.sqlite3"
+    };
     let data = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
@@ -547,7 +611,8 @@ fn a_backup_restores_into_a_new_installation() {
     let backups = backup_root.path().join("nightly");
     std::fs::create_dir(&backups).unwrap();
 
-    let server = start_with(
+    let server = start_on(
+        database,
         data.path(),
         media.path(),
         &["--backup-root".as_ref(), backup_root.path().as_os_str()],
@@ -674,10 +739,7 @@ fn a_backup_restores_into_a_new_installation() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(folder.join("catalog.sqlite3"))
-            .unwrap()
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(folder.join(snapshot)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "the catalog holds password hashes");
     }
     drop(server);
@@ -688,48 +750,69 @@ fn a_backup_restores_into_a_new_installation() {
 
     // A changed snapshot is found before anything is restored.
     let tampered = tempfile::tempdir().unwrap();
-    for name in ["catalog.sqlite3", "manifest.json"] {
+    for name in [snapshot, "manifest.json"] {
         std::fs::copy(folder.join(name), tampered.path().join(name)).unwrap();
     }
-    let mut bytes = std::fs::read(tampered.path().join("catalog.sqlite3")).unwrap();
+    let mut bytes = std::fs::read(tampered.path().join(snapshot)).unwrap();
     let last = bytes.len() - 1;
     bytes[last] ^= 0xff;
-    std::fs::write(tampered.path().join("catalog.sqlite3"), bytes).unwrap();
+    std::fs::write(tampered.path().join(snapshot), bytes).unwrap();
     let empty = tempfile::tempdir().unwrap();
-    let refused = backup_command(&[
-        "restore".as_ref(),
-        tampered.path().as_os_str(),
-        "--data-dir".as_ref(),
-        empty.path().as_os_str(),
-    ]);
+    let refused = backup_command_on(
+        database,
+        &[
+            "restore".as_ref(),
+            tampered.path().as_os_str(),
+            "--data-dir".as_ref(),
+            empty.path().as_os_str(),
+        ],
+    );
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("does not match the manifest"));
-    assert!(!empty.path().join("catalog.sqlite3").exists());
+    assert!(!empty.path().join(snapshot).exists());
 
     // Never over an existing catalog.
-    let refused = backup_command(&[
-        "restore".as_ref(),
-        folder.as_os_str(),
-        "--data-dir".as_ref(),
-        data.path().as_os_str(),
-    ]);
+    let refused = backup_command_on(
+        database,
+        &[
+            "restore".as_ref(),
+            folder.as_os_str(),
+            "--data-dir".as_ref(),
+            data.path().as_os_str(),
+        ],
+    );
     assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("already holds a catalog"));
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("already holds a catalog") || stderr.contains("is not empty"),
+        "{stderr}"
+    );
 
+    // A backup from PostgreSQL goes into a new, empty database; one from
+    // SQLite into a new data directory.
     let restored = tempfile::tempdir().unwrap();
     let target = restored.path().join("data");
-    let done = backup_command(&[
-        "restore".as_ref(),
-        folder.as_os_str(),
-        "--data-dir".as_ref(),
-        target.as_os_str(),
-    ]);
+    let target_database = database.map(|_| {
+        let url = postgres_database("restored").unwrap();
+        let created = backup_command_on(Some(&url), &["create-database".as_ref()]);
+        assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+        url
+    });
+    let done = backup_command_on(
+        target_database.as_deref(),
+        &[
+            "restore".as_ref(),
+            folder.as_os_str(),
+            "--data-dir".as_ref(),
+            target.as_os_str(),
+        ],
+    );
     assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     assert!(String::from_utf8_lossy(&done.stdout).contains("every row count matches"));
 
     // The new installation: no setup link, the old session is gone, the
     // account signs in and finds everything as it was.
-    let server = start(&target, media.path());
+    let server = start_on(target_database.as_deref(), &target, media.path(), &[]);
     assert!(server.setup.is_none(), "the restored accounts are there");
     let old = http(&server, "GET", &assets_path, cookie, None);
     assert_eq!(old.status, 401, "sessions are not restored");

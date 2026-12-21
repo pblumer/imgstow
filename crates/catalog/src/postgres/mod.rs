@@ -89,6 +89,9 @@ type Conn = sqlx::PgConnection;
 type DbRow = sqlx::postgres::PgRow;
 const DIALECT: crate::Dialect = crate::Dialect::Postgres;
 
+pub(crate) mod dump;
+pub use dump::{PG_BIN_ENV, check_dump, restore_dump, summarize};
+
 use imgstow_application::{AppError, AppResult};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::str::FromStr;
@@ -124,7 +127,18 @@ pub struct Catalog {
     round_trips: Arc<AtomicU64>,
     /// Database name, for logs and errors (never the connection string).
     database: String,
+    /// How `pg_dump` reaches the database.
+    access: Arc<dump::Access>,
+    /// With [`Catalog::open`]: the connection that holds the catalog's
+    /// session lock, and the lock of the data directory.
+    owner: Arc<tokio::sync::Mutex<Option<sqlx::PgConnection>>>,
+    lock: Arc<std::sync::Mutex<Option<std::fs::File>>>,
 }
+
+/// Key of the session-level advisory lock that one server holds while it
+/// uses the catalog: a second server (another data directory) would run
+/// recovery on jobs that are still running.
+const OWNER_LOCK: i64 = 0x696d_6773_746f_7702;
 
 impl Catalog {
     /// Connects to the catalog database named by `url`
@@ -134,12 +148,48 @@ impl Catalog {
     /// The connection string may hold a password: it is never logged and never
     /// part of an error.
     pub async fn connect(url: &str) -> AppResult<Self> {
-        Self::connect_with(options(url)?).await
+        let mut catalog = Self::connect_with(options(url)?).await?;
+        catalog.access = Arc::new(dump::Access {
+            options: catalog.access.options.clone(),
+            password: dump::Access::password_of(url),
+        });
+        Ok(catalog)
+    }
+
+    /// Opens the catalog of a server: connects as [`Catalog::connect`] does,
+    /// then takes the catalog's session lock and the lock of `data_dir` (the
+    /// thumbnail cache and S3 credentials), so that one server at a time uses
+    /// either.
+    pub async fn open(url: &str, data_dir: &std::path::Path) -> AppResult<Self> {
+        let file = crate::sqlite::lock_data_dir(data_dir)?;
+        let catalog = Self::connect(url).await?;
+        let mut conn = <sqlx::PgConnection as sqlx::Connection>::connect_with(&catalog.access.options)
+            .await
+            .map_err(|e| AppError::Internal(format!("cannot connect to the catalog database: {}", safe(&e))))?;
+        let owned: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(OWNER_LOCK)
+            .fetch_one(&mut conn)
+            .await
+            .map_err(convert::db_err)?;
+        if !owned {
+            catalog.pool.close().await;
+            return Err(AppError::Conflict(format!(
+                "another imgstow server is using the catalog database {}; stop it first",
+                catalog.database
+            )));
+        }
+        *catalog.owner.lock().await = Some(conn);
+        *catalog.lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        Ok(catalog)
     }
 
     /// Connects with prepared options, see [`Catalog::connect`].
     pub async fn connect_with(options: PgConnectOptions) -> AppResult<Self> {
         let options = options.application_name("imgstow");
+        let access = Arc::new(dump::Access {
+            options: options.clone(),
+            password: None,
+        });
         let database = options.get_database().unwrap_or("(default)").to_owned();
         let round_trips = Arc::new(AtomicU64::new(0));
         let counter = round_trips.clone();
@@ -163,7 +213,7 @@ impl Catalog {
                 .fetch_one(&pool)
                 .await
                 .map_err(convert::db_err)?;
-        if !matches!(collation.as_str(), "C" | "POSIX" | "C.UTF-8" | "C.utf8") {
+        if !byte_order(&collation) {
             pool.close().await;
             return Err(AppError::Unsupported(format!(
                 "the catalog database {database} sorts text by {collation}; create it with LC_COLLATE 'C'"
@@ -178,6 +228,9 @@ impl Catalog {
             pool,
             round_trips,
             database,
+            access,
+            owner: Arc::new(tokio::sync::Mutex::new(None)),
+            lock: Arc::new(std::sync::Mutex::new(None)),
         })
     }
 
@@ -194,16 +247,6 @@ impl Catalog {
             .map_err(convert::db_err)
     }
 
-    /// Backups of a PostgreSQL catalog come with `pg_dump` (M6 step 3).
-    pub(crate) async fn snapshot_to(
-        &self,
-        _target: &std::path::Path,
-    ) -> AppResult<imgstow_application::backup::SnapshotSummary> {
-        Err(AppError::Unsupported(
-            "backups of a catalog on PostgreSQL are not available yet".into(),
-        ))
-    }
-
     /// Ends every session: a restored catalog starts without signed-in people.
     pub async fn end_all_sessions(&self) -> AppResult<u64> {
         let done = sqlx::query("DELETE FROM user_sessions")
@@ -213,9 +256,16 @@ impl Catalog {
         Ok(done.rows_affected())
     }
 
-    /// Closes all connections.
+    /// Closes all connections and releases the catalog's session lock and the
+    /// data directory.
     pub async fn close(&self) {
         self.pool.close().await;
+        if let Some(conn) = self.owner.lock().await.take() {
+            let _ = sqlx::Connection::close(conn).await;
+        }
+        if let Some(file) = self.lock.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = file.unlock();
+        }
     }
 }
 
@@ -225,6 +275,11 @@ impl std::fmt::Debug for Catalog {
             .field("database", &self.database)
             .finish()
     }
+}
+
+/// True for collations that sort text by bytes (or code points), as SQLite does.
+fn byte_order(collation: &str) -> bool {
+    matches!(collation, "C" | "POSIX" | "C.UTF-8" | "C.utf8" | "ucs_basic")
 }
 
 /// Parses a connection string without echoing it in the error.

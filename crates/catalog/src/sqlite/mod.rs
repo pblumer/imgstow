@@ -130,7 +130,7 @@ pub struct Catalog {
 /// Takes the exclusive lock of the data directory. Another imgstow process
 /// (or a second catalog in this process) would otherwise run recovery on jobs
 /// that are still running and write to the same catalog and thumbnail cache.
-fn lock_data_dir(data_dir: &Path) -> AppResult<File> {
+pub(crate) fn lock_data_dir(data_dir: &Path) -> AppResult<File> {
     let path = data_dir.join(LOCK_FILE);
     let mut file = OpenOptions::new()
         .create(true)

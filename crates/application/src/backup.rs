@@ -26,6 +26,8 @@ use tokio::io::AsyncReadExt;
 pub const BACKUP_FORMAT: u32 = 1;
 /// The snapshot's file name inside a backup folder.
 pub const CATALOG_FILE: &str = "catalog.sqlite3";
+/// The catalog of a backup from PostgreSQL: a `pg_dump` archive (ADR 0063).
+pub const PG_CATALOG_FILE: &str = "catalog.pgdump";
 /// The manifest's file name inside a backup folder.
 pub const MANIFEST_FILE: &str = "manifest.json";
 
@@ -135,7 +137,7 @@ impl App {
     }
 
     async fn write_backup(&self, folder: &Path, now: OffsetDateTime) -> AppResult<BackupManifest> {
-        let snapshot = folder.join(CATALOG_FILE);
+        let snapshot = folder.join(self.inner.catalog.snapshot_file());
         let summary = self.inner.catalog.snapshot_to(&snapshot).await?;
         if !summary.problems.is_empty() {
             return Err(AppError::Internal(format!(

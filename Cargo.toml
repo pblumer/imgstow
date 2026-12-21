@@ -88,6 +88,7 @@ hex = "0.4.3"
 http-body-util = "0.1.5"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "postgres", "migrate", "macros"] }
 subtle = "2.6.1"
+url = "2.5.9"
 argon2 = "0.6.0"
 tauri = "2.13.1"
 tauri-build = "2.8.1"

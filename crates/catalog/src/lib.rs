@@ -55,6 +55,24 @@ pub mod testing {
         std::env::var(ENV).as_deref() == Ok("postgres")
     }
 
+    const MARKER: &str = "postgres-test-database";
+
+    /// Creates a new test database and remembers it in `dir`.
+    async fn new_database(dir: &Path) -> sqlx::postgres::PgConnectOptions {
+        let server = crate::postgres::testing::server()
+            .unwrap_or_else(|| panic!("{ENV}=postgres needs {}", crate::postgres::testing::ENV));
+        let admin = crate::postgres::options(&server).expect("the test server's connection string");
+        let name = format!(
+            "imgstow_test_{}",
+            imgstow_domain::LibraryId::new().to_string().replace('-', "")
+        );
+        let options = crate::postgres::create_database(&admin, &name)
+            .await
+            .expect("create a test database");
+        std::fs::write(dir.join(MARKER), &name).expect("remember the test database");
+        options
+    }
+
     /// Opens the test catalog that belongs to `dir`. On SQLite it is the file in
     /// `dir`; on PostgreSQL a database whose name is kept in `dir`, so that
     /// opening the same `dir` again (a restart) finds the same catalog.
@@ -62,24 +80,15 @@ pub mod testing {
         if !on_postgres() {
             return Arc::new(crate::SqliteCatalog::open(dir).await.expect("open the test catalog"));
         }
-        let server = crate::postgres::testing::server()
-            .unwrap_or_else(|| panic!("{ENV}=postgres needs {}", crate::postgres::testing::ENV));
-        let admin = crate::postgres::options(&server).expect("the test server's connection string");
         std::fs::create_dir_all(dir).expect("create the test data directory");
-        let marker = dir.join("postgres-test-database");
-        let options = match std::fs::read_to_string(&marker) {
-            Ok(name) => admin.database(name.trim()),
-            Err(_) => {
-                let name = format!(
-                    "imgstow_test_{}",
-                    imgstow_domain::LibraryId::new().to_string().replace('-', "")
-                );
-                let options = crate::postgres::create_database(&admin, &name)
-                    .await
-                    .expect("create a test database");
-                std::fs::write(&marker, &name).expect("remember the test database");
-                options
+        let options = match std::fs::read_to_string(dir.join(MARKER)) {
+            Ok(name) => {
+                let server = crate::postgres::testing::server().expect("the test server");
+                crate::postgres::options(&server)
+                    .expect("its connection string")
+                    .database(name.trim())
             }
+            Err(_) => new_database(dir).await,
         };
         Arc::new(
             crate::PostgresCatalog::connect_with(options)
@@ -88,12 +97,34 @@ pub mod testing {
         )
     }
 
+    /// Puts the catalog of the backup folder `backup` in place as the test
+    /// catalog of `dir` (a new installation), as `imgstow-server restore` would.
+    pub async fn restore_backup(backup: &Path, dir: &Path) {
+        std::fs::create_dir_all(dir).expect("create the test data directory");
+        if on_postgres() {
+            let options = new_database(dir).await;
+            crate::postgres::dump::restore_into(
+                options,
+                None,
+                &backup.join(imgstow_application::backup::PG_CATALOG_FILE),
+            )
+            .await
+            .expect("restore the backup");
+        } else {
+            std::fs::copy(
+                backup.join(imgstow_application::backup::CATALOG_FILE),
+                dir.join(crate::CATALOG_FILE),
+            )
+            .expect("copy the backup's catalog");
+        }
+    }
+
     /// Runs one statement with text parameters (`$1`, `$2`, …) on the test
     /// catalog of `dir`, for tests that arrange a state no API offers (an
     /// expired link, a position).
     pub async fn execute(dir: &Path, sql: &'static str, params: &[&str]) {
         if on_postgres() {
-            let name = std::fs::read_to_string(dir.join("postgres-test-database")).expect("a test database");
+            let name = std::fs::read_to_string(dir.join(MARKER)).expect("a test database");
             let server = crate::postgres::testing::server().expect("the test server");
             let options = crate::postgres::options(&server)
                 .expect("its connection string")

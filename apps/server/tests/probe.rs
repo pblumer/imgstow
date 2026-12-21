@@ -46,6 +46,7 @@ async fn host(data: &Path, tls: bool) -> RunningHost {
             },
             limits: Limits::default(),
             s3_endpoints: EndpointPolicy::default(),
+            database_url: None,
         },
         std::future::pending(),
     )

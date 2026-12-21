@@ -12,6 +12,18 @@ use std::path::PathBuf;
 const KEY_ENV: &str = "IMGSTOW_ACCESS_KEY";
 /// Optional setup token for the first administrator (for example in a container).
 const SETUP_ENV: &str = "IMGSTOW_SETUP_TOKEN";
+/// The catalog in PostgreSQL (ADR 0063): `postgres://user:password@host/database`.
+/// Only from the environment, never from the command line, where other local
+/// users could read the password in the process list.
+const DATABASE_ENV: &str = "IMGSTOW_DATABASE_URL";
+
+/// The PostgreSQL connection string from the environment, if set.
+fn database_url() -> Option<imgstow_application::s3::Secret> {
+    std::env::var(DATABASE_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(imgstow_application::s3::Secret::new)
+}
 
 /// Headless imgstow: serves the web interface and the API on the loopback interface.
 #[derive(Debug, Parser)]
@@ -21,6 +33,8 @@ struct Args {
     command: Option<Command>,
 
     /// Directory for the catalog and the thumbnail cache (local disk, not a network share).
+    /// With IMGSTOW_DATABASE_URL in the environment the catalog is in PostgreSQL instead
+    /// (ADR 0063); the directory keeps the cache and the S3 credentials.
     #[arg(long, env = "IMGSTOW_DATA_DIR", required = true)]
     data_dir: Option<PathBuf>,
 
@@ -89,21 +103,25 @@ struct Args {
     s3_allow_http: bool,
 }
 
-/// Backups (ADR 0061); without a command the server runs.
+/// Backups (ADR 0061) and the PostgreSQL catalog (ADR 0063); without a command the server runs.
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Creates the empty PostgreSQL database named in IMGSTOW_DATABASE_URL, sorting text by
+    /// bytes as the catalog needs; the role must be allowed to create databases.
+    CreateDatabase,
     /// Checks a backup folder (manifest, SHA-256, integrity, rows) without changing anything.
     CheckBackup {
         /// The backup folder (imgstow-backup-…).
         backup: PathBuf,
     },
-    /// Restores a backup into a new, empty data directory. Stop the server first.
+    /// Restores a backup into a new, empty data directory (SQLite), or into the empty
+    /// database of IMGSTOW_DATABASE_URL (a backup from PostgreSQL). Stop the server first.
     Restore {
         /// The backup folder (imgstow-backup-…).
         backup: PathBuf,
-        /// The new data directory; must not hold a catalog yet.
+        /// The new data directory; must not hold a catalog yet (SQLite backups).
         #[arg(long, env = "IMGSTOW_DATA_DIR")]
-        data_dir: PathBuf,
+        data_dir: Option<PathBuf>,
     },
 }
 
@@ -130,12 +148,30 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
                 m.tables.values().sum::<u64>()
             );
         }
+        Command::CreateDatabase => {
+            let url = database_url().with_context(|| format!("{DATABASE_ENV} is not set"))?;
+            let name = imgstow_server::restore::create_database(&url).await?;
+            println!("Created the empty catalog database {name}.");
+        }
         Command::Restore { backup, data_dir } => {
-            let report = imgstow_server::restore::restore(&backup, &data_dir).await?;
+            let (report, place) = match imgstow_server::restore::backup_database(&backup)? {
+                imgstow_server::restore::BackupDatabase::Postgres => {
+                    let url = database_url().with_context(|| {
+                        format!("a backup from PostgreSQL is restored into the database of {DATABASE_ENV}")
+                    })?;
+                    let report = imgstow_server::restore::restore_postgres(&backup, &url).await?;
+                    (report, "the PostgreSQL database".to_owned())
+                }
+                imgstow_server::restore::BackupDatabase::Sqlite => {
+                    let data_dir = data_dir.context("--data-dir is required for a backup from SQLite")?;
+                    let report = imgstow_server::restore::restore(&backup, &data_dir).await?;
+                    (report, data_dir.display().to_string())
+                }
+            };
             println!(
                 "Restored the backup of {} into {}: schema {} (backup {}), {} tables, every row count matches.",
                 rfc3339(report.manifest.created_at),
-                data_dir.display(),
+                place,
                 report.schema_version,
                 report.manifest.schema_version,
                 report.tables.len()
@@ -226,6 +262,7 @@ async fn main() -> anyhow::Result<()> {
                 allow_private: !args.s3_public_endpoints_only,
                 allow_http: args.s3_allow_http,
             },
+            database_url: database_url(),
         },
         shutdown_signal(),
     )

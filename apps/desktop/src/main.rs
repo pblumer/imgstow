@@ -138,6 +138,7 @@ fn main() {
                 auth: imgstow_server::HostAuth::AccessKey(AccessKey::generate()),
                 limits: imgstow_server::Limits::default(),
                 s3_endpoints: imgstow_server::EndpointPolicy::default(),
+                database_url: None,
             };
             let host = match tauri::async_runtime::block_on(imgstow_server::start(options, std::future::pending())) {
                 Ok(host) => host,

@@ -54,7 +54,7 @@ test('the administrator backs up the catalog', async () => {
   expect(folder).toMatch(/^imgstow-backup-\d{8}-\d{6}$/);
   await expect(settings.getByText(folder!)).toBeVisible();
   const manifest = JSON.parse(readFileSync(join(target, folder!, 'manifest.json'), 'utf8'));
-  const snapshot = readFileSync(join(target, folder!, 'catalog.sqlite3'));
+  const snapshot = readFileSync(join(target, folder!, manifest.catalog.name));
   expect(createHash('sha256').update(snapshot).digest('hex')).toBe(manifest.catalog.sha256);
   expect(manifest.tables.assets).toBe(8);
   await expect(settings.getByText(manifest.catalog.sha256)).toBeVisible();

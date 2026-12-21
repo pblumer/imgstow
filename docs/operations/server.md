@@ -68,6 +68,24 @@ server can trust exactly the proxy. Choose another subnet if `172.30.87.0/24`
 is already used. Catalog and thumbnails are in the volume `imgstow-data`,
 and Caddy's certificates in `caddy-data`.
 
+## The catalog in PostgreSQL
+
+By default the catalog is a SQLite file in the data directory. With `IMGSTOW_DATABASE_URL` the server keeps it in a PostgreSQL database instead (ADR 0063):
+
+```sh
+export IMGSTOW_DATABASE_URL='postgres://imgstow:…@db.example:5432/photos?sslmode=verify-full'
+imgstow-server create-database      # once: an empty database sorted by bytes (LC_COLLATE 'C')
+imgstow-server --data-dir /var/lib/imgstow --media-root /srv/photos
+```
+
+What this needs and how it behaves:
+- PostgreSQL 16 or newer with the extensions `pg_trgm` and `unaccent`.
+- The address is read only from the environment, never from the command line, where other users of the machine could read it. It is never logged.
+- `create-database` needs a role that may create databases. Alternatively, an administrator creates the database with `TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`. The server refuses a database sorted otherwise.
+- The data directory is still needed for the thumbnail cache, uploads and the S3 credentials.
+- One server at a time uses a database. A second one is refused while the first runs.
+- Backups need `pg_dump` and `pg_restore`, see [backup.md](backup.md).
+
 ## Updating
 
 1. Read the release notes. The catalog is migrated forward at the first start of a new version. An older version refuses a catalog that a newer one migrated ("migration … was previously applied but is missing"), so going back needs the copy from step 2.
