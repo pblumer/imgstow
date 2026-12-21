@@ -169,6 +169,9 @@ enum TenantAction {
     Disable { slug: String },
     /// Serves a disabled tenant again.
     Enable { slug: String },
+    /// Removes a tenant whose creation did not finish (status `creating`): its database,
+    /// role, entry and folder. Refused for any tenant that was ever served.
+    Discard { slug: String },
     /// Sets the quotas of a tenant's provided storage (ADR 0066); they apply within 15 s.
     Quota {
         slug: String,
@@ -266,6 +269,10 @@ async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow:
             TenantAction::Enable { slug } => {
                 let t = operator.set_status(&slug, TenantStatus::Active).await?;
                 println!("Tenant {} is served again.", t.slug);
+            }
+            TenantAction::Discard { slug } => {
+                imgstow_server::cloud::discard_tenant(data_dir, &operator, &slug).await?;
+                println!("The unfinished tenant {slug} is removed; the name can be used again.");
             }
             TenantAction::Quota {
                 slug,

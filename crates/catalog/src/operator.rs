@@ -192,18 +192,17 @@ impl Operator {
         let password = Secret::new(random_password());
         if let Err(err) = self.make_database(&name, &password).await {
             // Nothing half-made is left: the next attempt starts clean.
-            self.drop_database(&name).await;
+            if let Err(cleanup) = self.drop_database(&name).await {
+                tracing::error!(database = %name, error = %cleanup, "cannot remove a half-made tenant database");
+            }
             let _ = sqlx::query("DELETE FROM tenants WHERE id = $1")
                 .bind(&id)
                 .execute(&self.pool)
                 .await;
             return Err(err);
         }
-        sqlx::query("UPDATE tenants SET status = 'active' WHERE id = $1")
-            .bind(&id)
-            .execute(&self.pool)
-            .await
-            .map_err(crate::postgres::db_error)?;
+        // Still `creating`: the host serves it only after `activate`, once
+        // everything else of the tenant is in place.
         Ok(CreatedTenant {
             tenant: self.find(slug).await?,
             password,
@@ -251,13 +250,74 @@ impl Operator {
         Ok(())
     }
 
-    async fn drop_database(&self, name: &str) {
-        for sql in [
-            format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
-            format!("DROP ROLE IF EXISTS {name}"),
-        ] {
-            let _ = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.pool).await;
+    /// Drops a tenant's database and role. Only the owner may drop a
+    /// database, so the operator becomes the tenant's role for it (it may
+    /// grant itself that role: it created it); the connection is closed
+    /// afterwards, never returned to the pool.
+    async fn drop_database(&self, name: &str) -> AppResult<()> {
+        let mut conn = self.pool.acquire().await.map_err(crate::postgres::db_error)?;
+        conn.close_on_drop();
+        let role_exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)")
+            .bind(name)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(crate::postgres::db_error)?;
+        let mut statements = Vec::new();
+        if role_exists {
+            statements.extend([
+                format!("GRANT {name} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE"),
+                format!("SET ROLE {name}"),
+                format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+                "RESET ROLE".to_owned(),
+                format!("REVOKE {name} FROM CURRENT_USER"),
+                format!("DROP ROLE {name}"),
+            ]);
         }
+        for sql in statements {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| match e {
+                    sqlx::Error::Database(db) => {
+                        AppError::Internal(format!("removing the tenant's database failed: {}", db.message()))
+                    }
+                    other => crate::postgres::db_error(other),
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Makes a tenant that is being created active: it is served from now on.
+    pub async fn activate(&self, slug: &str) -> AppResult<Tenant> {
+        let done = sqlx::query("UPDATE tenants SET status = 'active' WHERE slug = $1 AND status = 'creating'")
+            .bind(slug)
+            .execute(&self.pool)
+            .await
+            .map_err(crate::postgres::db_error)?;
+        if done.rows_affected() == 0 {
+            return Err(AppError::Conflict(format!("tenant {slug} is not being created")));
+        }
+        self.find(slug).await
+    }
+
+    /// Removes what a creation left behind when it did not finish (an error
+    /// or a crash): the database, the role and the entry. Only for a tenant
+    /// that is still `creating`, which was never served.
+    pub async fn discard(&self, slug: &str) -> AppResult<()> {
+        let tenant = self.find(slug).await?;
+        if tenant.status != TenantStatus::Creating {
+            return Err(AppError::Conflict(format!(
+                "tenant {slug} is {}; only a tenant whose creation did not finish can be discarded",
+                tenant.status.as_str()
+            )));
+        }
+        self.drop_database(&tenant.database).await?;
+        sqlx::query("DELETE FROM tenants WHERE slug = $1 AND status = 'creating'")
+            .bind(slug)
+            .execute(&self.pool)
+            .await
+            .map_err(crate::postgres::db_error)?;
+        Ok(())
     }
 
     /// Enables or disables a tenant. A disabled tenant's data is kept.
@@ -380,6 +440,47 @@ mod tests {
         ] {
             assert!(normalize_host(bad).is_err(), "{bad}");
         }
+    }
+
+    /// A registry written before quotas (schema 0001) is migrated forward
+    /// when the operator connects: its tenants stay, unlimited.
+    #[tokio::test]
+    async fn a_registry_before_quotas_is_migrated_forward() {
+        let Some(url) = super::testing::operator_url().await else {
+            return;
+        };
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .unwrap();
+        let mut first = sqlx::migrate::Migrator {
+            migrations: std::borrow::Cow::Owned(super::MIGRATOR.migrations[..1].to_vec()),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        first.set_ignore_missing(true);
+        first.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO tenants (id, slug, host, database_name, role_name, status)
+             VALUES ('t1', 'anna', 'anna.photos.example', 'imgstow_t_anna', 'imgstow_t_anna', 'disabled')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+
+        let operator = super::Operator::connect(&url).await.unwrap();
+        let anna = operator.find("anna").await.unwrap();
+        assert_eq!(anna.host, "anna.photos.example");
+        assert_eq!(anna.status, super::TenantStatus::Disabled);
+        assert_eq!((anna.quota_storage_bytes, anna.quota_requests_per_day), (None, None));
+        let anna = operator.set_quota("anna", Some(Some(5_000_000)), None).await.unwrap();
+        assert_eq!(anna.quota_storage_bytes, Some(5_000_000));
+        // Connecting again applies nothing twice.
+        operator.close().await;
+        let operator = super::Operator::connect(&url).await.unwrap();
+        assert_eq!(operator.list().await.unwrap().len(), 1);
+        operator.close().await;
     }
 }
 
