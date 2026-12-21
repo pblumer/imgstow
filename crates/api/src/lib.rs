@@ -27,7 +27,7 @@ use imgstow_application::App;
 use std::sync::Arc;
 
 pub use openapi::ApiDoc;
-pub use security::{AccessKey, AuthMode, SecurityConfig, Sessions};
+pub use security::{AccessKey, AuthMode, PublicAddress, SecurityConfig, Sessions};
 
 /// Largest accepted JSON request body.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;

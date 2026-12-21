@@ -65,7 +65,9 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 - Similar photos (bursts, small edits) by perceptual hash, and a map of the photos with a
   position: offline by default, OpenStreetMap or swisstopo only after you choose one.
 - English and German (Switzerland). Light, dark and system themes.
-- Local API on loopback only, with a session cookie, Host/Origin checks and OpenAPI 3.1.
+- API on loopback, or for other machines over HTTPS with built-in TLS or behind a reverse
+  proxy; a session cookie, Host/Origin checks and OpenAPI 3.1. A server image for x86_64
+  and ARM64 and a Compose example with Caddy ([server guide](docs/operations/server.md)).
 
 ## Requirements
 
@@ -102,7 +104,9 @@ cargo run -p imgstow-server -- --data-dir ./data --media-root ~/Pictures
 cargo run -p imgstow-desktop
 ```
 
-Server options: `--bind` (loopback only, default `127.0.0.1:8787`), a repeatable
+Server options: `--bind` (default `127.0.0.1:8787`; other addresses need `--public-url`
+with `--tls-cert`/`--tls-key` or `--trusted-proxy`, see the
+[server guide](docs/operations/server.md) and ADR 0058), a repeatable
 `--media-root` (folders that libraries may reference), `--tools-dir` (bundled media
 tools), `--scan-workers` and `--thumbnail-workers` (parallel work; default from the CPU
 count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit),
@@ -165,6 +169,7 @@ crates/api           HTTP API (axum), auth, OpenAPI, embedded UI
 apps/server          headless binary and the shared host wiring
 apps/desktop         Tauri 2 host
 apps/web             Svelte 5 + TypeScript SPA
+deploy/docker        server image (Dockerfile, smoke test); deploy/compose: Compose with Caddy
 tests/integration    end-to-end tests with real adapters; tests/fixtures: synthetic media
 tests/e2e            browser end-to-end tests (Playwright) against the real server
 tests/desktop        desktop smoke test over WebDriver (tauri-driver)
@@ -182,6 +187,7 @@ docs/                specification, planning, architecture, ADRs, security, desi
 - [Architecture overview](docs/architecture/overview.md),
   [data model](docs/architecture/data-model.md), [ADRs](docs/adr/README.md)
 - [Threat model](docs/security/threat-model.md), [security policy](SECURITY.md)
+- [Running the server](docs/operations/server.md) (remote mode, TLS, Docker, updates)
 - [Design concept and wireframes](docs/design/design-concept.md)
 - [License inventory](docs/legal/license-inventory.md),
   [API (OpenAPI 3.1)](docs/api/openapi.json)

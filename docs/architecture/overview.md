@@ -17,8 +17,9 @@ flowchart LR
     Core --> Tools["libvips · LibRaw · FFmpeg<br/>(subprocesses)"]
 ```
 
-No component talks to the internet. The only inbound interface is the HTTP API on a
-loopback address (ADR 0006).
+No component talks to the internet on its own. The only inbound interface is the
+HTTP API: on a loopback address (ADR 0006), or for a server in remote mode over HTTPS,
+built in or behind a trusted reverse proxy (ADR 0058).
 
 ## Containers and crates
 
@@ -116,7 +117,7 @@ remembered per generator version so broken files are not retried on every reques
 | Profile | Status | Process | Bind | Folder policy | Data |
 | --- | --- | --- | --- | --- | --- |
 | DEP-01 desktop | Implemented (Linux verified) | `imgstow-desktop` embeds the host | `127.0.0.1:0` | any local folder via native dialog | OS app data dir |
-| DEP-02 family server | Partial: headless binary, loopback only | `imgstow-server` | `127.0.0.1:8787` (non-loopback refused) | `--media-root` allow-list | `--data-dir` |
+| DEP-02 family server | Partial: headless binary and image; remote mode with built-in TLS or a trusted proxy (ADR 0058) | `imgstow-server`, `deploy/docker`, `deploy/compose` | `127.0.0.1:8787`; other addresses only with `--public-url` and TLS or a trusted proxy | `--media-root` allow-list | `--data-dir` (`/data` in the image) |
 | DEP-03 hybrid | Planned (M5) | | | | |
 | DEP-04 web/cloud | Planned (M6) | | | | |
 

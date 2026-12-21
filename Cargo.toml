@@ -63,6 +63,10 @@ aws-smithy-runtime-api = { version = "1", features = ["client"] }
 s3s = "0.17.0"
 s3s-fs = "0.17.0"
 hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+# Built-in TLS of the server (ADR 0058): the rustls and ring already used by the
+# S3 client, without AWS-LC.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 async-trait = "0.1"
 axum = { version = "0.8.9", features = ["macros"] }
 # Stream helpers for server-sent events (already used by axum/hyper).

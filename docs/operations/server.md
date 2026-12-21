@@ -1,0 +1,75 @@
+# Running the imgstow server
+
+This guide covers the headless server (`imgstow-server`) in a family or home
+network: how other machines reach it, how to run it with Docker Compose, and
+how to update it. Decisions: ADR 0054 (accounts) and ADR 0058 (remote mode,
+TLS, image). Backup and restore follow in M5 step 8. Until then, stop the
+server and copy the data directory.
+
+## How the server can be reached
+
+| Mode | Options | Who can connect |
+| --- | --- | --- |
+| This machine only (default) | `--bind 127.0.0.1:8787` | browsers on the same machine, over `http://127.0.0.1:8787` |
+| Built-in TLS | `--bind 0.0.0.0:8443 --public-url https://photos.example --tls-cert cert.pem --tls-key key.pem` | anyone who can reach the port, over HTTPS |
+| Behind a reverse proxy | `--bind 0.0.0.0:8787 --public-url https://photos.example --trusted-proxy 172.30.87.2` | anyone who can reach the proxy; the proxy serves HTTPS |
+
+Each option has an environment variable: `IMGSTOW_BIND`, `IMGSTOW_PUBLIC_URL`,
+`IMGSTOW_TLS_CERT`, `IMGSTOW_TLS_KEY` and `IMGSTOW_TRUSTED_PROXIES`
+(comma-separated).
+
+- **Every address other than loopback** needs `--public-url` and either built-in TLS or `--trusted-proxy`. The server refuses to start otherwise. It never serves the web UI to other machines over plain HTTP.
+- **The public address** is `https://` with a host name and an optional port, nothing else. The server accepts only requests for this host (and its local addresses), and state-changing requests only from its origin. Cookies are `Secure`, and responses carry `Strict-Transport-Security`.
+- **Built-in TLS** uses rustls with a PEM certificate chain and its PEM private key (PKCS#8, PKCS#1 or SEC1), for example from Let's Encrypt via certbot or acme.sh. It offers TLS 1.2 and 1.3 with HTTP/2. The certificate is read at start, so restart the server after renewing it.
+- **Behind a proxy**, `--trusted-proxy` names the proxy's address.
+  - Only requests from that address may name the client in `X-Forwarded-For`; the server takes the last address the proxy added. This keeps the limits on failed sign-ins per client instead of per proxy.
+  - The proxy must pass the `Host` header on unchanged (Caddy, nginx with `proxy_set_header Host $host`, Traefik do).
+  - Do not publish the server's own port: whoever reaches it directly bypasses HTTPS.
+- **The first administrator**: on the first start the server prints a setup link with a one-time token. In Compose it is in `docker compose logs imgstow`. Alternatively set `IMGSTOW_SETUP_TOKEN`. The link uses the public address.
+
+## Docker image
+
+The image is built from this repository; no image is published.
+
+```sh
+docker build -f deploy/docker/Dockerfile -t imgstow-server:local .
+```
+
+- **Contents**: Debian trixie (slim) with `libvips-tools`, `ffmpeg` and `ca-certificates`, plus the server binary with the web UI embedded. That is about 930 MB, mostly FFmpeg's libraries.
+- **User**: runs as user `imgstow` (uid 10001), not as root.
+- **Data**: in `/data` (a volume). Media in `/media` (`--media-root /media` is the default command).
+- **Platforms**: x86_64 and ARM64. CI builds and smoke-tests both (`deploy/docker/smoke.sh`).
+- **Licences**: in `/usr/share/doc/imgstow`. That folder holds the AGPL licence of imgstow, the licence inventory, and the licence texts of every Rust crate and bundled JavaScript package. The Debian packages keep theirs in `/usr/share/doc/<package>/copyright`.
+  - The FFmpeg of Debian is built with GPL components. It runs as a separate program and is not linked into imgstow.
+  - Whoever passes the image on also passes on the obligations of these licences, including the source code offer of the AGPL (the image label `org.opencontainers.image.source` names the repository).
+
+## Docker Compose with Caddy
+
+`deploy/compose` holds an example: the server and Caddy, which gets a
+certificate for your domain from Let's Encrypt and renews it.
+
+1. Point a domain at the machine and open ports 80 and 443 to it.
+2. Copy `deploy/compose` (keep the repository next to it for the build, or change `build.context`).
+3. Copy `example.env` to `.env` and set `IMGSTOW_DOMAIN` (the domain, without `https://`) and `IMGSTOW_MEDIA` (the folder with your media).
+4. Run `docker compose up -d --build`, then `docker compose logs imgstow` for the setup link.
+
+The two containers use a network of their own with fixed addresses, so the
+server can trust exactly the proxy. Choose another subnet if `172.30.87.0/24`
+is already used. Catalog and thumbnails are in the volume `imgstow-data`,
+and Caddy's certificates in `caddy-data`.
+
+## Updating
+
+1. Read the release notes. The catalog is migrated forward at the first start of a new version. An older version refuses a catalog that a newer one migrated ("migration … was previously applied but is missing"), so going back needs the copy from step 2.
+2. Stop the server and copy the data directory (or the `imgstow-data` volume), for example `docker run --rm -v imgstow_imgstow-data:/data -v "$PWD":/backup debian:trixie-slim tar -C /data -czf /backup/imgstow-data.tgz .`.
+3. Update the repository, rebuild and start: `git pull && docker compose up -d --build`.
+4. Check `docker compose logs imgstow` and the health address `https://<domain>/api/v1/health`, which shows the version.
+
+Media files, XMP sidecars and managed libraries in `/media` are not changed by
+an update.
+
+## Moving from loopback to remote mode
+
+A server that ran on loopback keeps its catalog and accounts. Start it with
+the remote options above; people sign in once more on the new address,
+because browsers keep cookies per host.

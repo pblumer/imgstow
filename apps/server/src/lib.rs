@@ -2,7 +2,10 @@
 //! application with its adapters, binds a loopback listener and serves the API
 //! and web UI until shutdown.
 
+pub mod tls;
+
 use anyhow::{Context, bail};
+pub use imgstow_api::PublicAddress;
 use imgstow_api::{AccessKey, SecurityConfig};
 use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::storage_router::StorageRouter;
@@ -14,7 +17,7 @@ use imgstow_storage::FilesystemStorage;
 pub use imgstow_storage_s3::EndpointPolicy;
 use imgstow_storage_s3::{S3Options, S3Storage};
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
@@ -23,8 +26,10 @@ use tokio_util::sync::CancellationToken;
 pub struct HostOptions {
     /// Catalog and derivative cache. Must be on a local file system.
     pub data_dir: PathBuf,
-    /// Must be a loopback address in M0 (remote access needs TLS and accounts).
+    /// A loopback address, or with `remote` and accounts any address (ADR 0058).
     pub bind: SocketAddr,
+    /// How people reach a server from other machines; `None`: this machine only.
+    pub remote: Option<Remote>,
     pub folder_policy: FolderPolicy,
     /// Directory with bundled media tools, searched before `PATH`.
     pub tools_dir: Option<PathBuf>,
@@ -32,6 +37,23 @@ pub struct HostOptions {
     pub limits: Limits,
     /// Which S3 endpoints storage roots may reach (ADR 0047).
     pub s3_endpoints: EndpointPolicy,
+}
+
+/// Remote mode (ADR 0058): the HTTPS address people use, served either with
+/// built-in TLS or behind a reverse proxy that terminates TLS.
+#[derive(Debug, Clone)]
+pub struct Remote {
+    pub public_address: PublicAddress,
+    /// PEM certificate chain and private key for built-in TLS.
+    pub tls: Option<TlsFiles>,
+    /// Addresses of reverse proxies whose `X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<IpAddr>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TlsFiles {
+    pub cert: PathBuf,
+    pub key: PathBuf,
 }
 
 /// How people sign in (ADR 0054).
@@ -80,6 +102,9 @@ impl Default for Limits {
 /// A running API listener.
 pub struct RunningHost {
     pub addr: SocketAddr,
+    /// Built-in TLS is on.
+    tls: bool,
+    public_address: Option<PublicAddress>,
     pub app: App,
     access_key: Option<AccessKey>,
     setup_token: Option<AccessKey>,
@@ -88,8 +113,17 @@ pub struct RunningHost {
 }
 
 impl RunningHost {
+    /// The local address of the listener.
     pub fn base_url(&self) -> String {
-        format!("http://{}", self.addr)
+        let scheme = if self.tls { "https" } else { "http" };
+        format!("{scheme}://{}", self.addr)
+    }
+
+    /// Where people open the server: the public address, if there is one.
+    pub fn public_url(&self) -> String {
+        self.public_address
+            .as_ref()
+            .map_or_else(|| self.base_url(), PublicAddress::origin)
     }
 
     /// URL that signs the browser in. The key is in the fragment, which browsers
@@ -98,7 +132,7 @@ impl RunningHost {
     pub fn login_url(&self) -> String {
         match &self.access_key {
             Some(key) => format!("{}/#key={}", self.base_url(), key.expose_secret()),
-            None => format!("{}/", self.base_url()),
+            None => format!("{}/", self.public_url()),
         }
     }
 
@@ -107,7 +141,7 @@ impl RunningHost {
     pub fn setup_url(&self) -> Option<String> {
         self.setup_token
             .as_ref()
-            .map(|token| format!("{}/#setup={}", self.base_url(), token.expose_secret()))
+            .map(|token| format!("{}/#setup={}", self.public_url(), token.expose_secret()))
     }
 
     pub async fn shutdown(self) -> anyhow::Result<()> {
@@ -220,18 +254,43 @@ fn prepare_data_dir(data_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Remote mode needs accounts and HTTPS (ADR 0058): any address other than
+/// loopback only with a public HTTPS address and either built-in TLS or a
+/// trusted reverse proxy.
+fn check_remote(options: &HostOptions) -> anyhow::Result<()> {
+    let accounts = matches!(options.auth, HostAuth::Accounts { .. });
+    match &options.remote {
+        Some(_) if !accounts => bail!("remote access needs user accounts"),
+        Some(remote)
+            if remote.tls.is_none() && remote.trusted_proxies.is_empty() && !options.bind.ip().is_loopback() =>
+        {
+            bail!(
+                "refusing to listen on {} without TLS: give --tls-cert and --tls-key, \
+                 or --trusted-proxy for a reverse proxy that serves {}",
+                options.bind,
+                remote.public_address.origin()
+            )
+        }
+        Some(_) => Ok(()),
+        None if options.bind.ip().is_loopback() => Ok(()),
+        None => bail!(
+            "refusing to listen on {}: other machines reach the server only through its HTTPS \
+             address; give --public-url with --tls-cert and --tls-key, or with --trusted-proxy",
+            options.bind
+        ),
+    }
+}
+
 /// Builds the application, binds the listener and starts serving.
 pub async fn start(
     options: HostOptions,
     shutdown_signal: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<RunningHost> {
-    if !options.bind.ip().is_loopback() {
-        bail!(
-            "refusing to listen on {}: this version only serves the loopback interface \
-             (remote access needs TLS and user accounts, planned for a later milestone)",
-            options.bind
-        );
-    }
+    check_remote(&options)?;
+    let tls = match options.remote.as_ref().and_then(|r| r.tls.as_ref()) {
+        Some(files) => Some(tls::load_config(&files.cert, &files.key)?),
+        None => None,
+    };
     let app = build_app(
         &options.data_dir,
         options.folder_policy,
@@ -252,8 +311,12 @@ pub async fn start(
             } else {
                 None
             };
-            let security = SecurityConfig::loopback(addr, AccessKey::generate())
+            let mut security = SecurityConfig::loopback(addr, AccessKey::generate())
                 .with_accounts(setup_token.clone(), SessionPolicy::default());
+            if let Some(remote) = &options.remote {
+                security =
+                    security.with_public_address(&remote.public_address, tls.is_some(), remote.trusted_proxies.clone());
+            }
             (security, None, setup_token)
         }
     };
@@ -265,21 +328,29 @@ pub async fn start(
     app.spawn_watchers(shutdown.clone(), imgstow_application::watch::QUIET);
     let stop = shutdown.clone();
     let events = app.clone();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-            .with_graceful_shutdown(async move {
-                tokio::select! {
-                    () = shutdown_signal => {}
-                    () = stop.cancelled() => {}
-                }
-                // Open event streams never end by themselves.
-                events.close_events();
-            })
-            .await
-    });
-    tracing::info!(%addr, "listening");
+    let stopped = async move {
+        tokio::select! {
+            () = shutdown_signal => {}
+            () = stop.cancelled() => {}
+        }
+        // Open event streams never end by themselves.
+        events.close_events();
+    };
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    let has_tls = tls.is_some();
+    let task = match tls {
+        Some(config) => {
+            use axum::serve::ListenerExt;
+            let listener = tls::TlsListener::new(listener, config)?.tap_io(|_| {});
+            tokio::spawn(async move { axum::serve(listener, service).with_graceful_shutdown(stopped).await })
+        }
+        None => tokio::spawn(async move { axum::serve(listener, service).with_graceful_shutdown(stopped).await }),
+    };
+    tracing::info!(%addr, tls = has_tls, "listening");
     Ok(RunningHost {
         addr,
+        tls: has_tls,
+        public_address: options.remote.map(|r| r.public_address),
         app,
         access_key,
         setup_token,

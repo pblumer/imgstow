@@ -1,0 +1,5 @@
+# Caddy gets and renews the certificate for the domain and passes requests on
+# with their Host header; it replaces X-Forwarded-For with the client address.
+{$IMGSTOW_DOMAIN} {
+	reverse_proxy imgstow:8787
+}

@@ -124,6 +124,10 @@ pub struct SecurityConfig {
     pub allowed_origins: Vec<String>,
     /// Adds `Secure` to the session cookie. Required behind TLS.
     pub secure_cookies: bool,
+    /// Peers whose `X-Forwarded-For` names the client (a reverse proxy on a
+    /// known address, ADR 0058); the limits on failed sign-ins then count
+    /// per client instead of per proxy.
+    pub trusted_proxies: Vec<IpAddr>,
     /// Access-key sessions expire after this much inactivity.
     pub session_idle_timeout: Duration,
 }
@@ -133,7 +137,10 @@ impl SecurityConfig {
     /// literal address and `localhost` with the bound port.
     pub fn loopback(addr: SocketAddr, access_key: AccessKey) -> Self {
         let port = addr.port();
+        // Listening on every interface: local requests name 127.0.0.1.
         let literal = match addr {
+            SocketAddr::V4(v4) if v4.ip().is_unspecified() => "127.0.0.1".to_owned(),
+            SocketAddr::V6(v6) if v6.ip().is_unspecified() => "[::1]".to_owned(),
             SocketAddr::V4(v4) => v4.ip().to_string(),
             SocketAddr::V6(v6) => format!("[{}]", v6.ip()),
         };
@@ -144,8 +151,27 @@ impl SecurityConfig {
             allowed_hosts: hosts,
             allowed_origins: origins,
             secure_cookies: false,
+            trusted_proxies: Vec::new(),
             session_idle_timeout: Duration::from_secs(7 * 24 * 3600),
         }
+    }
+
+    /// Serves the HTTPS address people use (ADR 0058): its host and origin
+    /// are accepted besides the local ones, cookies get `Secure` and
+    /// responses `Strict-Transport-Security`. With built-in TLS the local
+    /// origins are HTTPS too.
+    #[must_use]
+    pub fn with_public_address(mut self, address: &PublicAddress, tls: bool, trusted_proxies: Vec<IpAddr>) -> Self {
+        if tls {
+            self.allowed_origins = self.allowed_hosts.iter().map(|h| format!("https://{h}")).collect();
+        }
+        if !self.allowed_hosts.contains(&address.host) {
+            self.allowed_hosts.push(address.host.clone());
+            self.allowed_origins.push(address.origin());
+        }
+        self.secure_cookies = true;
+        self.trusted_proxies = trusted_proxies;
+        self
     }
 
     /// Signs in with accounts instead of the access key (server).
@@ -153,6 +179,40 @@ impl SecurityConfig {
     pub fn with_accounts(mut self, setup_token: Option<AccessKey>, policy: SessionPolicy) -> Self {
         self.auth = AuthMode::Accounts { setup_token, policy };
         self
+    }
+}
+
+/// The HTTPS address a server is reached at, e.g. `https://photos.example`
+/// (ADR 0058): scheme `https`, a host and optionally a port, nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicAddress {
+    /// As browsers send it in `Host`: `photos.example` or `photos.example:8443`.
+    pub host: String,
+}
+
+impl PublicAddress {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let rest = value
+            .trim()
+            .strip_prefix("https://")
+            .ok_or_else(|| format!("{value}: the public address must start with https://"))?;
+        let host = rest.strip_suffix('/').unwrap_or(rest).to_ascii_lowercase();
+        let valid = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'));
+        if !valid {
+            return Err(format!(
+                "{value}: the public address is https:// with a host name and an optional port, without a path"
+            ));
+        }
+        // The default port is not part of the Host header.
+        let host = host.strip_suffix(":443").map_or(host.clone(), str::to_owned);
+        Ok(Self { host })
+    }
+
+    pub fn origin(&self) -> String {
+        format!("https://{}", self.host)
     }
 }
 
@@ -475,6 +535,10 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
         );
     }
 
+    // The client behind a trusted proxy, for the limits on failed attempts.
+    let client = client_of(&request, &config.trusted_proxies);
+    let mut request = request;
+    request.extensions_mut().insert(client);
     let is_api = request.uri().path().starts_with("/api/");
     if is_api && !is_safe(request.method()) {
         let headers = request.headers();
@@ -500,6 +564,12 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
 
     let response = next.run(request).await;
     let mut response = with_security_headers(response, is_api);
+    if config.secure_cookies {
+        response.headers_mut().insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000"),
+        );
+    }
     // Map tiles from the provider the user chose (ADR 0040), and nothing else.
     if !is_api
         && let Some(origin) = sessions.app.as_ref().and_then(|a| a.tile_origin())
@@ -543,6 +613,9 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientAddr {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut axum::http::request::Parts, _: &S) -> Result<Self, Self::Rejection> {
+        if let Some(client) = parts.extensions.get::<ClientAddr>() {
+            return Ok(*client);
+        }
         Ok(Self(
             parts
                 .extensions
@@ -550,6 +623,33 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientAddr {
                 .map(|c| c.0.ip()),
         ))
     }
+}
+
+/// The connecting peer, or behind a trusted proxy the last address it added
+/// to `X-Forwarded-For` (earlier entries come from the client and can be
+/// forged).
+fn client_of(request: &Request, trusted: &[IpAddr]) -> ClientAddr {
+    let peer = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let Some(peer) = peer else {
+        return ClientAddr(None);
+    };
+    if !trusted.contains(&peer) {
+        return ClientAddr(Some(peer));
+    }
+    // Only the very last entry: if it does not parse, an earlier one (from
+    // the client) must not take its place.
+    let forwarded = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .and_then(|v| v.trim().parse::<IpAddr>().ok());
+    ClientAddr(Some(forwarded.unwrap_or(peer)))
 }
 
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
