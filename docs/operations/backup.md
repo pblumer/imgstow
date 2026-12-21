@@ -160,7 +160,7 @@ A server with `IMGSTOW_DATABASE_URL` keeps its catalog in PostgreSQL (ADR 0063).
 - It is taken from one snapshot, so it and the row counts of the manifest describe the same state.
 - It holds no sessions.
 
-The server needs the PostgreSQL client programs (`pg_dump`, `pg_restore`), version 16 or newer. They are found on `PATH` or in `IMGSTOW_PG_BIN`. Their version must not be older than the database server's. The password goes to them in their environment, never on a command line.
+The server needs the PostgreSQL client programs (`pg_dump`, `pg_restore`), version 16 or newer. They are found on `PATH` or in `IMGSTOW_PG_BIN`. Their version matters in two ways. `pg_dump` must not be older than the database server. `pg_restore` must not be newer than the server it restores into, so a restore with newer client programs is refused before it starts. The password goes to them in their environment, never on a command line.
 
 To restore, stop the server first, then:
 

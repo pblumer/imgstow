@@ -51,10 +51,12 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     services:
-      # Throw-away PostgreSQL for the catalog tests on PostgreSQL (ADR 0063); the oldest
-      # supported version. Trust authentication: no password exists anywhere.
+      # Throw-away PostgreSQL for the catalog tests on PostgreSQL (ADR 0063), the version of
+      # Arch's client programs (pg_restore restores only into a server as new as itself);
+      # the oldest supported version, 16, runs in the e2e job. Trust authentication: no
+      # password exists anywhere.
       postgres:
-        image: postgres:16@sha256:2586e2a95d1c9b31cb2967feb562948f7d364854453d703039b6efa45fe48417
+        image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         options: >-
@@ -138,6 +140,11 @@ jobs:
         run: npx playwright test
         env:
           IMGSTOW_E2E_POSTGRES: postgres://postgres@localhost:5432/postgres
+      - name: Catalog and server tests on PostgreSQL 16, the oldest supported version
+        run: pg_restore --version && cargo test --locked -p imgstow-catalog -p imgstow-server
+        env:
+          IMGSTOW_TEST_POSTGRES: postgres://postgres@localhost:5432/postgres
+          IMGSTOW_REQUIRE_POSTGRES: "1"
 
   desktop-e2e:
     # Desktop smoke test (QA-04): the Tauri app with its embedded API, driven over

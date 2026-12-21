@@ -188,6 +188,22 @@ impl Catalog {
     }
 }
 
+/// Major version of a client program (`pg_restore (PostgreSQL) 18.1` gives 18).
+async fn client_major(program: &str) -> AppResult<i32> {
+    let mut command = tokio::process::Command::new(tool(program));
+    command.arg("--version").kill_on_drop(true);
+    let out = run(command, &format!("{program} --version")).await?;
+    parse_major(&String::from_utf8_lossy(&out))
+        .ok_or_else(|| AppError::Internal(format!("{program} reports no version it can be checked by")))
+}
+
+fn parse_major(version: &str) -> Option<i32> {
+    let word = version
+        .split_whitespace()
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
+    word.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
 /// Checks that `dump` is a readable archive of `pg_dump` (its table of contents).
 pub async fn check_dump(dump: &Path) -> AppResult<()> {
     let mut command = tokio::process::Command::new(tool("pg_restore"));
@@ -209,9 +225,10 @@ pub(crate) async fn restore_into(options: PgConnectOptions, password: Option<Sec
         .connect_with(options.clone())
         .await
         .map_err(|e| AppError::Internal(format!("cannot connect to {database}: {}", super::safe(&e))))?;
-    let checks: (i64, String) = sqlx::query_as(
+    let checks: (i64, String, i32) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema()),
-                (SELECT datcollate::text FROM pg_database WHERE datname = current_database())",
+                (SELECT datcollate::text FROM pg_database WHERE datname = current_database()),
+                current_setting('server_version_num')::int / 10000",
     )
     .fetch_one(&pool)
     .await
@@ -226,6 +243,16 @@ pub(crate) async fn restore_into(options: PgConnectOptions, password: Option<Sec
         return Err(AppError::Unsupported(format!(
             "the database {database} sorts text by {}; create it with LC_COLLATE 'C'",
             checks.1
+        )));
+    }
+    // PostgreSQL restores an archive only into a server at least as new as
+    // pg_restore: a newer one writes settings an older server does not know,
+    // and would fail halfway through.
+    let client = client_major("pg_restore").await?;
+    if client > checks.2 {
+        return Err(AppError::Unsupported(format!(
+            "pg_restore {client} is newer than the database server ({}); use the PostgreSQL {} client programs (on PATH or in {PG_BIN_ENV})",
+            checks.2, checks.2
         )));
     }
     let access = Access { options, password };
@@ -254,6 +281,17 @@ pub async fn summarize(catalog: &Catalog) -> AppResult<SnapshotSummary> {
 #[cfg(test)]
 mod tests {
     use super::Access;
+
+    #[test]
+    fn client_versions_are_read() {
+        assert_eq!(super::parse_major("pg_restore (PostgreSQL) 18.1\n"), Some(18));
+        assert_eq!(
+            super::parse_major("pg_restore (PostgreSQL) 16.6 (Ubuntu 16.6-0ubuntu0.24.04.1)"),
+            Some(16)
+        );
+        assert_eq!(super::parse_major("pg_restore (PostgreSQL) 19devel"), Some(19));
+        assert_eq!(super::parse_major("nothing"), None);
+    }
 
     #[test]
     fn passwords_come_from_the_address_decoded() {
