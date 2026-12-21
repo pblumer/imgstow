@@ -2444,8 +2444,10 @@ version = "0.1.0-m0"
 dependencies = [
  "async-trait",
  "dunce",
+ "hex",
  "imgstow-application",
  "imgstow-domain",
+ "rand",
  "serde",
  "serde_json",
  "sqlx",
@@ -2572,6 +2574,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "url",

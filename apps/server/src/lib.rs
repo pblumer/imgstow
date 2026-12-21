@@ -2,6 +2,7 @@
 //! application with its adapters, binds a loopback listener and serves the API
 //! and web UI until shutdown.
 
+pub mod cloud;
 pub mod probe;
 pub mod restore;
 pub mod tls;
@@ -164,12 +165,24 @@ impl RunningHost {
     }
 }
 
-/// Creates the application with the catalog (SQLite in the data directory, or
-/// PostgreSQL with `database_url`), the file system and S3 providers and the
-/// external media tools.
+/// Where an application's catalog lives.
+pub enum CatalogSource<'a> {
+    /// SQLite in the data directory.
+    Sqlite,
+    /// PostgreSQL at a connection string (ADR 0063).
+    PostgresUrl(&'a imgstow_application::s3::Secret),
+    /// PostgreSQL with prepared options and their password (a tenant, ADR 0064).
+    Postgres {
+        options: Box<imgstow_catalog::postgres::PgConnectOptions>,
+        password: imgstow_application::s3::Secret,
+    },
+}
+
+/// Creates the application with the catalog, the file system and S3
+/// providers and the external media tools.
 pub async fn build_app(
     data_dir: &Path,
-    database_url: Option<&imgstow_application::s3::Secret>,
+    source: CatalogSource<'_>,
     folder_policy: FolderPolicy,
     tools_dir: Option<&Path>,
     limits: Limits,
@@ -179,9 +192,12 @@ pub async fn build_app(
     prepare_data_dir(data_dir)?;
     let data_dir = dunce::canonicalize(data_dir)
         .with_context(|| format!("cannot resolve data directory {}", data_dir.display()))?;
-    let catalog: Arc<dyn imgstow_application::ports::CatalogRepository> = match database_url {
-        Some(url) => Arc::new(PostgresCatalog::open(url.expose(), &data_dir).await?),
-        None => Arc::new(SqliteCatalog::open(&data_dir).await?),
+    let catalog: Arc<dyn imgstow_application::ports::CatalogRepository> = match source {
+        CatalogSource::PostgresUrl(url) => Arc::new(PostgresCatalog::open(url.expose(), &data_dir).await?),
+        CatalogSource::Postgres { options, password } => {
+            Arc::new(PostgresCatalog::open_with(*options, Some(password), &data_dir).await?)
+        }
+        CatalogSource::Sqlite => Arc::new(SqliteCatalog::open(&data_dir).await?),
     };
     let metadata = MediaMetadataReader::new(MetadataTools::discover(tools_dir));
     let renderer = MediaRenderer::detect(RenderTools::discover(tools_dir)).await;
@@ -305,7 +321,10 @@ pub async fn start(
     };
     let app = build_app(
         &options.data_dir,
-        options.database_url.as_ref(),
+        options
+            .database_url
+            .as_ref()
+            .map_or(CatalogSource::Sqlite, CatalogSource::PostgresUrl),
         options.folder_policy,
         options.tools_dir.as_deref(),
         options.limits,

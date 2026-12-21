@@ -109,6 +109,30 @@ enum Command {
     /// Creates the empty PostgreSQL database named in IMGSTOW_DATABASE_URL, sorting text by
     /// bytes as the catalog needs; the role must be allowed to create databases.
     CreateDatabase,
+    /// Serves the tenants of the operator database in IMGSTOW_OPERATOR_DATABASE_URL, each at
+    /// its own host name, behind a reverse proxy that terminates TLS (ADR 0064).
+    Cloud {
+        /// Directory with a folder per tenant (cache, uploads, credentials, media).
+        #[arg(long, env = "IMGSTOW_DATA_DIR")]
+        data_dir: PathBuf,
+        /// Address to listen on; other than loopback only with --trusted-proxy.
+        #[arg(long, env = "IMGSTOW_BIND", default_value = "127.0.0.1:8787")]
+        bind: SocketAddr,
+        /// Address of the reverse proxy that serves the tenants' HTTPS addresses.
+        #[arg(long = "trusted-proxy", env = "IMGSTOW_TRUSTED_PROXIES", value_delimiter = ',')]
+        trusted_proxies: Vec<std::net::IpAddr>,
+        /// Directory with bundled media tools, searched before PATH.
+        #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
+        tools_dir: Option<PathBuf>,
+    },
+    /// Manages the tenants of the cloud profile (ADR 0064) in IMGSTOW_OPERATOR_DATABASE_URL.
+    Tenant {
+        /// The cloud data directory (as for `cloud`).
+        #[arg(long, env = "IMGSTOW_DATA_DIR")]
+        data_dir: PathBuf,
+        #[command(subcommand)]
+        action: TenantAction,
+    },
     /// Checks a backup folder (manifest, SHA-256, integrity, rows) without changing anything.
     CheckBackup {
         /// The backup folder (imgstow-backup-…).
@@ -123,6 +147,71 @@ enum Command {
         #[arg(long, env = "IMGSTOW_DATA_DIR")]
         data_dir: Option<PathBuf>,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum TenantAction {
+    /// Creates a tenant with its own database and role, and prints its one-time setup link.
+    Create {
+        /// Short name: 2 to 31 lower-case letters, digits and hyphens.
+        slug: String,
+        /// The host name the tenant is reached at, e.g. familie-muster.photos.example.
+        #[arg(long)]
+        host: String,
+    },
+    /// Lists the tenants.
+    List,
+    /// Stops serving a tenant (within a few seconds); its data is kept.
+    Disable { slug: String },
+    /// Serves a disabled tenant again.
+    Enable { slug: String },
+}
+
+/// The operator database's connection string from the environment.
+fn operator_url() -> anyhow::Result<imgstow_application::s3::Secret> {
+    std::env::var(imgstow_server::cloud::OPERATOR_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .map(imgstow_application::s3::Secret::new)
+        .with_context(|| format!("{} is not set", imgstow_server::cloud::OPERATOR_ENV))
+}
+
+async fn run_tenant(data_dir: &std::path::Path, action: TenantAction) -> anyhow::Result<()> {
+    use imgstow_catalog::operator::{Operator, TenantStatus};
+    let operator = Operator::connect(operator_url()?.expose()).await?;
+    let result = async {
+        match action {
+            TenantAction::Create { slug, host } => {
+                let created = imgstow_server::cloud::create_tenant(data_dir, &operator, &slug, &host).await?;
+                println!(
+                    "Created tenant {} at https://{}.",
+                    created.tenant.slug, created.tenant.host
+                );
+                println!(
+                    "Give this one-time link to the tenant's first administrator, through a channel you trust \
+                     (it is not shown again):"
+                );
+                println!("{}", created.setup_url);
+            }
+            TenantAction::List => {
+                for t in operator.list().await? {
+                    println!("{}\t{}\t{}\t{}", t.slug, t.host, t.status.as_str(), t.created_at);
+                }
+            }
+            TenantAction::Disable { slug } => {
+                let t = operator.set_status(&slug, TenantStatus::Disabled).await?;
+                println!("Tenant {} is disabled; its data is kept.", t.slug);
+            }
+            TenantAction::Enable { slug } => {
+                let t = operator.set_status(&slug, TenantStatus::Active).await?;
+                println!("Tenant {} is served again.", t.slug);
+            }
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    operator.close().await;
+    result
 }
 
 /// A time as RFC 3339, for people reading the output.
@@ -148,6 +237,37 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
                 m.tables.values().sum::<u64>()
             );
         }
+        Command::Cloud {
+            data_dir,
+            bind,
+            trusted_proxies,
+            tools_dir,
+        } => {
+            let host = imgstow_server::cloud::start_cloud(
+                imgstow_server::cloud::CloudOptions {
+                    data_dir,
+                    bind,
+                    trusted_proxies,
+                    tools_dir,
+                    limits: imgstow_server::Limits::default(),
+                    // Tenants reach only public HTTPS endpoints (DEP-04).
+                    s3_endpoints: imgstow_server::EndpointPolicy {
+                        allow_private: false,
+                        allow_http: false,
+                    },
+                },
+                &operator_url()?,
+                shutdown_signal(),
+            )
+            .await?;
+            println!(
+                "imgstow cloud host {} listening on {}",
+                env!("CARGO_PKG_VERSION"),
+                host.addr()
+            );
+            host.wait().await?;
+        }
+        Command::Tenant { data_dir, action } => run_tenant(&data_dir, action).await?,
         Command::CreateDatabase => {
             let url = database_url().with_context(|| format!("{DATABASE_ENV} is not set"))?;
             let name = imgstow_server::restore::create_database(&url).await?;

@@ -515,7 +515,7 @@ desktop, the family server and SQLite stay as they are. Order:
    applies them with `pg_restore` in one transaction into an empty database.
    The server smoke test, the S3 restore test and the whole browser E2E suite
    run on PostgreSQL in CI.
-4. Tenants (IAM-01.6; ADR):
+4. DONE — Tenants (IAM-01.6; ADR):
    - An operator database with the tenant registry; one database and role
      per tenant, created and migrated by an operator command.
    - Requests are routed by host name. Everything of a tenant is scoped to it:
@@ -525,6 +525,15 @@ desktop, the family server and SQLite stay as they are. Order:
      with a one-time setup link.
    - Cross-tenant tests over every route (IDOR/BOLA, sessions, share links,
      events, files).
+   Delivered (ADR 0064): `imgstow-server cloud` serves every active tenant
+   of the operator database at its host, each as an application of its own
+   with its catalog in its own database and role (`CONNECT` revoked from
+   `PUBLIC`). `tenant create|list|disable|enable` manage the registry;
+   creation prints a one-time setup link. Unknown, disabled and missing
+   tenants get the same 421. Cross-tenant tests: every protected route with
+   the other tenant's ids, sessions, setup tokens, share links, folders and
+   a direct connection with the other tenant's role. Quotas follow with
+   provided storage (step 5).
 5. Provided storage and BYOS (STO, DEP-04):
    - Each tenant gets managed storage under its own prefix of the provided
      bucket, with credentials of its own.
@@ -551,7 +560,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
 | DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | Verified: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060), backup and restore (ADR 0061), crash and upgrade tests (M5 exit report); image not published until M7 |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
-| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; cloud M6 |
+| DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | In Progress: same SPA verified in Chromium; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage, BYOS and the Compose profile open |
 
 ### Architecture (§3, §4)
 
@@ -641,7 +650,7 @@ desktop, the family server and SQLite stay as they are. Order:
 | IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Verified (ADR 0055; every library route as stranger, viewer and editor; foreign ids in bodies) |
 | IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Verified (ADR 0055, 0056, 0057; API leak tests, E2E `19-accounts`, `20-share-links`) |
 | IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
-| IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Planned |
+| IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Implemented: a database, role and application per tenant, routing by host, one-time setup link (ADR 0064); `apps/server/tests/cloud.rs` checks every protected route, sessions, setup tokens, share links, folders and database access across tenants; quotas with provided storage (M6 step 5) |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |
 | SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation, timeouts, pixel/byte limits, untrusted libvips loaders blocked (ADR 0019); per-process memory caps and sandboxing planned |

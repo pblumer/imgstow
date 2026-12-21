@@ -16,6 +16,7 @@
 // `Any` driver).
 #![allow(clippy::duplicate_mod)]
 
+pub mod operator;
 pub mod postgres;
 pub mod sqlite;
 
