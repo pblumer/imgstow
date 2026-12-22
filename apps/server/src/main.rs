@@ -6,6 +6,13 @@ use imgstow_api::AccessKey;
 use imgstow_application::FolderPolicy;
 use imgstow_server::{HostAuth, HostOptions, Limits, PublicAddress, Remote, TlsFiles, start};
 use std::net::SocketAddr;
+
+const DEFAULT_REQUEST_LIMIT: u32 = imgstow_server::RequestLimit::DEFAULT.per_minute;
+
+/// The limit per client address; 0 turns it off.
+fn limit_of(per_minute: u32) -> Option<imgstow_server::RequestLimit> {
+    (per_minute > 0).then(|| imgstow_server::RequestLimit::per_minute(per_minute))
+}
 use std::path::PathBuf;
 
 /// Access keys of earlier versions; the server now signs in with accounts.
@@ -65,6 +72,12 @@ struct Args {
     )]
     trusted_proxies: Vec<std::net::IpAddr>,
 
+    /// Requests one client address may make per minute, a third of them at
+    /// once (ADR 0071); 0 leaves limiting to the reverse proxy. Only for
+    /// clients on other machines.
+    #[arg(long, env = "IMGSTOW_REQUEST_LIMIT", default_value_t = DEFAULT_REQUEST_LIMIT)]
+    request_limit: u32,
+
     /// Folder below which libraries may reference media. Repeat for several folders.
     #[arg(long = "media-root", required = true)]
     media_roots: Vec<PathBuf>,
@@ -121,6 +134,11 @@ enum Command {
         /// Address of the reverse proxy that serves the tenants' HTTPS addresses.
         #[arg(long = "trusted-proxy", env = "IMGSTOW_TRUSTED_PROXIES", value_delimiter = ',')]
         trusted_proxies: Vec<std::net::IpAddr>,
+        /// Requests one client address may make per minute, a third of them at
+        /// once (ADR 0071); 0 leaves limiting to the reverse proxy. Only for
+        /// clients on other machines.
+        #[arg(long, env = "IMGSTOW_REQUEST_LIMIT", default_value_t = DEFAULT_REQUEST_LIMIT)]
+        request_limit: u32,
         /// Directory with bundled media tools, searched before PATH.
         #[arg(long, env = "IMGSTOW_TOOLS_DIR")]
         tools_dir: Option<PathBuf>,
@@ -358,6 +376,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             trusted_proxies,
             tools_dir,
             tls_ask,
+            request_limit,
         } => {
             let host = imgstow_server::cloud::start_cloud(
                 imgstow_server::cloud::CloudOptions {
@@ -372,6 +391,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
                         allow_http: false,
                     },
                     tls_ask,
+                    request_limit: limit_of(request_limit),
                 },
                 &operator_url()?,
                 shutdown_signal(),
@@ -477,6 +497,7 @@ async fn main() -> anyhow::Result<()> {
                 .zip(args.tls_key.clone())
                 .map(|(cert, key)| TlsFiles { cert, key }),
             trusted_proxies: args.trusted_proxies.clone(),
+            request_limit: limit_of(args.request_limit),
         }),
         None => None,
     };

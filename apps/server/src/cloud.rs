@@ -212,6 +212,9 @@ pub struct CloudOptions {
     /// Where the reverse proxy asks whether it may get a certificate for a
     /// host (ADR 0067); never reachable through the proxy itself.
     pub tls_ask: Option<SocketAddr>,
+    /// Requests per client address, for each tenant (ADR 0071); `None`: not
+    /// limited here.
+    pub request_limit: Option<crate::RequestLimit>,
 }
 
 /// A tenant's quota limits as the registry holds them.
@@ -416,7 +419,8 @@ impl Cloud {
         let address = PublicAddress::parse(&format!("https://{}", tenant.host)).map_err(anyhow::Error::msg)?;
         let security = SecurityConfig::loopback(self.inner.addr, AccessKey::generate())
             .with_accounts(setup_token, SessionPolicy::default())
-            .with_public_address(&address, false, options.trusted_proxies.clone());
+            .with_public_address(&address, false, options.trusted_proxies.clone())
+            .with_request_limit(options.request_limit);
         let router = imgstow_api::router(app.clone(), security);
         let stop = self.inner.shutdown.child_token();
         app.spawn_auto_scans(stop.clone());

@@ -68,7 +68,7 @@ None of these blocks the beta. Each is documented where it is decided.
 | Risk | Where |
 | --- | --- |
 | No code signing and no notarization: SmartScreen and Gatekeeper warn | T-51, ADR 0069 |
-| No general rate limit in imgstow: an internet-facing server needs a proxy that limits requests | T-17, `server.md` |
+| No general rate limit in imgstow: an internet-facing server needs a proxy that limits requests (after the beta: limit per client address, ADR 0071) | T-17, `server.md` |
 | Media tools run with the user's privileges, without a sandbox; RAW decoding uses LibRaw | T-14, T-16 |
 | No second factor for accounts; an account can be locked for 15 minutes by anyone who knows its name | T-38 |
 | Catalog, caches and backups are not encrypted by imgstow | T-34, T-45 |

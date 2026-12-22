@@ -47,6 +47,7 @@ const ERROR_CODES = [
   'unsupported',
   'quota_exceeded',
   'unauthenticated',
+  'too_many_requests',
   'internal',
 ] as const;
 

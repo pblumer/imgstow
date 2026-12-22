@@ -12,6 +12,7 @@ pub mod members;
 pub mod offline;
 pub mod openapi;
 pub mod presets;
+pub mod request_limit;
 pub mod routes;
 pub mod security;
 pub mod share;
@@ -27,6 +28,7 @@ use imgstow_application::App;
 use std::sync::Arc;
 
 pub use openapi::ApiDoc;
+pub use request_limit::RequestLimit;
 pub use security::{AccessKey, AuthMode, PublicAddress, SecurityConfig, Sessions};
 
 /// Largest accepted JSON request body.

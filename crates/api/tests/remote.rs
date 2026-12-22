@@ -1,6 +1,7 @@
 //! Remote mode (DEP-02, SEC-01.1, ADR 0058): the public HTTPS address is
 //! accepted as Host and Origin, cookies are `Secure` and responses carry
-//! HSTS; `X-Forwarded-For` counts only from a trusted proxy.
+//! HSTS; `X-Forwarded-For` counts only from a trusted proxy; requests per
+//! client address are limited (ADR 0071).
 
 use async_trait::async_trait;
 use axum::Router;
@@ -8,7 +9,7 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};
 use imgstow_api::security::REQUEST_HEADER;
-use imgstow_api::{AccessKey, PublicAddress, SecurityConfig, router};
+use imgstow_api::{AccessKey, PublicAddress, RequestLimit, SecurityConfig, router};
 use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::model::{ExtractedMetadata, ToolStatus};
 use imgstow_application::ports::{MetadataReader, ThumbnailRenderer};
@@ -50,6 +51,10 @@ impl ThumbnailRenderer for NoRenderer {
 }
 
 async fn remote_router(data: &Path) -> Router {
+    remote_router_limited(data, Some(RequestLimit::DEFAULT)).await
+}
+
+async fn remote_router_limited(data: &Path, limit: Option<RequestLimit>) -> Router {
     let catalog = imgstow_catalog::testing::open(&data.join("db")).await;
     let app = App::new(
         catalog,
@@ -68,7 +73,8 @@ async fn remote_router(data: &Path) -> Router {
     let public = PublicAddress::parse(&format!("https://{PUBLIC}/")).unwrap();
     let security = SecurityConfig::loopback("0.0.0.0:8787".parse().unwrap(), AccessKey::generate())
         .with_accounts(Some(AccessKey::from_secret(SETUP).unwrap()), SessionPolicy::default())
-        .with_public_address(&public, false, vec![PROXY.parse().unwrap()]);
+        .with_public_address(&public, false, vec![PROXY.parse().unwrap()])
+        .with_request_limit(limit);
     router(app, security)
 }
 
@@ -258,4 +264,77 @@ async fn clients_needing_a_newer_api_are_refused_plainly() {
     }
     let (_, body) = get("/api/v1/libraries", Some(newer)).await;
     assert!(body["error"]["message"].as_str().unwrap().contains("update the server"));
+}
+
+/// A health request from `peer`, optionally through the proxy for `forwarded`.
+async fn health(router: &Router, peer: &str, forwarded: Option<&str>) -> axum::response::Response {
+    let mut request = Request::builder().uri("/api/v1/health").header(header::HOST, PUBLIC);
+    if let Some(forwarded) = forwarded {
+        request = request.header("x-forwarded-for", forwarded);
+    }
+    let mut request = request.body(Body::empty()).unwrap();
+    let peer: IpAddr = peer.parse().unwrap();
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::new(peer, 40000)));
+    router.clone().oneshot(request).await.unwrap()
+}
+
+/// Requests per client address (ADR 0071): after the burst a client gets
+/// 429 with Retry-After; other clients, clients behind the proxy and this
+/// machine are not affected.
+#[tokio::test]
+async fn each_client_address_has_its_own_request_limit() {
+    let data = tempfile::tempdir().unwrap();
+    // 30 a minute: 10 at once, then one every two seconds.
+    let router = remote_router_limited(data.path(), Some(RequestLimit::per_minute(30))).await;
+    for _ in 0..10 {
+        assert_eq!(health(&router, "192.0.2.7", None).await.status(), StatusCode::OK);
+    }
+    let refused = health(&router, "192.0.2.7", None).await;
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    let retry: u64 = refused.headers()[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=2).contains(&retry), "Retry-After {retry}");
+    assert_eq!(refused.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    use http_body_util::BodyExt;
+    let body: serde_json::Value =
+        serde_json::from_slice(&refused.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body["error"]["code"], "too_many_requests");
+
+    // Another address, and every client behind the trusted proxy, has its own bucket.
+    assert_eq!(health(&router, "192.0.2.8", None).await.status(), StatusCode::OK);
+    for _ in 0..10 {
+        assert_eq!(
+            health(&router, PROXY, Some("203.0.113.5")).await.status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        health(&router, PROXY, Some("203.0.113.5")).await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        health(&router, PROXY, Some("203.0.113.6")).await.status(),
+        StatusCode::OK
+    );
+    // A forged header from anyone else does not buy a new bucket.
+    assert_eq!(
+        health(&router, "192.0.2.7", Some("203.0.113.99")).await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // This machine is never limited.
+    for _ in 0..50 {
+        assert_eq!(health(&router, "127.0.0.1", None).await.status(), StatusCode::OK);
+    }
+
+    // Without a limit (the proxy limits), nobody is refused.
+    let data = tempfile::tempdir().unwrap();
+    let open = remote_router_limited(data.path(), None).await;
+    for _ in 0..50 {
+        assert_eq!(health(&open, "192.0.2.7", None).await.status(), StatusCode::OK);
+    }
 }

@@ -32,6 +32,7 @@ async fn host(data: &Path, tls: bool) -> RunningHost {
             key: fixtures().join("test-only-key.pem"),
         }),
         trusted_proxies: Vec::new(),
+        request_limit: Some(imgstow_server::RequestLimit::DEFAULT),
     });
     imgstow_server::start(
         HostOptions {

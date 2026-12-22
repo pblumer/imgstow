@@ -8,8 +8,8 @@ pub mod restore;
 pub mod tls;
 
 use anyhow::{Context, bail};
-pub use imgstow_api::PublicAddress;
 use imgstow_api::{AccessKey, SecurityConfig};
+pub use imgstow_api::{PublicAddress, RequestLimit};
 use imgstow_application::accounts::SessionPolicy;
 use imgstow_application::storage_router::StorageRouter;
 use imgstow_application::{App, AppConfig, FolderPolicy};
@@ -56,6 +56,8 @@ pub struct Remote {
     pub tls: Option<TlsFiles>,
     /// Addresses of reverse proxies whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpAddr>,
+    /// Requests per client address (ADR 0071); `None`: not limited here.
+    pub request_limit: Option<RequestLimit>,
 }
 
 #[derive(Debug, Clone)]
@@ -393,8 +395,9 @@ pub async fn start(
             let mut security = SecurityConfig::loopback(addr, AccessKey::generate())
                 .with_accounts(setup_token.clone(), SessionPolicy::default());
             if let Some(remote) = &options.remote {
-                security =
-                    security.with_public_address(&remote.public_address, tls.is_some(), remote.trusted_proxies.clone());
+                security = security
+                    .with_public_address(&remote.public_address, tls.is_some(), remote.trusted_proxies.clone())
+                    .with_request_limit(remote.request_limit);
             }
             (security, None, setup_token)
         }

@@ -29,7 +29,15 @@ Each option has an environment variable: `IMGSTOW_BIND`, `IMGSTOW_PUBLIC_URL`,
 
 ### Floods of requests
 
-imgstow slows down repeated wrong passwords, setup tokens, access keys and share links. It does not limit how often anyone may call it otherwise. A server reachable from the internet belongs behind a reverse proxy that limits requests per address, for example a rate-limit module of Caddy or `limit_req` of nginx. The cloud profile's request quotas protect the provided storage, not the server itself.
+imgstow slows down repeated wrong passwords, setup tokens, access keys and share links.
+
+In remote mode it also limits requests per client address (ADR 0071):
+- By default 3000 a minute, and 1000 at once after a quiet while. Then the client gets `429` with `Retry-After` until its bucket refills.
+- `--request-limit <per minute>` (`IMGSTOW_REQUEST_LIMIT`) changes it, for the server and for `cloud`. `0` turns it off, for a proxy that limits requests itself.
+- Behind a trusted proxy each client counts by the address the proxy names. An IPv6 client counts per /64 network. Clients on the same machine are not limited.
+- People behind one router share one address and one limit. Raise it if many of them use the server at once.
+
+This stops one machine from keeping the server busy. It does not stop a flood from many addresses: a server reachable from the internet still belongs behind a reverse proxy, and the network in front of it handles such floods. The cloud profile's request quotas protect the provided storage, not the server itself.
 
 ## Opening a server in the desktop app
 
