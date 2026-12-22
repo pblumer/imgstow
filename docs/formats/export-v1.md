@@ -66,6 +66,7 @@ One JSON object per line and per medium, ordered by `id`.
 | `trashed_at` | When it was moved to the trash, or null |
 | `revision` | Change counter of the medium |
 | `locations` | Files of the medium: `root_id`, `relative_path` (with `/`), `size_bytes`, `sha256`, `presence` (`present`, `missing`), `sidecar` (path of its XMP file in this export, or null if none was written), `original` (path of the copy of the file in a full export, or null) |
+| `edits` | Edited variants (from imgstow 0.1.0-beta.0; absent when there are none, and in older exports): `name` and `recipe`, the recipe in effect as the edit API takes it (ADR 0033, 0034, 0043). Their history and unedited variants are not exported |
 
 ## assets.csv
 
@@ -133,7 +134,10 @@ lists it as a warning, and its `sidecar` field is null.
 
 ## Not part of version 1
 
-- Edit recipes (no edits exist yet), people and places.
+- The history of edits (undo and redo), unedited variants, edit presets
+  (they have their own file, ADR 0037), people and places.
+- Each account's own stars and favourites (ADR 0056): the export holds the
+  shared marks of the library.
 
 ## Full export
 
@@ -156,6 +160,10 @@ what would change, and `POST /api/v1/libraries/{id}/export-applications` with th
 preview's `manifest_sha256` applies it as a job. imgstow first checks `manifest.json`
 (format, kind, version) and the size and SHA-256 of `assets.jsonl`, `albums.json` and
 `smart_albums.json`; a changed export is refused. Media are found by the SHA-256 of
-their files, never by path. Marks, tags, albums, album folders and smart albums are
-only added; the trash is not applied. Applying the same export twice changes
+their files, never by path. Marks, tags, albums, album folders, smart albums and
+edits are only added; the trash is not applied. An edited variant is created
+under its name; a variant of the same name (ignoring case) takes the export's
+recipe if it is unedited, or always with `export_wins`, and otherwise keeps its
+own. A recipe this imgstow cannot read (from a newer version) is left out with
+a warning. Applying the same export twice changes
 nothing.

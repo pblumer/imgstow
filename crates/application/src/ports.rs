@@ -389,6 +389,8 @@ pub trait CatalogRepository: Send + Sync {
     /// Returns the asset the variant belonged to.
     async fn delete_edit_variant(&self, variant: imgstow_domain::EditVariantId, revision: u64) -> AppResult<AssetId>;
     async fn edit_history(&self, variant: imgstow_domain::EditVariantId) -> AppResult<Vec<crate::edit::EditRevision>>;
+    /// The edited variants of these media (for exports), in no set order.
+    async fn edited_variants(&self, assets: &[AssetId]) -> AppResult<Vec<crate::edit::EditVariant>>;
     // Sidecars next to files in managed folders (LIB-04.2, ADR 0038).
     /// Present files in available managed roots whose sidecar is due, among
     /// `assets` (all when `None`), at most `limit`.

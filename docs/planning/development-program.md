@@ -614,8 +614,18 @@ Order:
    desktop app checks itself without a window (`--self-test`). The tools
    are also found in Homebrew's and winget's folders and in a `tools` folder
    in the data folder. Install guide: `docs/operations/desktop.md`.
-3. The exit scenario as an automated test: a whole library exported with
-   originals and metadata and taken into a new installation.
+3. DONE — The exit scenario as an automated test (`smoke.rs`, SQLite and
+   PostgreSQL to SQLite):
+   - a library with marks, tags, album folders, a smart album, photo and
+     video edits and the trash is exported in full;
+   - the export is checked without imgstow (SHA-256 of every file, copies of
+     the originals, XMP sidecars);
+   - the old installation is removed, and a new one takes everything in;
+   - the originals are unchanged.
+
+   This found a data-loss gap: edits were not exported. Exports now hold the
+   recipe in effect of every edited variant, which is applied when the
+   export is taken in (LIB-04.4, `export-v1.md`).
 4. SBOM and licence notices for every artefact; security review against the
    threat model.
 5. User manual in German and English, and the capability matrix per platform
@@ -683,7 +693,7 @@ Order:
 | LIB-04.1 | Read and normalize EXIF/IPTC/XMP; file date vs capture date; orientation applied once | M0–M1 | metadata tests | Verified: EXIF; title, description, creator, copyright, keywords and rating from XMP, IPTC-IIM and sidecars (ADR 0021). XMP in HEIC/TIFF/RAW/video open |
 | LIB-04.2 | Non-destructive metadata changes via catalog and XMP sidecars (protected area for read-only sources) | M1/M2 | export tests | Done (catalog changes; sidecars in exports; sidecars next to managed files, ADR 0038) |
 | LIB-04.3 | Respect existing sidecars, keep unknown namespaces, atomic writes | M1/M2 | | Done (three-way merge, unknown content kept, atomic rename, ADR 0038) |
-| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Verified (metadata and full export, format v1; roundtrip into a library, ADR 0022) |
+| LIB-04.4 | Metadata-only and full export in documented, versioned formats; roundtrip | M1 | roundtrip test | Verified (metadata and full export, format v1 with edits since M7; roundtrip into a library, ADR 0022; exit scenario into a new installation, M7) |
 
 ### Photo and video workshop (§7)
 

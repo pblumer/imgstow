@@ -12,14 +12,18 @@
 //! them with the export's values.
 
 use crate::error::{AppError, AppResult};
-use crate::export::{EXPORT_FORMAT, EXPORT_FORMAT_VERSION, ExportAlbumRecord, ExportAssetRecord, ExportManifest};
+use crate::export::{
+    EXPORT_FORMAT, EXPORT_FORMAT_VERSION, ExportAlbumRecord, ExportAssetRecord, ExportEditRecord, ExportManifest,
+};
 use crate::model::{
     Album, AlbumKind, AssetChanges, AssetVersion, IssueSeverity, Job, JobKind, JobProgress, OrganisationSnapshot,
     StorageRoot,
 };
 use crate::service::{App, MAX_BATCH_ITEMS, MAX_BATCH_TAGS};
 use crate::smart::{SmartAlbum, SmartRule};
-use imgstow_domain::{AlbumId, AlbumName, AssetId, Flag, JobId, JobStatus, LibraryId, StorageRootId, TagPath};
+use imgstow_domain::{
+    AlbumId, AlbumName, AssetId, EditRecipe, EditVariantId, Flag, JobId, JobStatus, LibraryId, StorageRootId, TagPath,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -83,6 +87,11 @@ pub struct ApplyExportSummary {
     pub smart_albums_skipped: u64,
     /// Media in the export's trash; the trash is not applied.
     pub trashed_ignored: u64,
+    /// Edited variants created, or set where the library's variant of the
+    /// same name is unedited (or, with `export_wins`, differs).
+    pub edits_added: u64,
+    /// Variants of the same name edited differently in the library, kept.
+    pub edits_kept: u64,
 }
 
 /// One entry of `smart_albums.json` (the id is not needed).
@@ -200,7 +209,22 @@ struct Plan {
     /// Covers to choose per album.
     covers: Vec<(AlbumTarget, String, AssetId)>,
     smart: Vec<(AlbumName, SmartRule)>,
+    /// Exported edits per matched medium, decided in [`App::plan_edits`].
+    exported_edits: Vec<(AssetId, String, Vec<ExportEditRecord>)>,
+    edits: Vec<EditStep>,
     issues: Vec<(IssueSeverity, String, String)>,
+}
+
+/// One edited variant to create or to set.
+#[derive(Debug, Clone)]
+struct EditStep {
+    asset: AssetId,
+    /// The medium, for messages.
+    item: String,
+    name: String,
+    recipe: EditRecipe,
+    /// The library's variant of the same name and its revision, if any.
+    existing: Option<(EditVariantId, u64)>,
 }
 
 /// Names of a library's albums by parent, for matching by structure: the same
@@ -255,6 +279,8 @@ fn plan(
         smart_albums_existing: 0,
         smart_albums_skipped: 0,
         trashed_ignored: 0,
+        edits_added: 0,
+        edits_kept: 0,
     };
     let mut issues = Vec::new();
     let mut warn = |item: &str, message: String| issues.push((IssueSeverity::Warning, item.to_owned(), message));
@@ -265,6 +291,7 @@ fn plan(
     // Media of the export -> the matched media of this library.
     let mut local: HashMap<AssetId, AssetId> = HashMap::new();
     let mut changes = Vec::new();
+    let mut exported_edits = Vec::new();
     for record in &export.assets {
         let name = record
             .locations
@@ -382,6 +409,9 @@ fn plan(
             ));
         }
         local.insert(record.id, target);
+        if !record.edits.is_empty() {
+            exported_edits.push((target, name.clone(), record.edits.clone()));
+        }
         for album in &record.albums {
             members.entry(*album).or_default().push(target);
         }
@@ -573,6 +603,8 @@ fn plan(
         items,
         covers,
         smart: smart_steps,
+        exported_edits,
+        edits: Vec::new(),
         issues,
     }
 }
@@ -635,7 +667,60 @@ impl App {
         let albums = catalog.list_albums(library).await?;
         let smart = catalog.list_smart_albums(library).await?;
         let roots = catalog.list_storage_roots(library).await?;
-        Ok(plan(export, &snapshot, &albums, &smart, &roots, mode))
+        let mut plan = plan(export, &snapshot, &albums, &smart, &roots, mode);
+        self.plan_edits(&mut plan, mode).await?;
+        Ok(plan)
+    }
+
+    /// Decides the exported edits against the variants the matched media
+    /// have: a new name is created; a variant of the same name takes the
+    /// export's recipe when it is unedited (or always with `export_wins`).
+    async fn plan_edits(&self, plan: &mut Plan, mode: ApplyMode) -> AppResult<()> {
+        for (asset, item, records) in std::mem::take(&mut plan.exported_edits) {
+            let current = self.inner.catalog.edit_variants(asset).await?;
+            for record in records {
+                let recipe: EditRecipe = match serde_json::from_value(record.recipe.clone()) {
+                    Ok(recipe) => recipe,
+                    Err(err) => {
+                        plan.issues.push((
+                            IssueSeverity::Warning,
+                            item.clone(),
+                            format!(
+                                "edit '{}' left out: this imgstow cannot read its recipe ({err})",
+                                record.name
+                            ),
+                        ));
+                        continue;
+                    }
+                };
+                let same = current
+                    .iter()
+                    .find(|v| v.name.to_lowercase() == record.name.to_lowercase());
+                let existing = match same {
+                    None => None,
+                    Some(v) if v.recipe == recipe => continue,
+                    Some(v) if v.edited && mode == ApplyMode::Fill => {
+                        plan.summary.edits_kept += 1;
+                        plan.issues.push((
+                            IssueSeverity::Warning,
+                            item.clone(),
+                            format!("edit '{}' differs; the library's is kept", record.name),
+                        ));
+                        continue;
+                    }
+                    Some(v) => Some((v.id, v.revision)),
+                };
+                plan.summary.edits_added += 1;
+                plan.edits.push(EditStep {
+                    asset,
+                    item: item.clone(),
+                    name: record.name,
+                    recipe,
+                    existing,
+                });
+            }
+        }
+        Ok(())
     }
 
     /// What applying the export in `folder` would change, without changing it.
@@ -770,7 +855,7 @@ impl App {
                     JobStatus::Succeeded
                 };
                 let message = format!(
-                    "{} of {} media found; {} with new marks, {} tags added; {} albums and {} smart albums created, {} media added to albums; {} not in this library",
+                    "{} of {} media found; {} with new marks, {} tags added; {} albums and {} smart albums created, {} media added to albums; {} edits taken over; {} not in this library",
                     summary.matched,
                     summary.records,
                     summary.marks_changed,
@@ -778,6 +863,7 @@ impl App {
                     summary.albums_created,
                     summary.smart_albums_created,
                     summary.album_items_added,
+                    summary.edits_added,
                     summary.unmatched,
                 );
                 let _ = catalog
@@ -973,7 +1059,34 @@ impl App {
             }
         }
 
-        // 4. Smart albums.
+        // 4. Edits, through the edit service: recipes are checked against
+        // the medium and its thumbnails follow.
+        for step in &plan.edits {
+            if cancel.is_cancelled() {
+                return Ok(plan.summary);
+            }
+            let result = match step.existing {
+                Some((variant, revision)) => self.save_edit(variant, revision, &step.recipe).await.map(drop),
+                None => self
+                    .create_edit_variant(step.asset, &step.name, Some(&step.recipe))
+                    .await
+                    .map(drop),
+            };
+            match result {
+                Ok(()) => progress.added += 1,
+                Err(err) => {
+                    report(
+                        progress,
+                        IssueSeverity::Error,
+                        &step.item,
+                        &format!("edit '{}' not taken over ({err})", step.name),
+                    )
+                    .await;
+                }
+            }
+        }
+
+        // 5. Smart albums.
         for (name, rule) in &plan.smart {
             if let Err(err) = catalog.insert_smart_album(library, name, rule).await {
                 report(
@@ -1051,6 +1164,7 @@ mod tests {
                 sidecar: None,
                 original: None,
             }],
+            edits: Vec::new(),
         }
     }
 

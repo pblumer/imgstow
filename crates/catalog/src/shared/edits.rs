@@ -86,6 +86,27 @@ pub async fn list(pool: &Pool, asset: AssetId) -> AppResult<Vec<EditVariant>> {
     rows.iter().map(from_row).collect()
 }
 
+/// The edited variants of `assets`, a few hundred at a time.
+pub async fn edited(pool: &Pool, assets: &[AssetId]) -> AppResult<Vec<EditVariant>> {
+    let mut out = Vec::new();
+    for chunk in assets.chunks(500) {
+        let marks: Vec<String> = (1..=chunk.len()).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "{SELECT} WHERE v.edited AND v.asset_id IN ({}) ORDER BY v.asset_id, v.created_at, v.id",
+            marks.join(", ")
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for asset in chunk {
+            query = query.bind(asset.to_string());
+        }
+        let rows = query.fetch_all(pool).await.map_err(db_err)?;
+        for row in &rows {
+            out.push(from_row(row)?);
+        }
+    }
+    Ok(out)
+}
+
 pub async fn by_id(pool: &Pool, id: EditVariantId) -> AppResult<Option<EditVariant>> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE v.id = $1")))
         .bind(id.to_string())

@@ -8830,7 +8830,9 @@
           "smart_albums_created",
           "smart_albums_existing",
           "smart_albums_skipped",
-          "trashed_ignored"
+          "trashed_ignored",
+          "edits_added",
+          "edits_kept"
         ],
         "properties": {
           "album_items_added": {
@@ -8864,6 +8866,18 @@
             "type": "integer",
             "format": "int64",
             "description": "Album covers chosen from the export.",
+            "minimum": 0
+          },
+          "edits_added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Edited variants created, or set where the library's variant of the\nsame name is unedited (or, with `export_wins`, differs).",
+            "minimum": 0
+          },
+          "edits_kept": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Variants of the same name edited differently in the library, kept.",
             "minimum": 0
           },
           "exported_at": {

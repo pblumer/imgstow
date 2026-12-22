@@ -453,3 +453,132 @@ async fn a_full_export_is_imported_with_its_organisation() {
         .await;
     assert!(matches!(refused, Err(AppError::InvalidInput(_))), "{refused:?}");
 }
+
+/// Edits travel with an export (LIB-04.4): the recipe of every edited
+/// variant is exported and applied like the organisation. A new name is
+/// created, an unedited variant of the same name takes the recipe, a
+/// differently edited one is kept unless the export wins; applying twice
+/// changes nothing, and a recipe this imgstow cannot read is left out.
+#[tokio::test]
+async fn edits_travel_with_an_export() {
+    use imgstow_domain::EditRecipe;
+    let data = tempfile::tempdir().unwrap();
+    let dirs = tempfile::tempdir().unwrap();
+    let (old, new, third, out) = (
+        dirs.path().join("Alt"),
+        dirs.path().join("Neu"),
+        dirs.path().join("Drei"),
+        dirs.path().join("Exports"),
+    );
+    for base in [&old, &new, &third] {
+        write(base, "a.jpg", b"photo a");
+        write(base, "b.jpg", b"photo b");
+        write(base, "c.jpg", b"photo c");
+    }
+    fs::create_dir_all(&out).unwrap();
+    let catalog = imgstow_catalog::testing::open(&data.path().join("db")).await;
+    let app = app_on(catalog, data.path());
+    let exposure = |value: f32| {
+        let mut recipe = EditRecipe::default();
+        recipe.light.exposure = value;
+        recipe
+    };
+    let by_name = |items: &[AssetSummary], name: &str| items.iter().find(|a| a.file_name == name).unwrap().id;
+
+    let from = library_with(&app, "Alt", &old).await;
+    let items = assets(&app, from).await;
+    for (name, variant, value) in [("a.jpg", "Warm", 0.5), ("b.jpg", "Warm", 0.3), ("c.jpg", "Bright", 1.0)] {
+        app.create_edit_variant(by_name(&items, name), variant, Some(&exposure(value)))
+            .await
+            .unwrap();
+    }
+    // An unedited variant is not exported.
+    app.create_edit_variant(by_name(&items, "a.jpg"), "Untouched", None)
+        .await
+        .unwrap();
+    let export = app
+        .start_export(from, out.to_str().unwrap(), false, false)
+        .await
+        .unwrap();
+    assert_eq!(wait(&app, export.job_id).await.status, JobStatus::Succeeded);
+    let folder = out.join(app.get_export(export.id).await.unwrap().folder);
+    let folder = folder.to_str().unwrap();
+
+    let to = library_with(&app, "Neu", &new).await;
+    let here = assets(&app, to).await;
+    // a: edited differently; b: a variant of the same name (other case), unedited.
+    app.create_edit_variant(by_name(&here, "a.jpg"), "Warm", Some(&exposure(-0.5)))
+        .await
+        .unwrap();
+    app.create_edit_variant(by_name(&here, "b.jpg"), "warm", None)
+        .await
+        .unwrap();
+    let variants = async |name: &str| -> Vec<(String, f32, bool)> {
+        let mut out: Vec<_> = app
+            .edit_variants(by_name(&here, name))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|v| (v.name, v.recipe.light.exposure, v.edited))
+            .collect();
+        out.sort_by(|x, y| x.0.cmp(&y.0));
+        out
+    };
+    let apply = async |mode: ApplyMode| {
+        let preview = app.preview_apply_export(to, folder, mode).await.unwrap();
+        let job = app
+            .start_apply_export(to, folder, mode, &preview.manifest_sha256)
+            .await
+            .unwrap();
+        wait(&app, job.id).await;
+        preview
+    };
+
+    let filled = apply(ApplyMode::Fill).await;
+    assert_eq!((filled.edits_added, filled.edits_kept), (2, 1));
+    assert_eq!(variants("a.jpg").await, [("Warm".into(), -0.5, true)]);
+    assert_eq!(variants("b.jpg").await, [("warm".into(), 0.3, true)]);
+    assert_eq!(variants("c.jpg").await, [("Bright".into(), 1.0, true)]);
+
+    let won = apply(ApplyMode::ExportWins).await;
+    assert_eq!((won.edits_added, won.edits_kept), (1, 0));
+    assert_eq!(variants("a.jpg").await, [("Warm".into(), 0.5, true)]);
+    let again = apply(ApplyMode::ExportWins).await;
+    assert_eq!((again.edits_added, again.edits_kept), (0, 0));
+
+    // A recipe of a newer imgstow (the manifest updated to match): only
+    // that edit is left out.
+    let dir = Path::new(folder);
+    let lines = fs::read_to_string(dir.join("assets.jsonl")).unwrap();
+    let lines: Vec<String> = lines
+        .lines()
+        .map(|line| {
+            let mut record: serde_json::Value = serde_json::from_str(line).unwrap();
+            if let Some(edit) = record["edits"].as_array_mut().and_then(|e| e.first_mut())
+                && edit["name"] == "Bright"
+            {
+                edit["recipe"] = serde_json::json!({ "version": 99, "sparkle": 1 });
+            }
+            record.to_string()
+        })
+        .collect();
+    let text = lines.join("\n") + "\n";
+    fs::write(dir.join("assets.jsonl"), &text).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    for file in manifest["files"].as_array_mut().unwrap() {
+        if file["path"] == "assets.jsonl" {
+            file["size"] = text.len().into();
+            file["sha256"] = sha256_hex(text.as_bytes()).into();
+        }
+    }
+    fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    let three = library_with(&app, "Drei", &third).await;
+    let preview = app.preview_apply_export(three, folder, ApplyMode::Fill).await.unwrap();
+    assert_eq!((preview.matched, preview.edits_added), (3, 2), "{preview:?}");
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}

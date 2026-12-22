@@ -118,6 +118,15 @@ export type ApplyExportSummary = {
    * Album covers chosen from the export.
    */
   covers_set: number;
+  /**
+   * Edited variants created, or set where the library's variant of the
+   * same name is unedited (or, with `export_wins`, differs).
+   */
+  edits_added: number;
+  /**
+   * Variants of the same name edited differently in the library, kept.
+   */
+  edits_kept: number;
   exported_at: string;
   /**
    * Name of the exported library.
