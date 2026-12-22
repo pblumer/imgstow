@@ -658,8 +658,10 @@ Order:
      says what does not work without each tool and what to do.
    - «Measured since the start» in the settings named nothing; it is
      «Bucket traffic since the start» now.
-7. Test report, release notes, the checklist closed, and `v0.1.0-beta.1`
-   tagged once the owner agrees to publish.
+7. DONE — Test report (`docs/release/test-report-0.1.0-beta.1.md`), release
+   notes (`docs/release/notes-0.1.0-beta.1.md`), the security review checked
+   again, the checklist closed, and the version set to `0.1.0-beta.1`. The
+   owner agreed on 2026-12-22 to tag and publish the pre-release.
 
 ## Requirements
 
@@ -817,7 +819,7 @@ Order:
 | PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Implemented, unsigned (ADR 0069): MSI, universal DMG, Arch package, .deb (x86_64, ARM64), built and installed in CI; AppImage and bundled tools for Windows and macOS not in the beta; signing blocked without certificates |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
 | DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |
-| DOC-02 | User manual DE/EN, test report, release notes | M7 | In Progress: user manual DE/EN and capability matrix (M7 step 5); test report and release notes in step 7 |
+| DOC-02 | User manual DE/EN, test report, release notes | M7 | Implemented: user manual DE/EN (`docs/manual`), capability matrix, test report and release notes for 0.1.0-beta.1 (M7) |
 
 ## Toolchain and dependency changes
 

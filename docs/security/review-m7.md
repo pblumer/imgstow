@@ -77,6 +77,19 @@ None of these blocks the beta. Each is documented where it is decided.
 | One cloud process serves many tenants: CPU and memory are not limited per tenant | T-47, T-49 |
 | macOS network mounts and mapped Windows drives are not recognised as such | T-18 |
 
+## Checked again in step 7
+
+Before the tag, the changes since step 4 were reviewed:
+- **`imgstow-desktop --check-backup` and `--restore`** (step 5):
+  - They are started by the user on their own machine, on folders the user names.
+  - They read the backup and check it exactly as `imgstow-server` does.
+  - They write only into a data folder that holds no catalog, and they open no network connection.
+  - A wrong or changed backup is refused before anything is copied. The test covers a folder that is not a backup and a restore over an existing catalog.
+- **Translated error messages** (step 6): the server's message is shown as before, now after a translated sentence. Nothing new is shown or sent.
+- **Fixes of the walk-through** (step 6): display only.
+
+`npm audit` finds nothing. `cargo-deny` passed in CI, and no GitHub issue is open. The list of residual risks above is unchanged; the release notes carry it.
+
 ## Conclusion
 
 No known critical security issue or data-loss bug remains open. The two data-loss bugs found during M7 (findings 1 and 2) are fixed and tested. The release checklist item "No known critical security or data-loss bugs" is closed again in step 7, after the last changes.

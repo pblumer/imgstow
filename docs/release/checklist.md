@@ -16,7 +16,7 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Headless server binary for Linux x86_64 and ARM64 | Done | `release.yml` job `server`: archive unpacked and smoke-tested (ADR 0069) |
-| Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Open (step 7) | Jobs `image` and `image-manifest` run on the tag; until then the image is built and smoke-tested in CI (ADR 0058, 0069). The package starts private on GHCR: the owner makes it public |
+| Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Done with the tag | Jobs `image` and `image-manifest` run on the tag; until then the image is built and smoke-tested in CI (ADR 0058, 0069). The package starts private on GHCR: the owner makes it public |
 | Compose examples without real passwords, buckets, keys or addresses | Done | `deploy/compose`, `deploy/cloud`; passwords without defaults |
 | Linux: Arch package and .deb using the distribution's libvips and FFmpeg | Done | Jobs `arch` and `deb` (x86_64, arm64): installed, self-test with every tool found (ADR 0069) |
 | Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Done | Jobs `windows` and `macos`: installed or mounted, self-test; `docs/operations/desktop.md` |
@@ -33,14 +33,14 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Capability matrix per platform and operating model | Done | `docs/manual/capabilities.md`; formats in `docs/formats/support-matrix.md` |
 | Installation, update, backup and restore for the server and the cloud profile | Done | `docs/operations/server.md`, `backup.md`, `cloud.md` |
 | User manual in German and English: first installation, folders, NAS, S3, Apple and Google import, permissions, editing, export, backup, restore, portability, troubleshooting, limits | Done | `docs/manual/en.md`, `docs/manual/de.md` (labels as in the interface) |
-| Release notes with known limits, unsigned artefacts and the MSI version mapping | Open (step 7) | — |
+| Release notes with known limits, unsigned artefacts and the MSI version mapping | Done | `docs/release/notes-0.1.0-beta.1.md`, the text of the GitHub pre-release |
 
 ## Quality and security
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| No known critical security or data-loss bugs | Open (step 7) | [Security review M7](../security/review-m7.md): none open after step 4; checked again in step 7 |
+| No known critical security or data-loss bugs | Done | [Security review M7](../security/review-m7.md), checked again in step 7; no GitHub issue open |
 | Dependency audits clean (cargo-deny, npm audit) | Done | CI jobs `dependencies` and `web` |
 | SBOM and licence notices for every artefact | Done | `scripts/notices.mjs` (ADR 0070): `THIRD-PARTY-NOTICES.txt` in every artefact, a CycloneDX SBOM beside it; CI job `notices` for every target |
-| Test report: platform matrix, results, benchmarks, data integrity, crash recovery, storage and import contracts, security and licence inventory, blockers | Open (step 7) | Exit reports M1 to M6, `poc-results.md`, `traceability.md` |
+| Test report: platform matrix, results, benchmarks, data integrity, crash recovery, storage and import contracts, security and licence inventory, blockers | Done | `docs/release/test-report-0.1.0-beta.1.md` |
 | One version everywhere, matching the tag | Done | `scripts/version.mjs check` in CI (ADR 0068) |
