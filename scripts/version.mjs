@@ -4,6 +4,8 @@
 //   node scripts/version.mjs check            all files name the same version
 //   node scripts/version.mjs check v0.1.0-beta.1   ... and it is this tag's
 //   node scripts/version.mjs set 0.1.0-beta.1      writes it everywhere
+//   node scripts/version.mjs msi              the numeric version of the MSI
+//   node scripts/version.mjs arch             the pkgver of the Arch package
 // After `set`, regenerate the API document and its types:
 //   IMGSTOW_UPDATE_OPENAPI=1 cargo test -p imgstow-api --test openapi
 //   (cd apps/web && npm run gen:api)
@@ -81,11 +83,36 @@ function set(version) {
   console.log('Now regenerate docs/api/openapi.json and apps/web/src/lib/api-types.ts (see the top of this script).');
 }
 
+/** The version as the workspace names it. */
+function current() {
+  return read(FILES[0]).version;
+}
+
+// Windows Installer compares only major.minor.build, all numeric (build up to
+// 65535). X.Y.Z-pre.N becomes X.Y.(Z*100+N) and X.Y.Z becomes X.Y.(Z*100+99),
+// so every pre-release sorts before its release (ADR 0069).
+function msi(version) {
+  const found = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z]+\.(\d+))?$/);
+  if (!found) throw new Error(`${version} has no MSI version: use X.Y.Z or X.Y.Z-name.N`);
+  const [, major, minor, patch, pre] = found.map((v) => (v === undefined ? undefined : Number(v)));
+  const n = pre === undefined ? 99 : pre;
+  if (pre !== undefined && pre > 98) throw new Error(`pre-release ${pre} is too high for an MSI version (at most 98)`);
+  const build = patch * 100 + n;
+  if (major > 255 || minor > 255 || build > 65535) throw new Error(`${version} is too large for an MSI version`);
+  return `${major}.${minor}.${build}`;
+}
+
+// pacman's pkgver may not contain a hyphen; without it, 0.1.0beta.1 still
+// sorts before 0.1.0.
+const arch = (version) => version.replace('-', '');
+
 const [command, argument] = process.argv.slice(2);
 try {
   if (command === 'check') check(argument);
   else if (command === 'set' && argument) set(argument);
-  else throw new Error('usage: version.mjs check [vTAG] | set <version>');
+  else if (command === 'msi') console.log(msi(argument ?? current()));
+  else if (command === 'arch') console.log(arch(argument ?? current()));
+  else throw new Error('usage: version.mjs check [vTAG] | set <version> | msi [version] | arch [version]');
 } catch (err) {
   console.error(`version: ${err.message}`);
   process.exit(1);

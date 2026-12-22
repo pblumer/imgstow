@@ -75,6 +75,7 @@ corrections are fine.
 | [0066](0066-quotas-of-provided-storage.md) | Quotas of the provided storage | Accepted |
 | [0067](0067-cloud-compose-profile.md) | The cloud Compose profile | Accepted |
 | [0068](0068-versions-and-releases.md) | Versions and releases | Accepted |
+| [0069](0069-packaging.md) | Packaging | Accepted |
 
 Template:
 

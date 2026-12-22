@@ -242,7 +242,10 @@ fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(target, link).or_else(|_| std::fs::hard_link(target, link))
 }
 
-/// Locates a tool: an explicit directory first (bundled tools), then `PATH`.
+/// Locates a tool: an explicit directory first (bundled tools, or the
+/// desktop app's own tools folder), then `PATH`, then the folders where
+/// package managers put tools that an app started from the desktop may not
+/// have on its `PATH` (Homebrew on macOS, winget on Windows).
 pub fn find_tool(name: &str, bundled_dir: Option<&Path>) -> PathBuf {
     let file = if cfg!(windows) {
         format!("{name}.exe")
@@ -255,7 +258,32 @@ pub fn find_tool(name: &str, bundled_dir: Option<&Path>) -> PathBuf {
             return candidate;
         }
     }
+    let on_path =
+        std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&file).is_file()));
+    if !on_path
+        && let Some(candidate) = well_known_dirs()
+            .into_iter()
+            .map(|dir| dir.join(&file))
+            .find(|c| c.is_file())
+    {
+        return candidate;
+    }
     PathBuf::from(file)
+}
+
+/// Folders of package managers that a desktop session leaves off `PATH`.
+fn well_known_dirs() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        // Homebrew on Apple silicon, then on Intel.
+        vec![PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]
+    } else if cfg!(windows) {
+        // winget's links for command-line packages.
+        std::env::var_os("LOCALAPPDATA")
+            .map(|local| vec![PathBuf::from(local).join("Microsoft").join("WinGet").join("Links")])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    }
 }
 
 /// Runs `program args` and returns the first output line, for diagnostics.

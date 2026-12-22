@@ -604,9 +604,16 @@ Order:
      as a conflict with oneself (the tag after the stars); they now go out
      one after the other with the revision the previous one confirmed;
    - a browser test for "Use the storage of this service".
-2. Packaging in CI: server binaries, the image on GHCR (on a tag), Arch
-   package, .deb, MSI and DMG; each installed and smoke-tested on its
-   platform; a draft pre-release from a tag.
+2. DONE — Packaging in CI (`release.yml`, ADR 0069):
+   - server archives for x86_64 and ARM64;
+   - the Arch package and .deb with the distribution's tools;
+   - MSI and universal DMG, unsigned;
+   - the image on GHCR and a draft pre-release on a tag.
+
+   Each artefact is installed and smoke-tested on its platform, and the
+   desktop app checks itself without a window (`--self-test`). The tools
+   are also found in Homebrew's and winget's folders and in a `tools` folder
+   in the data folder. Install guide: `docs/operations/desktop.md`.
 3. The exit scenario as an automated test: a whole library exported with
    originals and metadata and taken into a new installation.
 4. SBOM and licence notices for every artefact; security review against the
@@ -762,7 +769,7 @@ Order:
 | QA-02 | CI: fmt, clippy, tests, frontend checks, dependency audit, build, API drift, migrations | M0 | Verified (GitHub Actions) |
 | QA-03 | Storage contract tests (FS now, S3 M4) | M0–M4 | In Progress (FS and S3 contracts against an in-process S3 server with fault injection, ADR 0047; a run against a real bucket open) |
 | QA-04 | Web and desktop E2E with reproducible media | M1 | Implemented: web suite with Playwright (`tests/e2e`, ADR 0019) and desktop smoke test over WebDriver (`tests/desktop`), both in CI |
-| QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | In Progress: Arch verified (local + CI); macOS/Windows core tests in CI without media tools |
+| QA-05 | Native smoke tests Windows/macOS/Linux, Arch Linux | M0–M7 | Implemented: core tests on every platform in CI; every installed artefact checks itself on its platform (`release.yml`, `--self-test`, ADR 0069); with media tools on Arch and Ubuntu |
 | QA-06 | Fuzzing of untrusted parsers and path handling | M1/M2 | Implemented: property tests with `proptest` in every `cargo test` run (ADR 0041); coverage-guided fuzzing open |
 
 ### Licensing, packaging, documentation (§2, §4, §14)
@@ -771,7 +778,7 @@ Order:
 | --- | --- | --- | --- |
 | LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md); product license AGPL-3.0-only approved by the owner, ADR 0032) |
 | LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | Blocked: owner decision on codecs and product license |
-| PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Planned. Packaging note (2026-12-18): the server is already one file (UI and SQLite embedded); only libvips/FFmpeg are separate. Preferred: one package per platform with the tools next to the binary (`tools_dir`, as the desktop host does), so nothing else is installed. Alternative for a portable "single file": tools embedded and unpacked to the cache on first start (~60–120 MB). Static linking into the binary is not planned (subprocess isolation, ADR 0003; LGPL relinking). Both depend on LEG-02 |
+| PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Implemented, unsigned (ADR 0069): MSI, universal DMG, Arch package, .deb (x86_64, ARM64), built and installed in CI; AppImage and bundled tools for Windows and macOS not in the beta; signing blocked without certificates |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
 | DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |
 | DOC-02 | User manual DE/EN, test report, release notes | M7 | Planned |

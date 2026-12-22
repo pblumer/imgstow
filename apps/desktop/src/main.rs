@@ -12,6 +12,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod self_test;
 mod servers;
 
 use imgstow_api::AccessKey;
@@ -109,6 +110,19 @@ fn main() {
         )
         .init();
 
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "--self-test") {
+        let Some(report) = args.get(2) else {
+            eprintln!("usage: imgstow-desktop --self-test <report.json>");
+            std::process::exit(2);
+        };
+        let tools_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("tools")))
+            .filter(|dir| dir.is_dir());
+        std::process::exit(self_test::run(std::path::Path::new(report), tools_dir));
+    }
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -122,12 +136,17 @@ fn main() {
             let data_dir = app.path().app_data_dir()?;
             restrict_to_user(&data_dir);
             app.manage(ServerList::load(&data_dir));
+            // Bundled tools, else a `tools` folder in the data folder where
+            // people can put tools that are not installed system-wide (such
+            // as libvips from its Windows archive); then PATH and the
+            // package managers' folders (`find_tool`).
             let tools_dir = app
                 .path()
                 .resource_dir()
                 .ok()
                 .map(|dir| dir.join("tools"))
-                .filter(|dir| dir.is_dir());
+                .filter(|dir| dir.is_dir())
+                .or_else(|| Some(data_dir.join("tools")).filter(|dir| dir.is_dir()));
             let options = HostOptions {
                 data_dir,
                 bind: ([127, 0, 0, 1], 0).into(),
