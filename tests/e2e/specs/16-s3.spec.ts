@@ -68,6 +68,11 @@ test('a bucket folder is checked, added and scanned', async () => {
   await expect(nav.getByText('family/trip', { exact: true })).toBeVisible();
   // Eight media of the base library and the two of the bucket folder.
   await expect(count(page)).toHaveText('10 items', { timeout: 30_000 });
+  // The import below finds the card's files by their checksums: the scan
+  // must have finished, not only listed the media.
+  await expect(page.getByRole('status', { name: 'Jobs' })).toContainText(/Scan of family\/trip finished/, {
+    timeout: 30_000,
+  });
   const grid = page.locator('[role="listbox"][aria-multiselectable="true"]');
   await expect(grid.getByRole('option', { name: /^lake\.jpg/ })).toBeVisible();
   await expect(grid.getByRole('option', { name: /^boat\.mp4/ })).toBeVisible();
@@ -97,6 +102,9 @@ test('managed S3 storage takes imports from a memory card', async () => {
   await expect(dialog()).toContainText('The bucket or folder must be empty.');
   await dialog().getByRole('button', { name: 'Check, add and scan' }).click();
   await expect(dialog()).toBeHidden();
+  await expect(page.getByRole('status', { name: 'Jobs' })).toContainText(/Scan of family\/imports finished/, {
+    timeout: 30_000,
+  });
 
   await page.getByRole('button', { name: 'Import…' }).click();
   const importDialog = page.getByRole('dialog', { name: 'Import photos and videos' });

@@ -329,6 +329,11 @@
     font-weight: 600;
     cursor: pointer;
   }
+  .perf h3 {
+    margin: var(--space-4) 0 var(--space-1);
+    font-size: inherit;
+    font-weight: 600;
+  }
   .perf .lead {
     margin: var(--space-2) 0;
     color: var(--muted);

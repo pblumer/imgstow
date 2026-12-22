@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectLocale, translate, translatePlural } from './i18n';
+import { detectLocale, localizedError, translate, translatePlural } from './i18n';
 import { catalogs, en } from './messages';
 
 describe('i18n', () => {
@@ -33,5 +33,16 @@ describe('i18n', () => {
     expect(translatePlural('en', 'status.count', 12450)).toBe('12,450 items');
     expect(translatePlural('de-CH', 'status.count', 12450)).toMatch(/^12['’]450 Medien$/); // the ICU version decides the apostrophe
     expect(translate('en', 'sidebar.rescan', { folder: 'Holiday' })).toBe('Scan Holiday again');
+  });
+
+  it('puts server errors into the language of the interface', () => {
+    expect(localizedError('en', 'conflict', 'the folder is already in the library')).toBe(
+      'the folder is already in the library',
+    );
+    expect(localizedError('de-CH', 'conflict', 'the folder is already in the library')).toBe(
+      'Das widerspricht dem aktuellen Stand. Meldung des Servers (englisch): the folder is already in the library',
+    );
+    expect(localizedError('de-CH', 'internal', 'internal error')).toBe('Im imgstow-Dienst ist etwas schiefgegangen.');
+    expect(localizedError('de-CH', 'something_new', 'detail')).toBe('detail');
   });
 });

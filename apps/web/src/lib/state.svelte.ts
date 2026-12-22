@@ -55,7 +55,7 @@ import type {
   ImportLayout,
   SharedAlbum,
 } from './api-types';
-import { detectLocale, translate, translatePlural, type Params, type PluralKey } from './i18n';
+import { detectLocale, localizedError, translate, translatePlural, type Params, type PluralKey } from './i18n';
 import type { Locale, MessageKey } from './messages';
 
 /** Marks a tab that opened a share link, so a reload shows the album. */
@@ -270,7 +270,7 @@ export class AppState {
   describeError(err: unknown): string {
     if (err instanceof ApiError) {
       if (err.code === 'network') return this.t('common.unreachable');
-      return err.message;
+      return localizedError(this.locale, err.code, err.message);
     }
     return String(err);
   }

@@ -4,7 +4,7 @@
   // aspect ratios, tone curves, a live histogram, before/after, classic auto
   // tone, undo/redo and variants. Every committed change is a saved revision;
   // the original is never touched.
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ApiError, previewUrl } from '../lib/api';
   import type { CropRect, EditVariant } from '../lib/api-types';
   import { centredCrop, dragCrop, FULL, isFull, tidy, type Handle } from '../lib/crop';
@@ -72,6 +72,8 @@
   const canUndo = $derived(!!variant && variant.head > 0 && (variant.head > variant.oldest || variant.oldest === 1));
   const canRedo = $derived(!!variant && variant.head < variant.latest);
   const crop = $derived<CropRect>(draft.geometry.crop ?? FULL);
+  /** The photo could not be rendered at all: there is nothing to export. */
+  const unreadable = $derived(!previewSrc && !!renderError && !rendering);
 
   // Open: load the variants of the photo and render.
   $effect(() => {
@@ -79,6 +81,15 @@
     if (!current) return;
     returnFocus ??= document.activeElement as HTMLElement | null;
     root?.focus({ preventScroll: true });
+    // Nothing of the photo edited before may show for this one, also not
+    // when this one cannot be read.
+    untrack(() => {
+      if (previewSrc) URL.revokeObjectURL(previewSrc);
+      previewSrc = null;
+      hist = null;
+      natural = { w: 0, h: 0 };
+      renderError = null;
+    });
     void load(current.id);
     return () => {
       controller?.abort();
@@ -470,6 +481,8 @@
         <button
           class="button primary"
           type="button"
+          disabled={unreadable}
+          title={unreadable ? (renderError ?? undefined) : undefined}
           onclick={() => app.exportPhotos([{ asset: asset!.id, variant: variant?.id ?? null }])}
         >
           {app.t('editor.export')}

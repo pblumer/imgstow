@@ -37,3 +37,28 @@ export function translatePlural(locale: Locale, key: PluralKey, count: number, p
   const category = new Intl.PluralRules(locale).select(count) === 'one' ? 'one' : 'other';
   return translate(locale, `${key}_${category}` as MessageKey, { count, ...params });
 }
+
+const ERROR_CODES = [
+  'not_found',
+  'invalid_input',
+  'forbidden',
+  'conflict',
+  'unavailable',
+  'unsupported',
+  'quota_exceeded',
+  'unauthenticated',
+  'internal',
+] as const;
+
+/** A server error in the interface's language. The server's messages are
+ * English and precise; in English they are shown as they are. In other
+ * languages a translated sentence for the error's code comes first, and the
+ * server's message follows, marked as English, so that nothing is lost. */
+export function localizedError(locale: Locale, code: string, message: string): string {
+  if (locale === 'en') return message;
+  const known = (ERROR_CODES as readonly string[]).includes(code);
+  if (!known) return message;
+  const lead = translate(locale, `error.${code}` as MessageKey);
+  if (code === 'internal') return lead;
+  return translate(locale, 'error.withDetail', { lead, detail: message });
+}

@@ -840,13 +840,14 @@ sucht, Esc leert.
 
 ### Fotos zeigen keine Vorschau
 
-Die Seitenleiste zeigt **Medienwerkzeuge** mit **{tool} fehlt**, wenn libvips
-oder FFmpeg nicht gefunden werden. Installiere sie wie in
+Fehlen libvips oder FFmpeg, zeigt die Seitenleiste **Medienwerkzeuge** und
+sagt, was ohne das jeweilige Werkzeug nicht geht. Installiere sie wie in
 [desktop.md](../operations/desktop.md) beschrieben und starte imgstow neu. Um
 zu sehen, was die App findet, führe `imgstow-desktop --self-test report.json`
 aus.
 
-Eine einzelne Datei ohne Vorschau ist vielleicht beschädigt oder in einem
+Der Betrachter zeigt **Keine Vorschau** für eine Datei, die er nicht anzeigen
+kann, und der Editor sagt, warum. Eine einzelne Datei ohne Vorschau ist vielleicht beschädigt oder in einem
 Format, das dein libvips nicht lesen kann. HEIC braucht ein libvips mit libheif
 und einen HEVC-Decoder. RAW-Dateien werden katalogisiert, ihre Dekodierung ist
 aber nicht geprüft. Siehe die
@@ -899,6 +900,13 @@ gesperrt. Warte und versuche es dann erneut. Ein Administrator kann für dich
 Verwende den neuesten Link, den der Server ausgegeben hat. Jeder Start ohne
 Administrator gibt einen neuen Code aus, ausser der Server hat einen festen
 erhalten.
+
+### Fehlermeldungen
+
+Auf Deutsch beginnt eine Fehlermeldung mit einem deutschen Satz. Danach folgt
+die genaue Meldung des imgstow-Dienstes auf Englisch, damit du sie in einer
+Meldung an das Projekt zitieren kannst. Meldungen von Jobs und Scan-Problemen
+sind englisch.
 
 ### Etwas wurde anderswo geändert
 
