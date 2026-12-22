@@ -1,4 +1,4 @@
-# Benutzerhandbuch imgstow (0.1.0-beta.1)
+# Benutzerhandbuch imgstow (0.1.0-beta.2)
 
 Dieses Handbuch richtet sich an alle, die imgstow nutzen: in der Desktop-App
 oder im Browser, verbunden mit einem imgstow-Server. Es beschreibt, was die
@@ -49,7 +49,7 @@ imgstow gibt es in drei Formen mit derselben Oberfläche:
 - **Das Cloud-Profil**, ein Server für viele Haushalte. In dieser Beta läuft es nur als lokale Testumgebung.
 
 Was du vor dem Start wissen solltest:
-- **Das ist eine Beta.** Version 0.1.0-beta.1 ist die erste öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert, und die Medienwerkzeuge installierst du selbst.
+- **Das ist eine Beta.** Version 0.1.0-beta.2 ist eine öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert, und die Medienwerkzeuge installierst du selbst.
 - **Deine Originale werden nie verändert.** imgstow liest die Dateien in hinzugefügten Ordnern nur. Bewertungen, Schlagwörter, Alben und Bearbeitungen liegen im Katalog von imgstow. imgstow schreibt nur diese Dateien: die Kopien in Ordner, die es für dich verwaltet, die XMP-Sidecars neben diesen Kopien sowie die Exporte und Sicherungen, die du anforderst.
 - **Mach Sicherungen.** Sichere deine Originale und den Katalog, siehe [Sicherung](#sicherung).
 
@@ -942,7 +942,7 @@ Wähle **Probleme anzeigen** in der Statusleiste oder öffne den
 
 **Konten und Server**
 - Kein zweiter Faktor für Konten. Wer den Namen eines Kontos kennt, kann es mit falschen Passwörtern für 15 Minuten sperren.
-- imgstow selbst begrenzt nur Anmeldungen, Einrichtungscodes und Links zum Teilen. Ein Server, der aus dem Internet erreichbar ist, gehört hinter einen Reverse Proxy, der Anfragen begrenzt (siehe [server.md](../operations/server.md)).
+- imgstow begrenzt fehlgeschlagene Anmeldungen, Einrichtungscodes und Links zum Teilen, im Remote-Modus zudem die Anfragen jeder Client-Adresse (standardmässig 3000 pro Minute). Eine Flut von vielen Adressen hält das nicht auf: Ein Server, der aus dem Internet erreichbar ist, gehört weiterhin hinter einen Reverse Proxy (siehe [server.md](../operations/server.md)).
 - Die Desktop-App kann die Medien eines Servers nicht offline auf deinem Computer halten.
 - Das Cloud-Profil läuft nur als lokale Testumgebung. Einen Mandanten zu löschen ist nicht möglich.
 

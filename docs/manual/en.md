@@ -1,4 +1,4 @@
-# imgstow user manual (0.1.0-beta.1)
+# imgstow user manual (0.1.0-beta.2)
 
 This manual is for people who use imgstow: in the desktop app, or in a browser
 connected to an imgstow server. It describes what the beta does today.
@@ -47,7 +47,7 @@ imgstow comes in three forms that share the same interface:
 - **The cloud profile**, one server for many households. In this beta it runs only as a local test environment.
 
 Things to know before you start:
-- **This is a beta.** Version 0.1.0-beta.1 is the first public test version. On Windows and macOS it is an early beta: the installers are not signed, and you install the media tools yourself.
+- **This is a beta.** Version 0.1.0-beta.2 is a public test version. On Windows and macOS it is an early beta: the installers are not signed, and you install the media tools yourself.
 - **Your originals are never changed.** imgstow only reads the files in folders you add. Ratings, tags, albums and edits live in imgstow's catalog. The only files imgstow writes are the copies it makes into folders it manages for you, the XMP sidecars next to those copies, and the exports and backups you ask for.
 - **Back up.** Keep a backup of your originals and of the catalog, see [Backup](#backup).
 
@@ -891,7 +891,7 @@ problem names the file and the reason.
 
 **Accounts and servers**
 - No second factor for accounts. Anyone who knows an account's name can lock it for 15 minutes with wrong passwords.
-- imgstow itself limits only sign-ins, setup tokens and share links. A server reachable from the internet belongs behind a reverse proxy that limits requests (see [server.md](../operations/server.md)).
+- imgstow limits failed sign-ins, setup tokens and share links, and in remote mode the requests of each client address (3000 a minute by default). A flood from many addresses is not stopped: a server reachable from the internet still belongs behind a reverse proxy (see [server.md](../operations/server.md)).
 - The desktop app cannot keep a server's media offline on your computer.
 - The cloud profile runs only as a local test environment. Deleting a tenant is not available.
 
