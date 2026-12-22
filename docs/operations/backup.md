@@ -137,6 +137,28 @@ Then point the `imgstow-data` volume in `compose.yaml` to
 
 A backup from a newer imgstow is refused. Update first.
 
+### The desktop app
+
+The desktop app checks and restores backups with its own program, on every platform. It writes a report to the file you name, because on Windows the app has no console.
+- **Linux:** `imgstow-desktop`.
+- **Windows:** `C:\Program Files\imgstow\imgstow-desktop.exe`.
+- **macOS:** `/Applications/imgstow.app/Contents/MacOS/imgstow-desktop`.
+
+To restore:
+1. Quit imgstow.
+2. Rename the app's data folder, for example to `imgstow.desktop-old`. The folders are listed in [desktop.md](desktop.md#where-the-data-is). The restore never writes over a catalog.
+3. Check the backup, then restore it into the app's data folder:
+
+   ```sh
+   imgstow-desktop --check-backup /path/to/imgstow-backup-20261221-101500 check.json
+   imgstow-desktop --restore /path/to/imgstow-backup-20261221-101500 restore.json
+   ```
+
+   An optional last argument names another data folder.
+4. Start imgstow. Then follow steps 4 to 7 above: make the originals available, enter the S3 credentials, and scan.
+
+Each report holds `"ok": true` or the reason it failed. Keep the old folder until the restored app works.
+
 ## Testing a restore
 
 A backup you never restored is a hope, not a backup. Now and then:

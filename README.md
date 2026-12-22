@@ -6,24 +6,17 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: milestone M4 (storage and import) complete on Linux, not ready for everyday use.**
-> imgstow can reference and import folders, organize, search and export a library of
-> 100'000 media (see the [M1 exit report](docs/planning/m1-exit-report.md)), edit
-> photos non-destructively and export them (see the [M2 exit report](docs/planning/m2-exit-report.md)),
-> and play, trim and convert videos, Live Photos and Motion Photos included (see the
-> [M3 exit report](docs/planning/m3-exit-report.md)). It also keeps media in
-> S3 and S3-compatible buckets, cataloged or as managed storage, copies or moves them
-> between folders and buckets, keeps pinned media viewable offline, and imports Google
-> Takeout, Apple Photos and its own exports (see the
-> [M4 exit report](docs/planning/m4-exit-report.md)). As a server it serves a family:
-> accounts, roles per library, personal stars, share links, HTTPS, a Docker image,
-> several people at once, and checked backups (see the
-> [M5 exit report](docs/planning/m5-exit-report.md)).
-> For many households there is a cloud profile: a PostgreSQL database per tenant,
-> provided storage with quotas, and a Compose test environment with HTTPS (see the
-> [M6 exit report](docs/planning/m6-exit-report.md); nothing is hosted for real).
-> Installers are planned. See the [development program](docs/planning/development-program.md)
-> for the status of every requirement.
+> **Status: towards the first beta (0.1.0-beta.1), milestone M7.** Not ready yet for
+> photos you have no other copy of. imgstow references and imports folders,
+> NAS shares and S3 buckets, organises, searches, edits and exports photos and videos,
+> serves a household with accounts and share links, and runs as a cloud profile for
+> many households (a local test environment; nothing is hosted for real). The exit
+> reports of [M1](docs/planning/m1-exit-report.md) to [M6](docs/planning/m6-exit-report.md)
+> record what was verified.
+>
+> - **Use it:** [user manual](docs/manual/en.md) ([Deutsch](docs/manual/de.md)), and the [capability matrix](docs/manual/capabilities.md) per platform and operating model.
+> - **Install it:** packages for Linux, plus an early beta on Windows and macOS that is unsigned and asks you to install the media tools yourself ([install guide](docs/operations/desktop.md)). The server runs as a binary or Docker image ([server guide](docs/operations/server.md)).
+> - **Status:** the [release checklist](docs/release/checklist.md) and the [development program](docs/planning/development-program.md).
 
 ## What works today
 
@@ -75,7 +68,22 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
   proxy; a session cookie, Host/Origin checks and OpenAPI 3.1. A server image for x86_64
   and ARM64 and a Compose example with Caddy ([server guide](docs/operations/server.md)).
 - Checked backups of the catalog from the settings, and an offline restore into a new
-  installation that compares hashes and row counts ([backup guide](docs/operations/backup.md)).
+  installation that compares hashes and row counts, also from the desktop app
+  ([backup guide](docs/operations/backup.md)).
+- S3 and S3-compatible buckets: cataloged read-only or as managed storage, with the key
+  kept on the machine that reads it. Media move or copy between folders and buckets,
+  verified, and pinned media stay viewable while their storage is away.
+- Video: trim, mute and convert, Live Photos and Motion Photos played with their photo.
+- A server for a household: accounts, roles per library (viewer, editor, administrator),
+  each person's own stars and favourites, links that share an album,
+  and several people working at once without overwriting each other.
+- A cloud profile for many households: a PostgreSQL database and a storage prefix per
+  household, provided storage with quotas, and a Compose test environment with HTTPS
+  ([cloud guide](docs/operations/cloud.md); nothing is hosted for real).
+- Edits travel with exports, and a whole library moves into a new installation; an
+  automated test does this on every change.
+- Packages: Arch Linux, .deb, and an early beta on Windows (MSI) and macOS (DMG), each
+  installed and tested in CI, with licence notices and an SBOM.
 
 ## Requirements
 
@@ -108,7 +116,7 @@ cd apps/web && npm ci && npm run build && cd ../..
 #     with their accounts
 cargo run -p imgstow-server -- --data-dir ./data --media-root ~/Pictures
 
-# 2b. Desktop app (Linux verified; Windows/macOS untested)
+# 2b. Desktop app (Linux; Windows and macOS are built and self-tested in CI, early beta)
 cargo run -p imgstow-desktop
 ```
 

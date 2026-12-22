@@ -71,4 +71,4 @@ This starts the app without a window and writes its version and the media tools 
 | Windows | `%APPDATA%\imgstow.desktop` |
 | macOS | `~/Library/Application Support/imgstow.desktop` |
 
-Back up the catalog from the app (see [backup.md](backup.md)). The originals stay where they are.
+Back up the catalog from the app. The originals stay where they are. The app checks and restores a backup with its own program (`--check-backup`, `--restore`): see [backup.md](backup.md#the-desktop-app).

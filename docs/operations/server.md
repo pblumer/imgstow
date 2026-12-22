@@ -43,7 +43,7 @@ the server window and the libraries on the computer (ADR 0059).
 
 ## Docker image
 
-The image is built from this repository; no image is published.
+The image is built from this repository. From the first beta on, a tag also publishes it as `ghcr.io/pblumer/imgstow-server:<version>` for x86_64 and ARM64, with no `latest` (ADR 0069). Until then, build it yourself:
 
 ```sh
 docker build -f deploy/docker/Dockerfile -t imgstow-server:local .
