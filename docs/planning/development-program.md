@@ -632,8 +632,14 @@ Order:
    - T-11, T-17 and T-46 corrected;
    - a Windows junction test;
    - proxy rate limits required for internet exposure.
-5. User manual in German and English, and the capability matrix per platform
-   and operating model.
+5. DONE — User manual in English and German (`docs/manual/en.md`, `de.md`) and
+   the capability matrix per platform and operating model
+   (`docs/manual/capabilities.md`).
+   - Writing the manual found a gap: Windows and macOS had no way to check or
+     restore a backup, because `imgstow-server` ships only for Linux. The
+     desktop app now does both itself (`--check-backup`, `--restore` into
+     its data folder, never over a catalog; `apps/desktop/tests/cli.rs`).
+   - The README is brought up to date.
 6. Walk-through of every screen in both languages: no dead controls, missing
    tools and features not offered said plainly.
 7. Test report, release notes, the checklist closed, and `v0.1.0-beta.1`
@@ -645,7 +651,7 @@ Order:
 
 | ID | Requirement | MS | Depends | Acceptance | Status |
 | --- | --- | --- | --- | --- | --- |
-| DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | In Progress: Linux app verified manually; installers M7 |
+| DEP-01 | Desktop single-user: installer with all components, folders or managed library, local catalog, embedded non-public API | M0–M7 | ARC-01, SEC-01.1 | app starts without server/account; API on loopback; installer on 3 OSes | Implemented: Linux packages (Arch, .deb) with the distribution's media tools; Windows MSI and macOS DMG as an unsigned early beta without bundled tools (ADR 0069); every installer self-tested in CI; backup and restore from the app (M7) |
 | DEP-02 | Family server: headless binary, Docker x86_64/ARM64, Compose, TLS via proxy, multiple users, server owns catalog, API negotiation | M5 | IAM-01, API-04 | Docker smoke; 2 users; clients never touch the DB file | Verified: remote mode, TLS, image and Compose (ADR 0058), API negotiation (ADR 0059), several users at once (ADR 0060), backup and restore (ADR 0061), crash and upgrade tests (M5 exit report); image not published until M7 |
 | DEP-03 | Hybrid: several local/remote libraries in one client, visible context switch, no implicit transfer | M5 | DEP-02 | switching libraries; private data stays local | In Progress: servers in windows of their own, read-only while unreachable (ADR 0059); offline copies of server media open |
 | DEP-04 | Web and cloud profile: same UI and API in the browser; isolated tenants, PostgreSQL, BYOS | M6 | CAT, IAM-01 | browser E2E; cross-tenant tests | Verified (M6 exit report): same SPA verified in Chromium, the browser E2E suite also on PostgreSQL; PostgreSQL catalog with backups (ADR 0063); tenants with a database and role each, routed by host (ADR 0064); provided storage and BYOS with a prefix and key per tenant (ADR 0065); quotas (ADR 0066); the Compose profile with two tenants through Caddy, smoke-tested in CI (ADR 0067) |
@@ -795,7 +801,7 @@ Order:
 | PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Implemented, unsigned (ADR 0069): MSI, universal DMG, Arch package, .deb (x86_64, ARM64), built and installed in CI; AppImage and bundled tools for Windows and macOS not in the beta; signing blocked without certificates |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
 | DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |
-| DOC-02 | User manual DE/EN, test report, release notes | M7 | Planned |
+| DOC-02 | User manual DE/EN, test report, release notes | M7 | In Progress: user manual DE/EN and capability matrix (M7 step 5); test report and release notes in step 7 |
 
 ## Toolchain and dependency changes
 

@@ -12,7 +12,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod self_test;
+mod cli;
 mod servers;
 
 use imgstow_api::AccessKey;
@@ -111,16 +111,8 @@ fn main() {
         .init();
 
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if args.get(1).is_some_and(|a| a == "--self-test") {
-        let Some(report) = args.get(2) else {
-            eprintln!("usage: imgstow-desktop --self-test <report.json>");
-            std::process::exit(2);
-        };
-        let tools_dir = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("tools")))
-            .filter(|dir| dir.is_dir());
-        std::process::exit(self_test::run(std::path::Path::new(report), tools_dir));
+    if let Some(code) = cli::run(&args) {
+        std::process::exit(code);
     }
 
     let app = tauri::Builder::default()

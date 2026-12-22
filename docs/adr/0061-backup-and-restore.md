@@ -89,3 +89,13 @@ On failure it removes the copied catalog.
 - Thumbnails are made again on demand.
 - A backup from a newer imgstow is refused with a clear message. An older backup is migrated forward.
 - Backups next to the catalog do not survive a broken disk. The 3-2-1 responsibility stays with the people running imgstow, and the interface and docs say so.
+
+## Update (2026-12-22)
+
+The desktop app checks and restores backups itself:
+`imgstow-desktop --check-backup <backup> <report>` and
+`--restore <backup> <report> [<data folder>]`, by default into the app's
+data folder, which must not hold a catalog yet. `imgstow-server` ships only
+for Linux, so without this, people on Windows and macOS could back up but
+not restore. Reports are files because a window app on Windows has no
+console.
