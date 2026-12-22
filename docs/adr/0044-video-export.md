@@ -1,6 +1,6 @@
 # 0044 Video export and conversion
 
-- Status: Accepted
+- Status: Accepted; MP4 also with the encoder of the system since ADR 0072
 - Date: 2026-12-20
 - Requirements: VID-01.2 (convert, export), VID-01.3 (argument lists, cancel,
   time limits, resource limits, verified output), EDIT-01 (non-destructive)

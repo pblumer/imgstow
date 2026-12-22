@@ -469,7 +469,7 @@ impl MediaRenderer {
     /// shrunk to the size asked for (never enlarged, even sizes), 8-bit 4:2:0,
     /// the chosen codecs at a constant quality, the first sound track unless
     /// it is left out, no metadata of the original.
-    fn export_args(file: &Path, job: &VideoJob, output: &Path, threads: usize) -> Vec<OsString> {
+    fn export_args(file: &Path, job: &VideoJob, video_encoder: &str, output: &Path, threads: usize) -> Vec<OsString> {
         let v = &job.recipe.video;
         let edge = job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE);
         let mut filters: Vec<String> = video_geometry_filters(&job.recipe.geometry)
@@ -517,10 +517,28 @@ impl MediaRenderer {
             (VideoFormat::WebmAv1, VideoQuality::Medium) => ("34", "128k"),
             (VideoFormat::WebmAv1, VideoQuality::Small) => ("42", "96k"),
         };
-        let (video_encoder, audio_encoder) = job.encoding.format.encoders();
-        push(&["-c:v", video_encoder, "-crf", crf]);
+        let audio_encoder = job.encoding.format.audio_encoder();
+        push(&["-c:v", video_encoder]);
+        if video_encoder == "h264_mf" {
+            // Media Foundation has no CRF but a quality from 0 to 100, higher
+            // is better (ADR 0072). Its software encoder gives the same
+            // result on every machine.
+            let quality = match job.encoding.quality {
+                VideoQuality::High => "85",
+                VideoQuality::Medium => "70",
+                VideoQuality::Small => "50",
+            };
+            push(&["-rate_control", "quality", "-quality", quality, "-hw_encoding", "0"]);
+        } else {
+            push(&["-crf", crf]);
+        }
         match job.encoding.format {
-            VideoFormat::Mp4H264 => push(&["-preset", "medium", "-profile:v", "high", "-movflags", "+faststart"]),
+            VideoFormat::Mp4H264 => {
+                if video_encoder == "libx264" {
+                    push(&["-preset", "medium", "-profile:v", "high"]);
+                }
+                push(&["-movflags", "+faststart"]);
+            }
             VideoFormat::WebmVp9 => push(&["-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"]),
             VideoFormat::WebmAv1 => push(&["-preset", "8"]),
         }
@@ -709,7 +727,12 @@ impl ThumbnailRenderer for MediaRenderer {
         cancel: &CancellationToken,
     ) -> AppResult<()> {
         let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 8));
-        let args = Self::export_args(file, job, output, threads);
+        let encoder = self
+            .encoders
+            .as_ref()
+            .and_then(|set| job.encoding.format.choose_video_encoder(set))
+            .ok_or_else(|| AppError::Unavailable("the installed FFmpeg cannot make this format".into()))?;
+        let args = Self::export_args(file, job, encoder, output, threads);
         let clip = job.clip_ms();
         let limit = self.capped(export_time_limit(clip));
         process::run_cancellable(&self.tools.ffmpeg, &args, limit, cancel, |line| {
@@ -847,7 +870,11 @@ mod tests {
         let runs = [
             ("poster", poster_args(file, 320, out, None)),
             ("preview", MediaRenderer::preview_args(file, &preview, out)),
-            ("export", MediaRenderer::export_args(file, &job, out, 64)),
+            ("export", MediaRenderer::export_args(file, &job, "libx264", out, 64)),
+            (
+                "export with Media Foundation",
+                MediaRenderer::export_args(file, &job, "h264_mf", out, 64),
+            ),
         ];
         for (name, args) in runs {
             let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
@@ -876,6 +903,63 @@ mod tests {
         let preview = MediaRenderer::preview_args(file, &preview, out);
         assert!(preview.iter().any(|a| a == "-fs"));
     }
+
+    /// ADR 0072: without x264, MP4 is made with the encoder of Windows. Runs
+    /// where FFmpeg has it; `IMGSTOW_REQUIRE_MEDIA_FOUNDATION=1` (CI on
+    /// Windows) makes its absence a failure.
+    #[tokio::test]
+    async fn media_foundation_makes_mp4_without_x264() {
+        let mut renderer = MediaRenderer::detect(RenderTools::discover(None)).await;
+        if !renderer.encoders.as_ref().is_some_and(|e| e.contains("h264_mf")) {
+            assert!(
+                std::env::var_os("IMGSTOW_REQUIRE_MEDIA_FOUNDATION").is_none(),
+                "FFmpeg has no h264_mf"
+            );
+            eprintln!("skipped: FFmpeg has no h264_mf");
+            return;
+        }
+        renderer.encoders.as_mut().unwrap().remove("libx264");
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=25:duration=2",
+            ])
+            .args(["-f", "lavfi", "-i", "sine=duration=2", "-c:v", "ffv1", "-c:a", "flac"])
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut sizes = Vec::new();
+        for quality in [VideoQuality::High, VideoQuality::Medium, VideoQuality::Small] {
+            let job = VideoJob {
+                encoding: imgstow_application::video_export::VideoEncoding {
+                    format: VideoFormat::Mp4H264,
+                    quality,
+                    max_edge: None,
+                    keep_audio: true,
+                },
+                recipe: EditRecipe::default(),
+                source_duration_ms: Some(2000),
+                source_has_audio: true,
+            };
+            let out = dir.path().join(format!("{quality:?}.mp4"));
+            // Also checks codecs, sound and length with ffprobe.
+            renderer
+                .export_video(&source, &job, &out, &|_| {}, &CancellationToken::new())
+                .await
+                .unwrap_or_else(|e| panic!("{quality:?}: {e}"));
+            sizes.push(std::fs::metadata(&out).unwrap().len());
+        }
+        println!("sizes high, medium, small: {sizes:?}");
+        assert!(sizes[0] > sizes[1] && sizes[1] > sizes[2], "{sizes:?}");
+    }
+
     use imgstow_domain::edit::CropRect;
 
     #[test]
