@@ -78,11 +78,16 @@ jobs:
         run: |
           (cd apps/web && npm ci && npm run build)
           cargo build --release --locked -p imgstow-server
+      - name: Notices and SBOM (ADR 0070)
+        run: |
+          triple=$([ "$ARCH" = x86_64 ] && echo x86_64-unknown-linux-gnu || echo aarch64-unknown-linux-gnu)
+          node scripts/notices.mjs imgstow-server target/notices --target "$triple" --name "imgstow-server-$VERSION-linux-$ARCH"
+          mkdir -p dist && cp target/notices/*.cdx.json dist/
       - name: Archive
         run: |
           name="imgstow-server-$VERSION-linux-$ARCH"
           mkdir -p "dist/$name"
-          cp target/release/imgstow-server LICENSE README.md "dist/$name/"
+          cp target/release/imgstow-server LICENSE README.md target/notices/THIRD-PARTY-NOTICES.txt "dist/$name/"
           cp -r docs/operations "dist/$name/docs"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
       - name: Smoke test (unpacked, with media tools)
@@ -92,7 +97,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: server-linux-${{ matrix.arch }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.cdx.json
           if-no-files-found: error
 
   deb:
@@ -128,18 +135,24 @@ jobs:
       - name: Build
         run: |
           (cd apps/web && npm ci && npm run build)
-          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles deb
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          node scripts/notices.mjs imgstow-desktop target/notices --target "$triple" --name "imgstow-desktop-$VERSION-deb-$(dpkg --print-architecture)"
+          node packaging/tauri-release.mjs "$RUNNER_TEMP/release.json"
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles deb --config "$RUNNER_TEMP/release.json"
       - name: Install and smoke test (media tools come with the package)
         run: |
           deb=$(ls target/release/bundle/deb/*.deb)
           dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | grep -q THIRD-PARTY-NOTICES.txt
           sudo apt-get install -y "./$deb"
           packaging/smoke-desktop.sh "$(command -v imgstow-desktop)" "$VERSION" tools
           sudo apt-get remove -y imgstow
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ matrix.arch }}
-          path: target/release/bundle/deb/*.deb
+          path: |
+            target/release/bundle/deb/*.deb
+            target/notices/*.cdx.json
           if-no-files-found: error
 
   arch:
@@ -162,17 +175,23 @@ jobs:
         run: |
           chown -R builder: .
           su builder -c 'rustup toolchain install && packaging/arch/build.sh "$PWD/dist"'
+          # The desktop app embeds the server: its components cover both.
+          su builder -c "(cd apps/web && npm ci) && node scripts/notices.mjs imgstow-desktop target/notices-arch --target x86_64-unknown-linux-gnu --name imgstow-$VERSION-arch-x86_64"
+          cp target/notices-arch/*.cdx.json dist/
       - name: Install and smoke test
         run: |
           pacman -U --noconfirm dist/imgstow-*.pkg.tar.zst
           pacman -Qi imgstow
+          test -s /usr/share/licenses/imgstow/THIRD-PARTY-NOTICES.txt
           su builder -c "packaging/smoke-desktop.sh /usr/bin/imgstow-desktop $VERSION tools"
           su builder -c "packaging/smoke-server.sh /usr/bin/imgstow-server $VERSION"
           pacman -R --noconfirm imgstow
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch-x86_64
-          path: dist/*.pkg.tar.zst
+          path: |
+            dist/*.pkg.tar.zst
+            dist/*.cdx.json
           if-no-files-found: error
 
   windows:
@@ -196,10 +215,9 @@ jobs:
         shell: bash
         run: |
           (cd apps/web && npm ci && npm run build)
-          msi=$(node scripts/version.mjs msi)
-          echo "MSI version $msi for $VERSION"
-          echo "{\"bundle\":{\"windows\":{\"wix\":{\"version\":\"$msi\"}}}}" > "$RUNNER_TEMP/msi.json"
-          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles msi --config "$RUNNER_TEMP/msi.json"
+          node scripts/notices.mjs imgstow-desktop target/notices --target x86_64-pc-windows-msvc --name "imgstow-desktop-$VERSION-windows-x64"
+          node packaging/tauri-release.mjs "$RUNNER_TEMP/release.json" --msi
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles msi --config "$RUNNER_TEMP/release.json"
       - name: Install and smoke test (without media tools)
         shell: pwsh
         run: |
@@ -208,13 +226,16 @@ jobs:
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 50; exit 1 }
           $exe = (Get-ChildItem "$env:ProgramFiles\imgstow" -Filter *.exe -Recurse | Where-Object { $_.Name -notlike 'uninstall*' } | Select-Object -First 1).FullName
           Write-Output "installed: $exe"
+          if (-not (Get-ChildItem "$env:ProgramFiles\imgstow" -Filter THIRD-PARTY-NOTICES.txt -Recurse)) { Write-Output "notices missing"; exit 1 }
           bash packaging/smoke-desktop.sh "$exe" "$env:VERSION" none
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: msi-x86_64
-          path: target/release/bundle/msi/*.msi
+          path: |
+            target/release/bundle/msi/*.msi
+            target/notices/*.cdx.json
           if-no-files-found: error
 
   macos:
@@ -240,10 +261,10 @@ jobs:
       - name: Build
         run: |
           (cd apps/web && npm ci && npm run build)
-          # No licence agreement in the image: the AGPL needs no consent to
-          # use the program, and a click-through would only stand in the way.
-          echo '{"bundle":{"licenseFile":null}}' > "$RUNNER_TEMP/dmg.json"
-          cd apps/desktop && npx --yes "$TAURI_CLI" build --target universal-apple-darwin --bundles dmg --config "$RUNNER_TEMP/dmg.json"
+          # Both architectures link the same crates.
+          node scripts/notices.mjs imgstow-desktop target/notices --target aarch64-apple-darwin --name "imgstow-desktop-$VERSION-macos-universal"
+          node packaging/tauri-release.mjs "$RUNNER_TEMP/release.json" --no-licence-agreement
+          cd apps/desktop && npx --yes "$TAURI_CLI" build --target universal-apple-darwin --bundles dmg --config "$RUNNER_TEMP/release.json"
       - name: Open the image and smoke test (without media tools)
         run: |
           dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg)
@@ -251,20 +272,24 @@ jobs:
           exe=$(ls /tmp/imgstow-dmg/*.app/Contents/MacOS/* | head -n 1)
           archs=$(lipo -archs "$exe"); echo "$archs"
           [[ " $archs " == *" x86_64 "* && " $archs " == *" arm64 "* ]]
-          codesign --verify --verbose "$(dirname "$(dirname "$(dirname "$exe")")")"
+          app="$(dirname "$(dirname "$(dirname "$exe")")")"
+          codesign --verify --verbose "$app"
+          test -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
           packaging/smoke-desktop.sh "$exe" "$VERSION" any
           hdiutil detach /tmp/imgstow-dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dmg-universal
-          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: |
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/notices/*.cdx.json
           if-no-files-found: error
 
   image:
-    # The server image on GHCR, only for a tag: one image per architecture,
-    # built natively, then one multi-architecture tag. No `latest`.
-    name: server image to GHCR (${{ matrix.arch }})
-    if: github.ref_type == 'tag'
+    # The server image: built, smoke-tested and described by an SBOM on
+    # every run; pushed to GHCR only for a tag, one image per architecture,
+    # then one multi-architecture tag. No `latest`.
+    name: server image (${{ matrix.arch }}; to GHCR on a tag)
     needs: [version, server]
     strategy:
       matrix:
@@ -292,11 +317,27 @@ jobs:
             --label org.opencontainers.image.licenses=AGPL-3.0-only \
             -t "$IMAGE:$VERSION-${{ matrix.arch }}" .
           deploy/docker/smoke.sh "$IMAGE:$VERSION-${{ matrix.arch }}"
+      - name: SBOM of the image (ADR 0070)
+        run: |
+          rustup toolchain install && cargo fetch --locked
+          (cd apps/web && npm ci)
+          docker run --rm --entrypoint dpkg-query "$IMAGE:$VERSION-${{ matrix.arch }}" \
+            -W -f '${Package}\t${Version}\t${source:Package}\n' > "$RUNNER_TEMP/debian.txt"
+          triple=$([ "${{ matrix.arch }}" = amd64 ] && echo x86_64-unknown-linux-gnu || echo aarch64-unknown-linux-gnu)
+          node scripts/notices.mjs imgstow-server target/notices --target "$triple" \
+            --name "imgstow-server-image-$VERSION-${{ matrix.arch }}" --debian-packages "$RUNNER_TEMP/debian.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-sbom-${{ matrix.arch }}
+          path: target/notices/*.cdx.json
+          if-no-files-found: error
       - name: Push
+        if: github.ref_type == 'tag'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
           docker logout ghcr.io
 
@@ -314,8 +355,9 @@ jobs:
     steps:
       - env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
           docker logout ghcr.io

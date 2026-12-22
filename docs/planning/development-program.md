@@ -626,8 +626,12 @@ Order:
    This found a data-loss gap: edits were not exported. Exports now hold the
    recipe in effect of every edited variant, which is applied when the
    export is taken in (LIB-04.4, `export-v1.md`).
-4. SBOM and licence notices for every artefact; security review against the
-   threat model.
+4. DONE — SBOM and licence notices for every artefact (`scripts/notices.mjs`,
+   ADR 0070); security review against the threat model
+   (`docs/security/review-m7.md`):
+   - T-11, T-17 and T-46 corrected;
+   - a Windows junction test;
+   - proxy rate limits required for internet exposure.
 5. User manual in German and English, and the capability matrix per platform
    and operating model.
 6. Walk-through of every screen in both languages: no dead controls, missing
@@ -739,7 +743,7 @@ Order:
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |
 | SEC-01.3 | Untrusted media: limits on dimensions, bytes, time, memory; isolated workers; no active SVG/HTML | M0–M2 | | In Progress: subprocess isolation, timeouts, pixel/byte limits, untrusted libvips loaders blocked (ADR 0019); per-process memory caps and sandboxing planned |
 | SEC-01.4 | Log redaction, default offline, documented outbound connections, no telemetry | M0 | | Implemented |
-| SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | In Progress: threat model, cargo-deny, npm audit; SBOM/notices M7 |
+| SEC-01.5 | Security/privacy docs, threat model, dependency audits, SBOM, license notices; critical vulns block release | M0–M7 | CI | Implemented: threat model (T-01 to T-51), cargo-deny and npm audit in CI, SBOM and notices for every artefact (ADR 0070), security review M7 (`docs/security/review-m7.md`); release blocker check in step 7 |
 | OPS-01.1 | Guided backup of catalog and configuration; restore on another machine | M5 | | Verified: guided backup with manifest, offline restore into a new installation, credentials kept apart (ADR 0061) |
 | OPS-01.2 | Verified restore tests, documented backup responsibilities | M5 | | Verified: restore test with hashes and row counts, `docs/operations/backup.md` (ADR 0061) |
 | OPS-01.3 | Reconciliation and integrity report, safe repair suggestions, never delete unknown files | M1 | | Implemented: read-only integrity job and report (ADR 0029) |

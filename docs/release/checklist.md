@@ -39,8 +39,8 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| No known critical security or data-loss bugs | Open (step 7) | Threat model, M1 to M6 exit reports; final review in step 7 |
+| No known critical security or data-loss bugs | Open (step 7) | [Security review M7](../security/review-m7.md): none open after step 4; checked again in step 7 |
 | Dependency audits clean (cargo-deny, npm audit) | Done | CI jobs `dependencies` and `web` |
-| SBOM and licence notices for every artefact | Open (step 4) | Notices in the image (ADR 0058); SBOM missing |
+| SBOM and licence notices for every artefact | Done | `scripts/notices.mjs` (ADR 0070): `THIRD-PARTY-NOTICES.txt` in every artefact, a CycloneDX SBOM beside it; CI job `notices` for every target |
 | Test report: platform matrix, results, benchmarks, data integrity, crash recovery, storage and import contracts, security and licence inventory, blockers | Open (step 7) | Exit reports M1 to M6, `poc-results.md`, `traceability.md` |
 | One version everywhere, matching the tag | Done | `scripts/version.mjs check` in CI (ADR 0068) |
