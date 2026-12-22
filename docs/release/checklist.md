@@ -7,8 +7,8 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Item | Status | Evidence |
 | --- | --- | --- |
 | Source builds from a clean checkout with the documented commands | Done | README "Build"; CI builds every job from a fresh checkout |
-| Web UI in English and German (CH), no dead controls or demo features | Open (step 6) | `i18n.test.ts` checks that both languages have every key; walk-through of every screen still to do |
-| Clear error messages; features that are not offered are hidden or marked as such | Open (step 6) | Same walk-through |
+| Web UI in English and German (CH), no dead controls or demo features | Done | `i18n.test.ts` checks every key in both languages; `tests/e2e/specs/25-walkthrough.spec.ts` opens every screen in both, photographs it and finds message keys, English left in German and unnamed controls |
+| Clear error messages; features that are not offered are hidden or marked as such | Done | Errors lead with a sentence in the interface's language; missing media tools say what does not work and what to do; a file without a preview says so (M7 step 6) |
 | Clean exit: a whole library exported with verified originals and metadata, and readable by a new installation | Done | `a_library_leaves_with_everything_and_arrives_in_a_new_installation` and `…_leaves_postgres_for_a_new_installation`: the real server, the export checked without imgstow, the old installation removed, a new one takes everything in; edits are exported since this step |
 
 ## Artefacts

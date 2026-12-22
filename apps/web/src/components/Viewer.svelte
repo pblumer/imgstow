@@ -24,6 +24,8 @@
   let moving = $state<{ photo: string; live: AssetSummary | null } | null>(null);
   let motionError = $state<string | null>(null);
   let loaded = $state<Record<string, boolean>>({});
+  /** Previews that could not be made (no picture, or its storage is away). */
+  let failed = $state<Record<string, boolean>>({});
   let drag: { x: number; y: number; zx: number; zy: number } | null = null;
   let returnFocus: HTMLElement | null = null;
 
@@ -284,6 +286,12 @@
                 moving = null;
               }}
             ></video>
+          {:else if failed[previewUrl(asset.id, asset.edit)]}
+            <div class="placeholder" role="img" aria-label={label(asset)}>
+              <Icon name="image" size={48} />
+              <span>{asset.format.toUpperCase()}</span>
+              <span class="small">{asset.available ? app.t('grid.noPreview') : app.t('grid.unavailable')}</span>
+            </div>
           {:else}
             <div class="frame" style:transform="translate({zoom.x}px, {zoom.y}px) scale({zoom.scale})">
               <img class="low" src={thumbnailUrl(asset.id, asset.edit)} alt="" draggable="false" />
@@ -294,6 +302,7 @@
                 alt={label(asset)}
                 draggable="false"
                 onload={() => (loaded = { ...loaded, [previewUrl(asset.id, asset.edit)]: true })}
+                onerror={() => (failed = { ...failed, [previewUrl(asset.id, asset.edit)]: true })}
               />
             </div>
           {/if}
@@ -334,7 +343,12 @@
             aria-label={asset ? label(asset) : app.t('viewer.loading')}
             onclick={() => app.viewAt(index)}
           >
-            {#if asset}<img src={thumbnailUrl(asset.id, asset.edit)} alt="" loading="lazy" />{/if}
+            {#if asset}<img
+                src={thumbnailUrl(asset.id, asset.edit)}
+                alt=""
+                loading="lazy"
+                onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+              />{/if}
           </button>
         {/each}
       </nav>
@@ -343,6 +357,19 @@
 {/if}
 
 <style>
+  .placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    color: #aaa;
+  }
+  .placeholder .small {
+    font-size: 0.875rem;
+  }
   .viewer {
     position: fixed;
     inset: 0;

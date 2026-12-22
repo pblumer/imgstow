@@ -640,8 +640,24 @@ Order:
      desktop app now does both itself (`--check-backup`, `--restore` into
      its data folder, never over a catalog; `apps/desktop/tests/cli.rs`).
    - The README is brought up to date.
-6. Walk-through of every screen in both languages: no dead controls, missing
-   tools and features not offered said plainly.
+6. DONE — Walk-through of every screen in both languages
+   (`tests/e2e/specs/25-walkthrough.spec.ts`): every screen and dialog in
+   English and German, photographed for a person to look at, and checked for
+   message keys, English left in German and controls without a name. What it
+   found, fixed:
+   - Server errors showed in English in the German interface. They now lead
+     with a translated sentence per error code; the server's message follows,
+     marked as English.
+   - The editor showed the previous photo's preview and histogram when a file
+     could not be read, and offered to export it.
+   - The viewer showed a broken image for a file without a preview; it now
+     says «No preview», like the grid.
+   - Light buttons on the dark viewer had light text («Edit» was hardly
+     readable): `.button` sets its colour now.
+   - Missing media tools said only «vipsthumbnail missing»; the sidebar now
+     says what does not work without each tool and what to do.
+   - «Measured since the start» in the settings named nothing; it is
+     «Bucket traffic since the start» now.
 7. Test report, release notes, the checklist closed, and `v0.1.0-beta.1`
    tagged once the owner agrees to publish.
 

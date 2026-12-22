@@ -137,6 +137,14 @@ jobs:
       - name: End-to-end tests
         working-directory: tests/e2e
         run: npx playwright test
+      - name: Screenshots of the walk-through (English and German)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: walkthrough
+          path: target/walkthrough
+          if-no-files-found: ignore
+          retention-days: 30
       - name: End-to-end tests on PostgreSQL (ADR 0063)
         working-directory: tests/e2e
         run: npx playwright test

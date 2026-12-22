@@ -303,8 +303,14 @@
     <section class="tools" role="status">
       <h2>{app.t('sidebar.tools')}</h2>
       {#each missingTools as tool (tool.name)}
-        <p><Icon name="warning" size={14} /> {app.t('sidebar.toolMissing', { tool: tool.name })}</p>
+        <p>
+          <Icon name="warning" size={14} />
+          {tool.name === 'vipsthumbnail' || tool.name === 'ffmpeg'
+            ? app.t(`sidebar.tool.${tool.name}`)
+            : app.t('sidebar.toolMissing', { tool: tool.name })}
+        </p>
       {/each}
+      <p class="hint">{app.t('sidebar.toolsHint')}</p>
     </section>
   {/if}
 </nav>
@@ -443,13 +449,20 @@
     color: var(--muted);
   }
   .tools p {
-    margin: 0;
+    margin: 0 0 var(--space-1);
     padding: 0 var(--space-2);
     display: flex;
     gap: var(--space-2);
-    align-items: center;
+    align-items: flex-start;
     color: var(--warning);
     font-size: 12.5px;
+  }
+  .tools p :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .tools p.hint {
+    color: var(--muted);
   }
   .cover {
     width: 18px;

@@ -797,12 +797,13 @@ clears.
 
 ### Photos show no preview
 
-The sidebar shows **Media tools** with **{tool} missing** when libvips or
-FFmpeg are not found. Install them as described in
+When libvips or FFmpeg are not found, the sidebar shows **Media tools** and
+says what does not work without each of them. Install them as described in
 [desktop.md](../operations/desktop.md), then restart imgstow. To see what the app
 finds, run `imgstow-desktop --self-test report.json`.
 
-A single file without a preview may be damaged or in a format your libvips
+The viewer shows **No preview** for a file it cannot show, and the editor says
+why. A single file without a preview may be damaged or in a format your libvips
 cannot read. HEIC needs libvips built with libheif and an HEVC decoder. RAW
 files are cataloged, but decoding them is not verified. See the
 [support matrix](../formats/support-matrix.md).
@@ -850,6 +851,12 @@ try again. An administrator can **Set password** for you.
 
 Use the newest link the server printed. Each start without an administrator
 prints a new token, unless the server was given a fixed one.
+
+### Error messages
+
+In German, an error starts with a sentence in German. The exact message of the
+imgstow service follows, in English, so that you can quote it in a report.
+Messages of jobs and scan problems are in English.
 
 ### Something was changed elsewhere
 
