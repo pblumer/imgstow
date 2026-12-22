@@ -67,3 +67,9 @@ There is no `latest`. The image carries `org.opencontainers.image.source`, so GH
 - The workflow does not run on every pull request, because building every installer is slow. Each step 2 to 7 change that touches packaging runs it.
 - An AppImage, bundled tools for Windows and macOS (LEG-02), and packages for other distributions are not part of the beta.
 - The .deb needs Debian 13 or Ubuntu 24.04 or newer, because of WebKitGTK 4.1 and glibc.
+
+## Update 2026-12-22: Intel runner as fallback for the DMG
+
+GitHub had no Apple silicon runner for hours while `v0.1.0-beta.2` was built, and without the DMG there is no draft. The job `macos-intel` now builds and smoke-tests the same universal DMG on `macos-15-intel`, but only when the job `macos` did not succeed. The draft needs one of the two.
+
+The smoke test runs the architecture of its runner: on the fallback the x86_64 half of the app is started and the arm64 half is only checked for presence. `gh workflow run release.yml -f intel_dmg=true` tests the fallback.

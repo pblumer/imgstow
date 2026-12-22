@@ -17,6 +17,11 @@ on:
       - "apps/desktop/**"
       - "deploy/docker/**"
   workflow_dispatch:
+    inputs:
+      intel_dmg:
+        description: "Build the DMG on the Intel fallback runner (tests the fallback)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -243,10 +248,11 @@ jobs:
     # notarized; media tools installed by the user (Homebrew).
     name: desktop DMG (macOS universal, unsigned)
     needs: version
+    if: ${{ !inputs.intel_dmg }}
     runs-on: macos-15
-    env:
+    env: &macos-env
       VERSION: ${{ needs.version.outputs.version }}
-    steps:
+    steps: &macos-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -284,6 +290,19 @@ jobs:
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/notices/*.cdx.json
           if-no-files-found: error
+
+  macos-intel:
+    # Fallback: GitHub sometimes has no Apple silicon runner for hours ("not
+    # acquired ... capacity constraints"). Then the same universal DMG is
+    # built and smoke-tested on an Intel runner, which runs only when the job
+    # above did not succeed. The DMG does not depend on the runner's
+    # architecture: both targets are cross-compiled and joined by lipo.
+    name: desktop DMG (macOS universal, unsigned; Intel fallback)
+    needs: [version, macos]
+    if: ${{ always() && needs.version.result == 'success' && needs.macos.result != 'success' }}
+    runs-on: macos-15-intel
+    env: *macos-env
+    steps: *macos-steps
 
   image:
     # The server image: built, smoke-tested and described by an SBOM on
@@ -366,8 +385,14 @@ jobs:
     # Only for a tag: a draft pre-release with every artefact and their
     # SHA-256 sums. Publishing it is the owner's step.
     name: draft pre-release
-    if: github.ref_type == 'tag'
-    needs: [version, server, deb, arch, windows, macos, image-manifest]
+    # One of the two macOS jobs must have built the DMG.
+    if: >-
+      ${{ always() && github.ref_type == 'tag'
+      && needs.version.result == 'success' && needs.server.result == 'success'
+      && needs.deb.result == 'success' && needs.arch.result == 'success'
+      && needs.windows.result == 'success' && needs.image-manifest.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos-intel.result == 'success') }}
+    needs: [version, server, deb, arch, windows, macos, macos-intel, image-manifest]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
