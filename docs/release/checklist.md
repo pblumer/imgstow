@@ -9,7 +9,7 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Source builds from a clean checkout with the documented commands | Done | README "Build"; CI builds every job from a fresh checkout |
 | Web UI in English and German (CH), no dead controls or demo features | Open (step 6) | `i18n.test.ts` checks that both languages have every key; walk-through of every screen still to do |
 | Clear error messages; features that are not offered are hidden or marked as such | Open (step 6) | Same walk-through |
-| Clean exit: a whole library exported with verified originals and metadata, and readable by a new installation | Open (step 3) | `export-v1`, applying exports (`apply_export.rs`); an automated round trip into a new installation is missing |
+| Clean exit: a whole library exported with verified originals and metadata, and readable by a new installation | Done | `a_library_leaves_with_everything_and_arrives_in_a_new_installation` and `…_leaves_postgres_for_a_new_installation`: the real server, the export checked without imgstow, the old installation removed, a new one takes everything in; edits are exported since this step |
 
 ## Artefacts
 

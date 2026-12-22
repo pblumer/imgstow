@@ -126,6 +126,20 @@ pub struct ExportAssetRecord {
     pub trashed_at: Option<OffsetDateTime>,
     pub revision: u64,
     pub locations: Vec<ExportLocationRecord>,
+    /// Edited variants with the recipe in effect (not their history). Absent
+    /// in exports written before 0.1.0-beta.0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<ExportEditRecord>,
+}
+
+/// One edited variant of a medium.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportEditRecord {
+    pub name: String,
+    /// The recipe as the edit API takes it (`version` first). Kept as JSON
+    /// here: a recipe of a newer imgstow is left out when the export is
+    /// applied, instead of making the whole line unreadable.
+    pub recipe: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,6 +465,16 @@ impl App {
             let Some(last) = rows.last() else { break };
             after = Some(last.id);
             let mut records: Vec<ExportAssetRecord> = rows.into_iter().map(record).collect();
+            // Edits of this page (LIB-04.4): the recipe of each edited variant.
+            let ids: Vec<AssetId> = records.iter().map(|r| r.id).collect();
+            for variant in catalog.edited_variants(&ids).await? {
+                if let Some(r) = records.iter_mut().find(|r| r.id == variant.asset_id) {
+                    r.edits.push(ExportEditRecord {
+                        name: variant.name,
+                        recipe: serde_json::to_value(&variant.recipe).map_err(|e| AppError::internal(e.to_string()))?,
+                    });
+                }
+            }
             // Sidecars first: the records note which ones were written.
             let mut writes = Vec::new();
             let mut targets = Vec::new();
@@ -789,6 +813,7 @@ fn record(row: ExportAssetRow) -> ExportAssetRecord {
                 original: None,
             })
             .collect(),
+        edits: Vec::new(),
     }
 }
 
@@ -1082,6 +1107,7 @@ mod tests {
                 sidecar: None,
                 original: None,
             }],
+            edits: Vec::new(),
         }
     }
 

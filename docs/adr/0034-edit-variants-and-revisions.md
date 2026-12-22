@@ -45,3 +45,10 @@ criterion "edited". Undo must survive a restart ("recipe restart" in the M2 gate
   the "RenderedVariant" of the specification) follows with the editor UI and
   export; the grid still shows the original.
 - The metadata export does not contain recipes yet (LIB-04.4 follow-up).
+
+## Update (2026-12-22)
+
+Exports hold the recipe in effect of every edited variant, and applying or
+importing an export creates them again (`docs/formats/export-v1.md`). The M7
+exit scenario found the gap: edits would have been lost when leaving imgstow
+or moving to another installation. The history stays in the catalog.

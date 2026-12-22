@@ -1199,6 +1199,10 @@ impl CatalogRepository for Catalog {
         super::edits::list(&self.pool, asset).await
     }
 
+    async fn edited_variants(&self, assets: &[AssetId]) -> AppResult<Vec<imgstow_application::edit::EditVariant>> {
+        super::edits::edited(&self.pool, assets).await
+    }
+
     async fn edit_variant(
         &self,
         variant: imgstow_domain::EditVariantId,

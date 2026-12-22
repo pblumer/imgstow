@@ -1127,3 +1127,471 @@ fn crash_with_two_people(database: Option<&str>) {
         String::from_utf8_lossy(&reply.body)
     );
 }
+
+// ----- the exit scenario (M7, specification §15) -------------------------------
+
+/// Leaving imgstow, or moving to another installation: a whole library is
+/// exported with its originals, the export is checked without imgstow
+/// (checksums, copies, XMP sidecars), the old installation is removed, and
+/// a new one takes the export in with its organisation and edits. The
+/// originals are never changed.
+#[test]
+fn a_library_leaves_with_everything_and_arrives_in_a_new_installation() {
+    exit_scenario(None);
+}
+
+/// The same from a catalog in PostgreSQL into a new installation on SQLite.
+#[test]
+fn a_library_leaves_postgres_for_a_new_installation() {
+    let Some(database) = postgres_database("exit") else {
+        return;
+    };
+    let created = backup_command_on(Some(&database), &["create-database".as_ref()]);
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    exit_scenario(Some(&database));
+}
+
+fn sha256_file(path: &Path) -> String {
+    use sha2::Digest;
+    let bytes = std::fs::read(path).unwrap();
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Waits for a job to leave `running` and returns it.
+fn wait_job(server: &Server, cookie: Option<&str>, id: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let job = http(server, "GET", &format!("/api/v1/jobs/{id}"), cookie, None).json();
+        if job["status"] != "running" {
+            return job;
+        }
+        assert!(Instant::now() < deadline, "job {id} did not finish: {job}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Sets up the first account and returns its session cookie.
+fn first_account(server: &Server) -> String {
+    let reply = http(
+        server,
+        "POST",
+        "/api/v1/setup",
+        None,
+        Some(
+            json!({ "setup_token": server.setup.clone().unwrap(), "username": "anna", "display_name": "Anna", "password": "a long password" }),
+        ),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    sign_in(server, "anna", "a long password")
+}
+
+/// What a library holds, by file name: marks, tags, albums and edits.
+fn library_state(server: &Server, cookie: Option<&str>, library: &str) -> Value {
+    let page = http(
+        server,
+        "GET",
+        &format!("/api/v1/libraries/{library}/assets?limit=200"),
+        cookie,
+        None,
+    )
+    .json();
+    let mut media = serde_json::Map::new();
+    for item in page["items"].as_array().unwrap() {
+        let id = item["id"].as_str().unwrap();
+        let detail = http(server, "GET", &format!("/api/v1/assets/{id}"), cookie, None).json();
+        let mut tags: Vec<String> = detail["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                t.as_str()
+                    .map_or_else(|| t["path"].as_str().unwrap().to_owned(), str::to_owned)
+            })
+            .collect();
+        tags.sort();
+        let edits: Vec<Value> = http(server, "GET", &format!("/api/v1/assets/{id}/edits"), cookie, None)
+            .json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["edited"] == true)
+            .map(|v| json!({ "name": v["name"], "recipe": v["recipe"] }))
+            .collect();
+        media.insert(
+            item["file_name"].as_str().unwrap().to_owned(),
+            json!({
+                "rating": item["rating"], "favorite": item["favorite"], "flag": item["flag"],
+                "tags": tags, "edits": edits,
+            }),
+        );
+    }
+    let mut albums: Vec<Value> = http(
+        server,
+        "GET",
+        &format!("/api/v1/libraries/{library}/albums"),
+        cookie,
+        None,
+    )
+    .json()
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|a| json!({ "name": a["name"], "kind": a["kind"], "count": a["count"] }))
+    .collect();
+    albums.sort_by_key(|a| a["name"].as_str().unwrap().to_owned());
+    let mut smart: Vec<Value> = http(
+        server,
+        "GET",
+        &format!("/api/v1/libraries/{library}/smart-albums"),
+        cookie,
+        None,
+    )
+    .json()
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|a| json!({ "name": a["name"], "rule": a["rule"] }))
+    .collect();
+    smart.sort_by_key(|a| a["name"].as_str().unwrap().to_owned());
+    json!({ "media": media, "albums": albums, "smart_albums": smart })
+}
+
+fn exit_scenario(database: Option<&str>) {
+    let root = tempfile::tempdir().unwrap();
+    let photos = root.path().join("photos");
+    let exports = root.path().join("exports");
+    let arrived = root.path().join("arrived");
+    std::fs::create_dir_all(photos.join("2024")).unwrap();
+    std::fs::create_dir_all(&exports).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/media");
+    for (name, to) in [
+        ("exif-full-rot6.jpg", "2024/lake.jpg"),
+        ("exif-south-west.jpg", "2024/hill.jpg"),
+        ("iptc-latin1.jpg", "town.jpg"),
+        ("no-exif.png", "scan.png"),
+        ("video-rot90.mp4", "boat.mp4"),
+        ("similar-other.jpg", "blurry.jpg"),
+    ] {
+        std::fs::copy(fixtures.join(name), photos.join(to)).unwrap();
+    }
+    let originals: Vec<(String, String)> = [
+        "2024/lake.jpg",
+        "2024/hill.jpg",
+        "town.jpg",
+        "scan.png",
+        "boat.mp4",
+        "blurry.jpg",
+    ]
+    .iter()
+    .map(|rel| ((*rel).to_owned(), sha256_file(&photos.join(rel))))
+    .collect();
+
+    // The old installation.
+    let old_data = tempfile::tempdir().unwrap();
+    let old = start_on(database, old_data.path(), root.path(), &[]);
+    let cookie = first_account(&old);
+    let cookie = Some(cookie.as_str());
+    let library = http(
+        &old,
+        "POST",
+        "/api/v1/libraries",
+        cookie,
+        Some(json!({ "name": "Family" })),
+    )
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = http(
+        &old,
+        "POST",
+        &format!("/api/v1/libraries/{library}/folders"),
+        cookie,
+        Some(json!({ "path": photos })),
+    )
+    .json();
+    let scan = http(
+        &old,
+        "POST",
+        &format!("/api/v1/folders/{}/scans", folder["id"].as_str().unwrap()),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(
+        wait_job(&old, cookie, scan["id"].as_str().unwrap())["status"],
+        "succeeded"
+    );
+    let page = http(
+        &old,
+        "GET",
+        &format!("/api/v1/libraries/{library}/assets?limit=200"),
+        cookie,
+        None,
+    )
+    .json();
+    assert_eq!(page["total"], 6, "{page}");
+    let item = |name: &str| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["file_name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {page}"))
+            .clone()
+    };
+    let change = |name: &str, body: Value| {
+        let item = item(name);
+        let current = http(
+            &old,
+            "GET",
+            &format!("/api/v1/assets/{}", item["id"].as_str().unwrap()),
+            cookie,
+            None,
+        )
+        .json();
+        let mut body = body;
+        body["items"] = json!([{ "id": item["id"], "revision": current["revision"] }]);
+        let reply = http(
+            &old,
+            "POST",
+            &format!("/api/v1/libraries/{library}/assets/changes"),
+            cookie,
+            Some(body),
+        );
+        assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+        assert_eq!(reply.json()["conflicts"].as_array().unwrap().len(), 0);
+    };
+    change(
+        "lake.jpg",
+        json!({ "rating": 5, "favorite": true, "add_tags": ["Trips/Lakes", "Family"] }),
+    );
+    change(
+        "hill.jpg",
+        json!({ "rating": 3, "flag": "pick", "add_tags": ["Trips/Hills"] }),
+    );
+    change("boat.mp4", json!({ "favorite": true, "add_tags": ["Trips/Lakes"] }));
+    change("scan.png", json!({ "flag": "reject" }));
+    let album = |name: &str, kind: &str, parent: Option<&str>| {
+        http(
+            &old,
+            "POST",
+            &format!("/api/v1/libraries/{library}/albums"),
+            cookie,
+            Some(json!({ "name": name, "kind": kind, "parent_id": parent })),
+        )
+        .json()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let travel = album("Travel", "folder", None);
+    let summer = album("Summer 2024", "album", Some(&travel));
+    let reply = http(
+        &old,
+        "POST",
+        &format!("/api/v1/albums/{summer}/items"),
+        cookie,
+        Some(json!({ "add": [item("lake.jpg")["id"], item("boat.mp4")["id"], item("hill.jpg")["id"]] })),
+    );
+    assert!(
+        matches!(reply.status, 200 | 204),
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let reply = http(
+        &old,
+        "POST",
+        &format!("/api/v1/libraries/{library}/smart-albums"),
+        cookie,
+        Some(json!({ "name": "Edited", "rule": { "edited": true } })),
+    );
+    assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    let recipe =
+        json!({ "version": 1, "light": { "exposure": 0.4, "contrast": 0.1 }, "geometry": { "quarter_turns": 1 } });
+    let square = json!({ "version": 1, "geometry": { "crop": { "x": 0.1, "y": 0.0, "width": 0.8, "height": 1.0 } } });
+    for (name, variant, recipe) in [
+        ("lake.jpg", "Bright", &recipe),
+        ("lake.jpg", "Square", &square),
+        (
+            "boat.mp4",
+            "Short",
+            &json!({ "version": 1, "video": { "trim_start_ms": 100, "mute": true } }),
+        ),
+    ] {
+        let reply = http(
+            &old,
+            "POST",
+            &format!("/api/v1/assets/{}/edits", item(name)["id"].as_str().unwrap()),
+            cookie,
+            Some(json!({ "name": variant, "recipe": recipe })),
+        );
+        assert_eq!(reply.status, 201, "{}", String::from_utf8_lossy(&reply.body));
+    }
+    let reply = http(
+        &old,
+        "POST",
+        &format!("/api/v1/libraries/{library}/trash"),
+        cookie,
+        Some(json!({ "ids": [item("blurry.jpg")["id"]] })),
+    );
+    assert!(
+        matches!(reply.status, 200 | 204),
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let before = library_state(&old, cookie, &library);
+
+    // The full export.
+    let export = http(
+        &old,
+        "POST",
+        &format!("/api/v1/libraries/{library}/exports"),
+        cookie,
+        Some(json!({ "parent": exports, "include_originals": true })),
+    );
+    assert_eq!(export.status, 202, "{}", String::from_utf8_lossy(&export.body));
+    let export = export.json();
+    assert_eq!(
+        wait_job(&old, cookie, export["job_id"].as_str().unwrap())["status"],
+        "succeeded"
+    );
+    let export = http(
+        &old,
+        "GET",
+        &format!("/api/v1/exports/{}", export["id"].as_str().unwrap()),
+        cookie,
+        None,
+    )
+    .json();
+    let folder = exports.join(export["folder"].as_str().unwrap());
+    drop(old);
+    // The old installation is gone.
+    drop(old_data);
+
+    // Checked without imgstow: every listed file has its size and SHA-256,
+    // every original was copied byte for byte, every medium has its XMP.
+    let manifest: Value = serde_json::from_slice(&std::fs::read(folder.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(
+        (manifest["format"].as_str(), manifest["kind"].as_str()),
+        (Some("imgstow.export"), Some("full"))
+    );
+    for file in manifest["files"].as_array().unwrap() {
+        let path = folder.join(file["path"].as_str().unwrap());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            file["size"].as_u64().unwrap(),
+            "{path:?}"
+        );
+        assert_eq!(sha256_file(&path), file["sha256"].as_str().unwrap(), "{path:?}");
+    }
+    let records: Vec<Value> = std::fs::read_to_string(folder.join("assets.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(records.len(), 5, "the trash stays behind");
+    for record in &records {
+        let location = &record["locations"][0];
+        let copy = folder.join(location["original"].as_str().unwrap());
+        assert_eq!(sha256_file(&copy), location["sha256"].as_str().unwrap(), "{copy:?}");
+        let xmp = std::fs::read_to_string(folder.join(location["sidecar"].as_str().unwrap())).unwrap();
+        if record["rating"].as_u64().unwrap() > 0 {
+            assert!(
+                xmp.contains(&format!("xmp:Rating=\"{}\"", record["rating"]))
+                    || xmp.contains(&format!("<xmp:Rating>{}</xmp:Rating>", record["rating"])),
+                "{xmp}"
+            );
+        }
+        for tag in record["tags"].as_array().unwrap() {
+            let leaf = tag.as_str().unwrap().rsplit('/').next().unwrap();
+            assert!(xmp.contains(leaf), "{tag} in {xmp}");
+        }
+    }
+    let lake = records
+        .iter()
+        .find(|r| r["locations"][0]["relative_path"] == "2024/lake.jpg")
+        .unwrap();
+    assert_eq!(lake["edits"].as_array().unwrap().len(), 2, "{lake}");
+
+    // The new installation, always on SQLite, takes the export in.
+    let new_data = tempfile::tempdir().unwrap();
+    let new = start(new_data.path(), root.path());
+    let cookie = first_account(&new);
+    let cookie = Some(cookie.as_str());
+    let library = http(
+        &new,
+        "POST",
+        "/api/v1/libraries",
+        cookie,
+        Some(json!({ "name": "Family" })),
+    )
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let managed = http(
+        &new,
+        "POST",
+        &format!("/api/v1/libraries/{library}/managed-folders"),
+        cookie,
+        Some(json!({ "path": arrived })),
+    );
+    assert_eq!(managed.status, 201, "{}", String::from_utf8_lossy(&managed.body));
+    let managed = managed.json()["id"].as_str().unwrap().to_owned();
+    let import = http(
+        &new,
+        "POST",
+        &format!("/api/v1/libraries/{library}/imports"),
+        cookie,
+        Some(json!({ "source": folder, "target_root_id": managed, "layout": "flat" })),
+    );
+    assert_eq!(import.status, 202, "{}", String::from_utf8_lossy(&import.body));
+    let import = import.json()["id"].as_str().unwrap().to_owned();
+    let wait_import = |status: &str| {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            let current = http(&new, "GET", &format!("/api/v1/imports/{import}"), cookie, None).json();
+            if current["status"] == status {
+                return current;
+            }
+            assert!(Instant::now() < deadline, "{current}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let planned = wait_import("planned");
+    assert_eq!(planned["summary"]["to_copy"], 5, "{planned}");
+    let started = http(&new, "POST", &format!("/api/v1/imports/{import}/start"), cookie, None);
+    assert_eq!(started.status, 202, "{}", String::from_utf8_lossy(&started.body));
+    wait_import("finished");
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let applied = loop {
+        let jobs = http(&new, "GET", &format!("/api/v1/libraries/{library}/jobs"), cookie, None).json();
+        let done = jobs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["kind"] == "apply_export" && j["status"] != "running")
+            .cloned();
+        if let Some(job) = done {
+            break job;
+        }
+        assert!(Instant::now() < deadline, "the export was not applied: {jobs}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(applied["status"], "succeeded", "{applied}");
+
+    // Everything arrived; the copies are the originals byte for byte.
+    let mut expected = before.clone();
+    expected["media"].as_object_mut().unwrap().remove("blurry.jpg");
+    assert_eq!(library_state(&new, cookie, &library), expected);
+    for (rel, sha) in originals.iter().filter(|(rel, _)| rel != "blurry.jpg") {
+        // Flat layout: every file directly in the managed folder.
+        let name = rel.rsplit('/').next().unwrap();
+        assert_eq!(&sha256_file(&arrived.join(name)), sha, "{rel}");
+    }
+    // The originals were never changed.
+    for (rel, sha) in &originals {
+        assert_eq!(&sha256_file(&photos.join(rel)), sha, "{rel}");
+    }
+}

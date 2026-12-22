@@ -83,6 +83,8 @@
     add('applyExport.albumItems', p.album_items_added);
     add('applyExport.smartCreated', p.smart_albums_created);
     add('applyExport.smartExisting', p.smart_albums_existing);
+    add('applyExport.editsAdded', p.edits_added);
+    add('applyExport.editsKept', p.edits_kept);
     add('applyExport.skipped', p.albums_skipped + p.smart_albums_skipped);
     add('applyExport.unmatched', p.unmatched);
     add('applyExport.ambiguous', p.ambiguous);
@@ -96,7 +98,8 @@
         preview.tags_added +
         preview.albums_created +
         preview.album_items_added +
-        preview.smart_albums_created ===
+        preview.smart_albums_created +
+        preview.edits_added ===
         0,
   );
 </script>
