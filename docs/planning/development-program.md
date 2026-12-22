@@ -761,7 +761,7 @@ Order:
 | IAM-01.2 | Server accounts, revocable sessions, one-time admin onboarding | M5 | | Verified (ADR 0054; API, smoke and browser tests) |
 | IAM-01.3 | Roles per library; enforcement on API, catalog and storage | M5 | IDOR/BOLA tests | Verified (ADR 0055; every library route as stranger, viewer and editor; foreign ids in bodies) |
 | IAM-01.4 | Private/shared libraries, personal ratings, share links | M5 | | Verified (ADR 0055, 0056, 0057; API leak tests, E2E `19-accounts`, `20-share-links`) |
-| IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054); OIDC later by owner decision |
+| IAM-01.5 | Established auth libraries, password hashing, session rotation, CSRF, rate limits, OIDC | M5 | | In Progress: Argon2id, rotation, CSRF guards, limits per address and account (ADR 0054), requests per client address (ADR 0071); OIDC later by owner decision |
 | IAM-01.6 | Cloud: strict tenant scoping | M6 | cross-tenant tests | Verified: a database, role and application per tenant, routing by host, one-time setup link (ADR 0064); `apps/server/tests/cloud.rs` checks every protected route, sessions, setup tokens, share links, folders and database access across tenants, eight tenants at once, and the Compose smoke across two tenants through Caddy; quotas with provided storage (ADR 0066) |
 | SEC-01.1 | Loopback-only local server, random/controlled port, short-lived bootstrap, Host/Origin/CSRF checks, CORS deny-by-default | M0 | API and smoke tests | Verified |
 | SEC-01.2 | Tauri least privilege, restrictive CSP, no external pages in the privileged WebView, native dialogs | M0 | | Implemented (Linux; manual check) |

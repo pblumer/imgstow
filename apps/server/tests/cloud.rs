@@ -106,6 +106,7 @@ async fn fixture() -> Option<Fixture> {
                 allow_http: false,
             },
             tls_ask: None,
+            request_limit: Some(imgstow_server::RequestLimit::DEFAULT),
         },
         &url,
         ([127, 0, 0, 1], 8787).into(),

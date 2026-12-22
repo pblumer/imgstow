@@ -123,7 +123,9 @@ cargo run -p imgstow-desktop
 
 Server options: `--bind` (default `127.0.0.1:8787`; other addresses need `--public-url`
 with `--tls-cert`/`--tls-key` or `--trusted-proxy`, see the
-[server guide](docs/operations/server.md) and ADR 0058), a repeatable
+[server guide](docs/operations/server.md) and ADR 0058), `--request-limit` (requests per
+client address and minute in remote mode, default 3000, 0 to leave it to the proxy;
+ADR 0071), a repeatable
 `--media-root` (folders that libraries may reference), `--tools-dir` (bundled media
 tools), `--scan-workers` and `--thumbnail-workers` (parallel work; default from the CPU
 count), `--cache-size-mb` (thumbnail cache budget, default 4096, 0 for no limit),

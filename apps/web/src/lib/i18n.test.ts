@@ -43,6 +43,9 @@ describe('i18n', () => {
       'Das widerspricht dem aktuellen Stand. Meldung des Servers (englisch): the folder is already in the library',
     );
     expect(localizedError('de-CH', 'internal', 'internal error')).toBe('Im imgstow-Dienst ist etwas schiefgegangen.');
+    expect(localizedError('de-CH', 'too_many_requests', 'try again shortly')).toBe(
+      'Zu viele Anfragen von deiner Adresse. Warte einen Moment und versuche es nochmals. Meldung des Servers (englisch): try again shortly',
+    );
     expect(localizedError('de-CH', 'something_new', 'detail')).toBe('detail');
   });
 });

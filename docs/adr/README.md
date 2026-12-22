@@ -77,6 +77,7 @@ corrections are fine.
 | [0068](0068-versions-and-releases.md) | Versions and releases | Accepted |
 | [0069](0069-packaging.md) | Packaging | Accepted |
 | [0070](0070-notices-and-sbom.md) | Third-party notices and SBOM | Accepted |
+| [0071](0071-requests-per-client-address.md) | Requests per client address | Accepted |
 
 Template:
 

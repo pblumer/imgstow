@@ -14,8 +14,12 @@
 //! `Origin`. Every request must carry an allowed `Host` header, which defeats
 //! DNS rebinding against the loopback listener. There is no CORS layer, so
 //! cross-origin reads are denied by the browser.
+//!
+//! A server reachable from other machines also limits how many requests each
+//! client address may make (ADR 0071, [`crate::request_limit`]).
 
 use crate::error::ApiError;
+use crate::request_limit::{RequestBuckets, RequestLimit};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
@@ -132,6 +136,9 @@ pub struct SecurityConfig {
     pub trusted_proxies: Vec<IpAddr>,
     /// Access-key sessions expire after this much inactivity.
     pub session_idle_timeout: Duration,
+    /// Requests per client address (ADR 0071); `None`: no limit. Clients on
+    /// this machine (loopback) are never limited.
+    pub request_limit: Option<RequestLimit>,
 }
 
 impl SecurityConfig {
@@ -155,13 +162,15 @@ impl SecurityConfig {
             secure_cookies: false,
             trusted_proxies: Vec::new(),
             session_idle_timeout: Duration::from_secs(7 * 24 * 3600),
+            request_limit: None,
         }
     }
 
     /// Serves the HTTPS address people use (ADR 0058): its host and origin
     /// are accepted besides the local ones, cookies get `Secure` and
     /// responses `Strict-Transport-Security`. With built-in TLS the local
-    /// origins are HTTPS too.
+    /// origins are HTTPS too. Requests per client address are limited by
+    /// [`RequestLimit::DEFAULT`] (see [`Self::with_request_limit`]).
     #[must_use]
     pub fn with_public_address(mut self, address: &PublicAddress, tls: bool, trusted_proxies: Vec<IpAddr>) -> Self {
         if tls {
@@ -173,6 +182,15 @@ impl SecurityConfig {
         }
         self.secure_cookies = true;
         self.trusted_proxies = trusted_proxies;
+        self.request_limit = Some(RequestLimit::DEFAULT);
+        self
+    }
+
+    /// Limits requests per client address (ADR 0071); `None` turns the limit
+    /// off, for a server whose reverse proxy limits requests itself.
+    #[must_use]
+    pub fn with_request_limit(mut self, limit: Option<RequestLimit>) -> Self {
+        self.request_limit = limit;
         self
     }
 
@@ -297,6 +315,7 @@ pub struct Sessions {
     setup_token: Mutex<Option<AccessKey>>,
     by_address: Throttle,
     by_account: Throttle,
+    requests: Option<RequestBuckets>,
 }
 
 pub enum LoginError {
@@ -310,8 +329,10 @@ impl Sessions {
             AuthMode::Accounts { setup_token, .. } => setup_token.clone(),
             AuthMode::AccessKey(_) => None,
         };
+        let requests = config.request_limit.map(RequestBuckets::new);
         Self {
             config,
+            requests,
             app: None,
             active: Mutex::new(HashMap::new()),
             failures: Mutex::new(VecDeque::new()),
@@ -319,6 +340,25 @@ impl Sessions {
             by_address: Throttle::new(ADDRESS_FAILURE_WINDOW, MAX_ADDRESS_FAILURES),
             by_account: Throttle::new(ACCOUNT_FAILURE_WINDOW, MAX_ACCOUNT_FAILURES),
         }
+    }
+
+    /// Takes a request from the client's bucket, or the `429` to answer
+    /// (ADR 0071). Clients on this machine and unknown clients pass.
+    fn over_request_limit(&self, client: ClientAddr) -> Option<Response> {
+        let requests = self.requests.as_ref()?;
+        let address = client.0.filter(|ip| !ip.to_canonical().is_loopback())?;
+        let wait = requests.take(address).err()?;
+        let mut response = ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_requests",
+            "too many requests from this address; try again shortly",
+        )
+        .into_response();
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        if let Ok(value) = HeaderValue::from_str(&seconds.max(1).to_string()) {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        Some(response)
     }
 
     /// The session policy when the server uses accounts.
@@ -539,6 +579,9 @@ pub async fn guard(State(sessions): State<Arc<Sessions>>, request: Request, next
 
     // The client behind a trusted proxy, for the limits on failed attempts.
     let client = client_of(&request, &config.trusted_proxies);
+    if let Some(refusal) = sessions.over_request_limit(client) {
+        return with_security_headers(refusal, true);
+    }
     let mut request = request;
     request.extensions_mut().insert(client);
     let is_api = request.uri().path().starts_with("/api/");
