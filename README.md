@@ -6,8 +6,9 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: towards the first beta (0.1.0-beta.1), milestone M7.** Not ready yet for
-> photos you have no other copy of. imgstow references and imports folders,
+> **Status: first beta, 0.1.0-beta.1** ([release notes](docs/release/notes-0.1.0-beta.1.md),
+> [test report](docs/release/test-report-0.1.0-beta.1.md)). Not ready yet for photos you
+> have no other copy of. imgstow references and imports folders,
 > NAS shares and S3 buckets, organises, searches, edits and exports photos and videos,
 > serves a household with accounts and share links, and runs as a cloud profile for
 > many households (a local test environment; nothing is hosted for real). The exit
