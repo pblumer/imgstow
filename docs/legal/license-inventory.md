@@ -6,6 +6,10 @@ inventory, not legal advice.** imgstow itself is licensed under AGPL-3.0-only (A
 chosen 2026-12-19); all third-party licenses listed here are compatible with it. No
 statement here claims that a commercial distribution is permitted.
 
+Per artefact, `scripts/notices.mjs` (ADR 0070) lists every component that is
+built in and writes its licence texts and a CycloneDX SBOM; the release
+workflow ships them with every artefact. This inventory is the overview.
+
 How to refresh: `cargo metadata --format-version 1 --locked` (Rust),
 `apps/web/package-lock.json` + `node_modules/*/package.json` (JavaScript),
 `pacman -Qi <package>` and `ffmpeg -version` (native tools on Arch Linux). CI enforces the

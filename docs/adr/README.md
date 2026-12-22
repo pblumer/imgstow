@@ -76,6 +76,7 @@ corrections are fine.
 | [0067](0067-cloud-compose-profile.md) | The cloud Compose profile | Accepted |
 | [0068](0068-versions-and-releases.md) | Versions and releases | Accepted |
 | [0069](0069-packaging.md) | Packaging | Accepted |
+| [0070](0070-notices-and-sbom.md) | Third-party notices and SBOM | Accepted |
 
 Template:
 

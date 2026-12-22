@@ -447,3 +447,62 @@ async fn free_space_and_write_probe() {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
     }
 }
+
+/// Windows (T-11): junctions need no privilege, so anyone who can write into
+/// a folder can make one. A junction is neither walked into nor a way out of
+/// the root; one that stays inside it is harmless.
+#[cfg(windows)]
+#[tokio::test]
+async fn junctions_neither_lead_out_of_the_root_nor_are_walked() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    write(base, "in/photo.jpg", b"x");
+    write(outside.path(), "escape.jpg", b"outside");
+    let junction = |link: &Path, target: &Path| {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J {link:?} {target:?}");
+    };
+    junction(&base.join("out"), outside.path());
+    junction(&base.join("loop"), base);
+    junction(&base.join("inner"), &base.join("in"));
+
+    let storage = FilesystemStorage::new();
+    let root = root_for(base);
+    let (files, problems, _) = collect(&storage, &root).await;
+    assert_eq!(files, ["in/photo.jpg"], "junctions are not walked");
+    assert!(problems.is_empty(), "{problems:?}");
+
+    let err = storage
+        .local_file(&root, &RelativeMediaPath::new("out/escape.jpg").unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Forbidden(_)), "{err:?}");
+    let err = storage
+        .sha256(&root, &RelativeMediaPath::new("out/escape.jpg").unwrap())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::Forbidden(_)), "{err:?}");
+    storage
+        .local_file(&root, &RelativeMediaPath::new("inner/photo.jpg").unwrap())
+        .await
+        .unwrap();
+
+    // The registered folder replaced by a junction to another place.
+    let parent = tempfile::tempdir().unwrap();
+    let folder = parent.path().join("photos");
+    fs::create_dir(&folder).unwrap();
+    let swapped = root_for(&folder);
+    storage.check_available(&swapped).await.unwrap();
+    fs::remove_dir(&folder).unwrap();
+    junction(&folder, outside.path());
+    assert!(matches!(
+        storage.check_available(&swapped).await,
+        Err(AppError::Unavailable(_))
+    ));
+}

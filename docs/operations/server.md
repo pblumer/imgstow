@@ -27,6 +27,10 @@ Each option has an environment variable: `IMGSTOW_BIND`, `IMGSTOW_PUBLIC_URL`,
   - Do not publish the server's own port: whoever reaches it directly bypasses HTTPS.
 - **The first administrator**: on the first start the server prints a setup link with a one-time token. In Compose it is in `docker compose logs imgstow`. Alternatively set `IMGSTOW_SETUP_TOKEN`. The link uses the public address.
 
+### Floods of requests
+
+imgstow slows down repeated wrong passwords, setup tokens, access keys and share links. It does not limit how often anyone may call it otherwise. A server reachable from the internet belongs behind a reverse proxy that limits requests per address, for example a rate-limit module of Caddy or `limit_req` of nginx. The cloud profile's request quotas protect the provided storage, not the server itself.
+
 ## Opening a server in the desktop app
 
 In the desktop app, settings, "Servers": add the server with a name and its

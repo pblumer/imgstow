@@ -235,6 +235,31 @@ jobs:
           IMGSTOW_S3_IMAGE: imgstow-s3-test:ci
         run: deploy/cloud/smoke.sh
 
+  notices:
+    # Every artefact can list its third-party components with their licence
+    # texts (ADR 0070): fails when a new crate ships no licence file under a
+    # licence the notices script has no standard text for.
+    name: third-party notices and SBOM (every target)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && cargo fetch --locked
+      - run: npm ci
+        working-directory: apps/web
+      - name: Notices for the server and the desktop app on every platform
+        run: |
+          node scripts/notices.mjs imgstow-server "$RUNNER_TEMP/n/server" --target x86_64-unknown-linux-gnu
+          node scripts/notices.mjs imgstow-server "$RUNNER_TEMP/n/server-arm" --target aarch64-unknown-linux-gnu
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
+            node scripts/notices.mjs imgstow-desktop "$RUNNER_TEMP/n/$target" --target "$target"
+          done
+
   dependencies:
     name: dependency licenses, advisories and sources (cargo-deny)
     runs-on: ubuntu-24.04
