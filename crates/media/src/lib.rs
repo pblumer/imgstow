@@ -62,14 +62,15 @@ pub struct RenderTools {
 }
 
 impl RenderTools {
-    /// Looks for bundled tools in `bundled_dir` first, then on `PATH`.
-    pub fn discover(bundled_dir: Option<&Path>) -> Self {
+    /// Looks in `tools_dir` first, then for installed and shipped tools
+    /// (see [`process::find_tool`]).
+    pub fn discover(tools_dir: Option<&Path>) -> Self {
         Self {
-            vipsthumbnail: process::find_tool("vipsthumbnail", bundled_dir),
-            vipsheader: process::find_tool("vipsheader", bundled_dir),
-            vips: process::find_tool("vips", bundled_dir),
-            ffmpeg: process::find_tool("ffmpeg", bundled_dir),
-            ffprobe: process::find_tool("ffprobe", bundled_dir),
+            vipsthumbnail: process::find_tool("vipsthumbnail", tools_dir),
+            vipsheader: process::find_tool("vipsheader", tools_dir),
+            vips: process::find_tool("vips", tools_dir),
+            ffmpeg: process::find_tool("ffmpeg", tools_dir),
+            ffprobe: process::find_tool("ffprobe", tools_dir),
             timeout: Duration::from_secs(60),
             max_image_pixels: limits::MAX_IMAGE_PIXELS,
             max_image_bytes: limits::MAX_IMAGE_BYTES,

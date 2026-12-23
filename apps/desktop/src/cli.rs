@@ -33,12 +33,8 @@ pub fn run(args: &[std::ffi::OsString]) -> Option<i32> {
             let Some(report) = arg(2) else {
                 return usage("--self-test <report.json>");
             };
-            let tools_dir = std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join("tools")))
-                .filter(|dir| dir.is_dir());
             let data_dir = std::env::temp_dir().join(format!("imgstow-self-test-{}", uuid::Uuid::now_v7().simple()));
-            let result = tauri::async_runtime::block_on(self_test(data_dir.clone(), tools_dir));
+            let result = tauri::async_runtime::block_on(self_test(data_dir.clone()));
             let _ = std::fs::remove_dir_all(&data_dir);
             Some(report_to(&report, result))
         }
@@ -126,14 +122,14 @@ fn report_to(report: &Path, result: anyhow::Result<serde_json::Value>) -> i32 {
     }
 }
 
-async fn self_test(data_dir: PathBuf, tools_dir: Option<PathBuf>) -> anyhow::Result<serde_json::Value> {
+async fn self_test(data_dir: PathBuf) -> anyhow::Result<serde_json::Value> {
     let options = HostOptions {
         data_dir,
         bind: ([127, 0, 0, 1], 0).into(),
         remote: None,
         folder_policy: FolderPolicy::AnyLocalFolder,
         backup_roots: Vec::new(),
-        tools_dir,
+        tools_dir: None,
         auth: imgstow_server::HostAuth::AccessKey(AccessKey::generate()),
         limits: imgstow_server::Limits::default(),
         s3_endpoints: imgstow_server::EndpointPolicy::default(),

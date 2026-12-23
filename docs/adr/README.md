@@ -79,6 +79,7 @@ corrections are fine.
 | [0070](0070-notices-and-sbom.md) | Third-party notices and SBOM | Accepted |
 | [0071](0071-requests-per-client-address.md) | Requests per client address | Accepted |
 | [0072](0072-encoder-of-the-system.md) | MP4 export with the encoder of the system | Accepted |
+| [0073](0073-media-tools-for-windows.md) | Media tools in the Windows installer | Accepted |
 
 Template:
 

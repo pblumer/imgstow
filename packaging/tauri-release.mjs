@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // The extra Tauri configuration of a release build (ADR 0069, ADR 0070):
-//   node packaging/tauri-release.mjs <out.json> [--msi] [--no-licence-agreement]
+//   node packaging/tauri-release.mjs <out.json> [--msi] [--no-licence-agreement] [--tools <dir>]
 // Puts LICENSE and the third-party notices (written by scripts/notices.mjs
 // to target/notices) into the app's resources, sets the numeric MSI version
-// and leaves the licence agreement out of the DMG.
+// and leaves the licence agreement out of the DMG. `--tools` puts the files of
+// a folder (relative to the repository) into `tools` beside the program.
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,6 +24,11 @@ const config = {
     },
   },
 };
+const tools = flags.includes('--tools') ? flags[flags.indexOf('--tools') + 1] : undefined;
+if (tools) {
+  if (!existsSync(join(root, tools, 'vipsthumbnail.exe'))) throw new Error(`no media tools in ${tools}`);
+  config.bundle.resources[`../../${tools}/`] = 'tools/';
+}
 if (flags.includes('--msi')) {
   const version = execFileSync('node', [join(root, 'scripts/version.mjs'), 'msi'], { encoding: 'utf8' }).trim();
   config.bundle.windows = { wix: { version } };

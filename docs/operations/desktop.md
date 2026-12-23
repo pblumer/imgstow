@@ -31,16 +31,16 @@ Start imgstow from the application menu, or with `imgstow-desktop`.
 
 ## Windows (early beta)
 
-1. Install the media tools:
+1. Install `imgstow_<version>_x64_en-US.msi`. The installer is not signed, so Windows warns: choose **More info → Run anyway**.
+2. Start imgstow. From 0.1.0-beta.3 on, the installer brings libvips and FFmpeg, in the folder `tools` beside the program (ADR 0073).
 
-   ```powershell
-   winget install --id Gyan.FFmpeg -e
-   winget install --id libvips.libvips -e
-   ```
+**iPhone photos and videos (HEIC, HEVC).** The tools in the installer do not decode HEVC, because the format is covered by patents. Such files show without a preview. To see them, install tools that can; imgstow prefers them over its own:
+- Videos: `winget install --id Gyan.FFmpeg -e`. imgstow finds it on its own.
+- HEIC photos: a libvips built with libheif and an HEVC decoder. Copy the files from its `bin` folder (`vips.exe`, `vipsthumbnail.exe`, `vipsheader.exe` and the DLLs beside them) into `%APPDATA%\imgstow.desktop\tools`. Create the folder if it does not exist.
 
-   FFmpeg is found on its own. libvips comes as an archive: copy the files from its `bin` folder (`vips.exe`, `vipsthumbnail.exe`, `vipsheader.exe` and the DLLs beside them) into `%APPDATA%\imgstow.desktop\tools`. Create the folder if it does not exist.
-2. Install `imgstow_<version>_x64_en-US.msi`. The installer is not signed, so Windows warns: choose **More info → Run anyway**.
-3. Start imgstow. Once the tools are found, the sidebar no longer names them.
+**On 0.1.0-beta.1 and beta.2** you install both tools yourself: FFmpeg as above, and `winget install --id libvips.libvips -e`, copied into the same folder.
+
+Windows N has no Media Foundation. Without the Media Feature Pack, MP4 export fails there; WebM works.
 
 ## macOS (early beta, macOS 12 or newer)
 

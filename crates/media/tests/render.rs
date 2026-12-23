@@ -68,6 +68,21 @@ fn digest(file: &Path) -> (Vec<u8>, std::time::SystemTime) {
     )
 }
 
+/// The tools shipped for Windows decode no HEVC on purpose (ADR 0073).
+/// `IMGSTOW_TOOLS_WITHOUT_HEVC=1` says so: HEVC files must then be refused as
+/// unsupported, and conversions are tested with H.264.
+fn without_hevc() -> bool {
+    std::env::var("IMGSTOW_TOOLS_WITHOUT_HEVC").as_deref() == Ok("1")
+}
+
+fn conversion_source() -> &'static str {
+    if without_hevc() {
+        "video-h264.mov"
+    } else {
+        "video-hevc.mkv"
+    }
+}
+
 async fn renderer() -> MediaRenderer {
     MediaRenderer::detect(RenderTools::discover(None)).await
 }
@@ -165,6 +180,11 @@ async fn video_format_matrix_renders_poster_frames() {
         let source = fixture(name);
         let before = digest(&source);
         let out = dir.path().join(format!("{name}.jpg"));
+        if name == "video-hevc.mkv" && without_hevc() {
+            let refused = r.render(&source, format, 32, &out).await;
+            assert!(matches!(refused, Err(AppError::Unsupported(_))), "{refused:?}");
+            continue;
+        }
         r.render(&source, format, 32, &out).await.unwrap();
         assert_eq!(dimensions(&out), (32, 24), "{name}");
         assert_eq!(digest(&source), before, "{name}");
@@ -176,9 +196,10 @@ async fn video_format_matrix_renders_poster_frames() {
         Err(AppError::Unsupported(_))
     ));
     let decoders = r.video_decoders().expect("the decoder list is read");
-    for codec in ["h264", "hevc", "vp9", "mjpeg", "aac", "opus", "pcm_s16le"] {
+    for codec in ["h264", "vp9", "mjpeg", "aac", "opus", "pcm_s16le"] {
         assert!(decoders.contains(codec), "{codec}");
     }
+    assert_eq!(decoders.contains("hevc"), !without_hevc());
 }
 
 /// Converted previews (VID-01.1, ADR 0042): VP9 and Opus in WebM, rotation
@@ -196,7 +217,7 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
     let cancel = tokio_util::sync::CancellationToken::new();
     // (file, longest edge asked for, expected size, audio codec of the result)
     for (name, edge, size, audio) in [
-        ("video-hevc.mkv", 1280, (64, 48), Some("opus")),
+        (conversion_source(), 1280, (64, 48), Some("opus")),
         ("video-mjpeg.avi", 32, (32, 24), Some("opus")),
         ("video-rot90.mp4", 1280, (48, 64), None),
     ] {
@@ -227,7 +248,7 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
             .arg(&out)
             .output()
             .unwrap();
-        let text = String::from_utf8_lossy(&probe.stdout).into_owned();
+        let text = String::from_utf8_lossy(&probe.stdout).replace("\r\n", "\n");
         let mut expected = format!("vp9,{},{}\n", size.0, size.1);
         if let Some(a) = audio {
             expected.push_str(&format!("{a}\n"));
@@ -244,7 +265,7 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
         audio: true,
     };
     let err = r
-        .convert_video_preview(&fixture("video-hevc.mkv"), &request, &out, &|_| {}, &cancel)
+        .convert_video_preview(&fixture(conversion_source()), &request, &out, &|_| {}, &cancel)
         .await
         .unwrap_err();
     assert!(matches!(err, AppError::Unavailable(_)), "{err:?}");
@@ -255,7 +276,7 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
         ..request
     };
     let err = r
-        .convert_video_preview(&fixture("video-hevc.mkv"), &wrong, &out, &|_| {}, &fresh)
+        .convert_video_preview(&fixture(conversion_source()), &wrong, &out, &|_| {}, &fresh)
         .await
         .unwrap_err();
     assert!(
@@ -290,7 +311,7 @@ async fn video_exports_apply_the_recipe_in_every_available_format() {
             .unwrap();
         serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
     };
-    let source = fixture("video-hevc.mkv");
+    let source = fixture(conversion_source());
     let before = digest(&source);
     let options = video_format_options(r.video_encoders().as_ref());
     let available: Vec<VideoFormat> = options.iter().filter(|o| o.available).map(|o| o.format).collect();
@@ -694,6 +715,11 @@ async fn format_matrix_renders_thumbnails_and_edits() {
         let source = fixture(name);
         let before = digest(&source);
         let out = dir.path().join(format!("{name}.jpg"));
+        if format == MediaFormat::Heif && without_hevc() {
+            let refused = r.render(&source, format, 32, &out).await;
+            assert!(matches!(refused, Err(AppError::Unsupported(_))), "{refused:?}");
+            continue;
+        }
         r.render(&source, format, 32, &out).await.unwrap();
         assert_eq!(dimensions(&out), (24, 32), "{name}: shown as portrait");
         // The blue marker of the stored top-left corner ends up top-right.
