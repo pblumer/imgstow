@@ -805,3 +805,25 @@ async fn watched_folders_are_rescanned_after_changes() {
     assert_eq!((rescan.status, rescan.added), (JobStatus::Succeeded, 1));
     stop.cancel();
 }
+
+/// A scan counts as paused a moment before its task has ended. Resumed in
+/// that moment, it must still be possible to stop it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scan_resumed_at_once_can_still_be_stopped() {
+    let files: Vec<String> = (0..40).map(|n| format!("f{n:02}.jpg")).collect();
+    let names: Vec<&str> = files.iter().map(String::as_str).collect();
+    for round in 0..20 {
+        let env = env_with(&names, Arc::new(SlowMetadata)).await;
+        let job = env.app.start_scan(env.root).await.unwrap();
+        env.app.pause_job(job.id).await.unwrap();
+        while env.app.get_job(job.id).await.unwrap().status != JobStatus::Paused {
+            tokio::task::yield_now().await;
+        }
+        assert!(env.app.pause_job(job.id).await.is_err(), "round {round}: paused twice");
+        env.app.resume_scan(job.id).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        env.app.cancel_job(job.id).await.unwrap();
+        let stopped = wait(&env, job.id).await;
+        assert_eq!(stopped.status, JobStatus::Cancelled, "round {round}: {stopped:?}");
+    }
+}

@@ -1,8 +1,8 @@
 # Installing the desktop app (beta)
 
 The desktop app keeps its catalog on this computer and opens folders, network shares and S3 storage (ADR 0068, ADR 0069). The media tools libvips and FFmpeg make the thumbnails and previews:
-- the Linux packages bring them;
-- on Windows and macOS you install them yourself in this early beta.
+- the Linux packages and, from 0.1.0-beta.3 on, the Windows installer bring them;
+- on macOS you install them yourself in this early beta.
 
 Until they are found, the sidebar names the missing tools, and photos and videos show without previews.
 

@@ -147,10 +147,11 @@ for (const lang of ['en', 'de-CH'] as const) {
     await grid().getByRole('option').first().click();
     await check('02-details');
 
-    await grid().getByRole('option').first().dblclick();
+    await grid().getByRole('option', { name: /not-an-image/ }).first().dblclick();
     const viewer = page.getByRole('dialog', { name: tr('Viewer') });
     await expect(viewer).toBeVisible();
-    // The first medium is a file that is no picture: the viewer says so.
+    // A file that is no picture: the viewer says so. By name, since the order
+    // of files without a capture date depends on when Git wrote them.
     await expect(viewer.getByRole('img', { name: /not-an-image/ })).toContainText(t('grid.noPreview'));
     await check('03-viewer');
     await closeDialog();
