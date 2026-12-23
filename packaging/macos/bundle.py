@@ -21,7 +21,10 @@ SYSTEM = ("/usr/lib/", "/System/Library/")
 
 
 def run(*args) -> str:
-    return subprocess.run([str(a) for a in args], check=True, capture_output=True, text=True).stdout
+    done = subprocess.run([str(a) for a in args], capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit(f"{' '.join(map(str, args))}: {done.stderr or done.stdout}")
+    return done.stdout
 
 
 def needs(file: Path) -> list[str]:
@@ -78,12 +81,14 @@ def main() -> None:
         archs = run("lipo", "-archs", out / name).split()
         if sorted(archs) != ARCHS:
             sys.exit(f"{name} is for {archs}")
-        oldest = re.findall(r"(?:minos|version) (\d+)\.(\d+)", run("vtool", "-arch", "all", "-show-build", out / name))
-        if not oldest or max(tuple(map(int, v)) for v in oldest) > limit:
-            sys.exit(f"{name} needs macOS {oldest}, the app runs on {limit}")
+        for arch in ARCHS:
+            # "minos" only: "version" there is the one of the linker.
+            oldest = re.findall(r"\bminos (\d+)\.(\d+)", run("vtool", "-show-build", staged / arch / name))
+            if len(oldest) != 1 or tuple(map(int, oldest[0])) > limit:
+                sys.exit(f"{name} ({arch}) needs macOS {oldest}, the app runs on {limit}")
         run("codesign", "--force", "--sign", "-", out / name)
         run("codesign", "--verify", "--strict", out / name)
-        print(name, archs, [n for n in needs(out / name) if not n.startswith(SYSTEM)])
+        print(name, archs, [n for n in needs(staged / "arm64" / name) if not n.startswith(SYSTEM)])
 
 
 main()
