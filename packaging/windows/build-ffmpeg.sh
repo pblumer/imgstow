@@ -82,7 +82,7 @@ cd "ffmpeg-$ffmpeg"
 ./configure --prefix="$work/install" --arch=x86_64 --target-os=mingw32 --cross-prefix=$host- \
   --cc="$CC" --cxx="$CXX" --pkg-config=pkg-config --pkg-config-flags=--static \
   --enable-shared --disable-static --disable-doc --disable-debug --disable-ffplay \
-  --disable-autodetect --disable-network --enable-w32threads --enable-mediafoundation \
+  --disable-autodetect --disable-network --enable-w32threads --enable-mediafoundation --enable-d3d11va \
   --enable-libvpx --enable-libopus --enable-libdav1d --enable-libsvtav1 "${hevc[@]}" \
   --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib ${static[*]}" \
   || { tail -60 ffbuild/config.log; exit 1; }
