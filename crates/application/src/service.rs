@@ -404,11 +404,12 @@ impl App {
         let app = self.clone();
         tokio::spawn(async move {
             crate::scan::run_scan(app.clone(), job, root, cancel, resume).await;
+            // The job counts as ended before this; `resume_scan` waits for it.
             if let Ok(mut running) = app.inner.running.lock() {
+                if let Ok(mut pausing) = app.inner.pausing.lock() {
+                    pausing.remove(&job);
+                }
                 running.remove(&job);
-            }
-            if let Ok(mut pausing) = app.inner.pausing.lock() {
-                pausing.remove(&job);
             }
         });
         Ok(())
@@ -421,22 +422,22 @@ impl App {
         if job.kind != JobKind::Scan {
             return Err(AppError::InvalidInput("only scans can be paused".into()));
         }
-        let token = self
-            .inner
-            .running
-            .lock()
-            .map_err(|_| AppError::internal("job registry poisoned"))?
-            .get(&id)
-            .cloned();
-        let Some(token) = token else {
-            return Err(AppError::Conflict(format!("job is already {}", job.status.as_str())));
-        };
-        self.inner
-            .pausing
-            .lock()
-            .map_err(|_| AppError::internal("job registry poisoned"))?
-            .insert(id);
-        token.cancel();
+        let ended = || AppError::Conflict(format!("job is already {}", job.status.as_str()));
+        if job.status.is_terminal() {
+            return Err(ended());
+        }
+        {
+            let poisoned = |_| AppError::internal("job registry poisoned");
+            let running = self.inner.running.lock().map_err(poisoned)?;
+            let token = running.get(&id).ok_or_else(ended)?;
+            let mut pausing = self
+                .inner
+                .pausing
+                .lock()
+                .map_err(|_| AppError::internal("job registry poisoned"))?;
+            pausing.insert(id);
+            token.cancel();
+        }
         self.get_job(id).await
     }
 
@@ -452,6 +453,22 @@ impl App {
                 "a {} scan cannot be resumed",
                 job.status.as_str()
             )));
+        }
+        // The task of a job ends a moment after the job counts as paused.
+        // Started before that, the new task would lose its registration to
+        // the old one's cleanup and could not be stopped any more.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while self
+            .inner
+            .running
+            .lock()
+            .map_err(|_| AppError::internal("job registry poisoned"))?
+            .contains_key(&id)
+        {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AppError::Conflict("the scan is still stopping; try again".into()));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
         let root_id = job
             .storage_root_id
