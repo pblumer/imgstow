@@ -49,8 +49,6 @@ begin_arch() { # <arm64|x86_64>
   cat > "$build/toolchain.cmake" <<CMAKE
 set(CMAKE_SYSTEM_NAME Darwin)
 set(CMAKE_SYSTEM_PROCESSOR $arch)
-set(CMAKE_OSX_ARCHITECTURES $arch)
-set(CMAKE_OSX_DEPLOYMENT_TARGET $MACOSX_DEPLOYMENT_TARGET)
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
 set(CMAKE_FIND_ROOT_PATH $prefix)
@@ -100,7 +98,10 @@ MESON
 }
 
 cmake_install() { # <options...>, in the source folder
+  # The architecture is not in the toolchain file: projects made for CMake
+  # before 3.21 lose it there (policy CMP0126) and build for the runner.
   cmake -G Ninja -S . -B imgstow-build -DCMAKE_TOOLCHAIN_FILE="$build/toolchain.cmake" \
+    -DCMAKE_OSX_ARCHITECTURES:STRING="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET:STRING="$MACOSX_DEPLOYMENT_TARGET" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_INSTALL_NAME_DIR="$prefix/lib" -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
