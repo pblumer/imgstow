@@ -68,9 +68,24 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the build tools
+        # cmake, ninja and pkgconf come with the runner. Not from Homebrew: it
+        # has no ready-made packages for Intel and compiles for an hour.
         run: |
-          brew install meson nasm ninja pkgconf
-          clang --version; cmake --version; meson --version; nasm --version
+          mkdir "$RUNNER_TEMP/build-tools" "$RUNNER_TEMP/nasm"
+          echo "meson==1.13.1 --hash=sha256:a00d772ab99f1388b360f9641563927261b27856f61d0f34e3efee791967acf7" > "$RUNNER_TEMP/meson.txt"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r "$RUNNER_TEMP/meson.txt"
+          ln -s "$RUNNER_TEMP/venv/bin/meson" "$RUNNER_TEMP/build-tools/meson"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/nasm.tar.xz" \
+            https://www.nasm.us/pub/nasm/releasebuilds/3.02/nasm-3.02.tar.xz
+          echo "87336eba53b4acfe917424ab5d500d2b0054d9f5148d35c2273ccf2cfb712f0d  $RUNNER_TEMP/nasm.tar.xz" | shasum -a 256 -c -
+          tar -xf "$RUNNER_TEMP/nasm.tar.xz" -C "$RUNNER_TEMP/nasm" --strip-components 1
+          (cd "$RUNNER_TEMP/nasm" && ./configure > /dev/null && make -j4 nasm > /dev/null)
+          cp "$RUNNER_TEMP/nasm/nasm" "$RUNNER_TEMP/build-tools/"
+          echo "$RUNNER_TEMP/build-tools" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/build-tools:$PATH"
+          clang --version; cmake --version; ninja --version; pkg-config --version
+          meson --version; nasm --version
       # Each is kept as soon as it is built, also when the other one fails.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ffmpeg
