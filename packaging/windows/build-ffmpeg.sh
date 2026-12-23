@@ -110,7 +110,7 @@ mv opus.tar.gz "sources/opus-$opus.tar.gz"
 mv dav1d.tar.xz "sources/dav1d-$dav1d.tar.xz"
 git -C svt-av1 archive --prefix="SVT-AV1-$svtav1/" -o "$work/sources/SVT-AV1-$svtav1.tar.gz" HEAD
 cp "$here/build-ffmpeg.sh" sources/
-python3 "$here/collect.py" sources "$package"
+python3 "$here/../collect.py" sources "$package"
 # Nothing but Windows' own DLLs may be missing from the folder.
 for file in "$package"/*.exe "$package"/*.dll; do
   $host-objdump -p "$file" | sed -n 's/.*DLL Name: //p'

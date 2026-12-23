@@ -376,11 +376,15 @@ async fn crashing_and_flooding_tools_fail_with_a_short_reason() {
     }
 
     // 64 MiB of error output and a 16 MiB line without an end on stdout.
-    let flood = "head -c 67108864 /dev/zero | tr '\\0' x >&2\nhead -c 16777216 /dev/zero | tr '\\0' y\nexit 1";
+    // From a file: tr takes most of the time limit on a slow Mac.
+    let block = out.path().join("block");
+    std::fs::write(&block, vec![b'x'; 1 << 20]).unwrap();
+    let copies = |n: usize| vec![format!("'{}'", block.display()); n].join(" ");
+    let flood = format!("cat {} >&2\ncat {}\nexit 1", copies(64), copies(16));
     let fake = Fake::new();
     let r = fake
         .renderer(
-            fake.tool("ffmpeg", "-progress", flood),
+            fake.tool("ffmpeg", "-progress", &flood),
             Duration::from_secs(60),
             Some(Duration::from_secs(30)),
         )

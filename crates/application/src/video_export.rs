@@ -44,11 +44,11 @@ impl VideoFormat {
         }
     }
     /// FFmpeg video encoders that can make it, the preferred one first. An
-    /// LGPL FFmpeg has no x264; on Windows the system's encoder takes its
-    /// place (Media Foundation, ADR 0072).
+    /// LGPL FFmpeg has no x264; the system's encoder takes its place: Media
+    /// Foundation on Windows, VideoToolbox on macOS (ADR 0072).
     pub fn video_encoders(self) -> &'static [&'static str] {
         match self {
-            Self::Mp4H264 => &["libx264", "h264_mf"],
+            Self::Mp4H264 => &["libx264", "h264_mf", "h264_videotoolbox"],
             Self::WebmVp9 => &["libvpx-vp9"],
             Self::WebmAv1 => &["libsvtav1"],
         }
@@ -547,6 +547,7 @@ mod tests {
         assert_eq!(mp4(&["h264_mf"]).missing_encoders, ["aac"]);
         let choose = |names: &[&str]| VideoFormat::Mp4H264.choose_video_encoder(&set(names));
         assert_eq!(choose(&["h264_mf"]), Some("h264_mf"));
+        assert_eq!(choose(&["h264_videotoolbox"]), Some("h264_videotoolbox"));
         assert_eq!(choose(&["h264_mf", "libx264"]), Some("libx264"), "x264 is preferred");
         assert_eq!(choose(&["libvpx-vp9"]), None);
     }

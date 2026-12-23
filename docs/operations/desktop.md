@@ -1,8 +1,8 @@
 # Installing the desktop app (beta)
 
 The desktop app keeps its catalog on this computer and opens folders, network shares and S3 storage (ADR 0068, ADR 0069). The media tools libvips and FFmpeg make the thumbnails and previews:
-- the Linux packages and, from 0.1.0-beta.3 on, the Windows installer bring them;
-- on macOS you install them yourself in this early beta.
+- the Linux packages, the Windows installer (from 0.1.0-beta.3 on) and the macOS app (from 0.1.0-beta.4 on) bring them;
+- for older versions you install them yourself.
 
 Until they are found, the sidebar names the missing tools, and photos and videos show without previews.
 
@@ -44,16 +44,16 @@ Windows N has no Media Foundation. Without the Media Feature Pack, MP4 export fa
 
 ## macOS (early beta, macOS 12 or newer)
 
-1. Install the media tools with [Homebrew](https://brew.sh):
+1. Open `imgstow_<version>_universal.dmg` and drag imgstow into Applications. From 0.1.0-beta.4 on, the app brings libvips and FFmpeg, in `imgstow.app/Contents/Resources/tools` (ADR 0074).
+2. The app is not notarized. The first time, Control-click it, choose **Open**, then **Open** again. Alternatively, allow it under **System Settings → Privacy & Security**.
 
-   ```sh
-   brew install vips ffmpeg
-   ```
+**iPhone photos and videos (HEIC, HEVC).** The app's own tools do not decode HEVC, because the format is covered by patents. Such files show without a preview. To see them, install the tools with [Homebrew](https://brew.sh); imgstow prefers them over its own:
 
-2. Open `imgstow_<version>_universal.dmg` and drag imgstow into Applications.
-3. The app is not notarized. The first time, Control-click it, choose **Open**, then **Open** again. Alternatively, allow it under **System Settings → Privacy & Security**.
+```sh
+brew install vips ffmpeg
+```
 
-The app finds the Homebrew tools in `/opt/homebrew/bin` (Apple silicon) or `/usr/local/bin` (Intel).
+imgstow finds them in `/opt/homebrew/bin` (Apple silicon) or `/usr/local/bin` (Intel). **On 0.1.0-beta.1 to beta.3** you need them in any case.
 
 ## Checking an installation
 

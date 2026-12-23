@@ -443,7 +443,7 @@ impl MediaRenderer {
 }
 
 impl MediaRenderer {
-    /// ffprobe's report on a converted video (opened like an original). A
+    /// ffprobe's report on a video, an original or a converted one. A
     /// file ffprobe cannot read is the inner error, so the caller can name it
     /// as an invalid result; a missing tool or a timeout stays the outer one.
     async fn probe_output(&self, output: &Path) -> AppResult<Result<process::ToolOutput, String>> {
@@ -460,6 +460,28 @@ impl MediaRenderer {
     }
 }
 
+/// FFmpeg's name of the H.264 encoder of macOS.
+const VIDEOTOOLBOX: &str = "h264_videotoolbox";
+
+/// Bits per second for VideoToolbox. They grow slower than the pixels per
+/// second, because larger pictures need fewer bits per pixel: about 12.6, 6.3
+/// and 3.1 Mbit/s for 1080p at 30 frames per second, 2.1, 1.1 and 0.5 for
+/// 640 × 360 at 25. What the probe does not know counts as 1080p at 30.
+fn videotoolbox_bit_rate(job: &VideoJob, source: &probe::VideoProbe) -> u64 {
+    let (width, height) = source.width.zip(source.height).unwrap_or((1920, 1080));
+    let (width, height) = (f64::from(width), f64::from(height));
+    let edge = f64::from(job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE));
+    let shrink = (edge / width.max(height)).min(1.0);
+    let frames = source.frame_rate.unwrap_or(30.0).clamp(1.0, 240.0);
+    let factor = match job.encoding.quality {
+        VideoQuality::High => 18.0,
+        VideoQuality::Medium => 9.0,
+        VideoQuality::Small => 4.5,
+    };
+    let rate = factor * (width * height * shrink * shrink * frames).powf(0.75);
+    rate.clamp(200_000.0, 150_000_000.0) as u64
+}
+
 /// Largest longer edge when an export keeps the size (only rounds to even
 /// sizes, which the encoders need).
 const KEEP_SIZE_EDGE: u32 = 16_384;
@@ -469,8 +491,16 @@ impl MediaRenderer {
     /// duration), the recipe's turns and flips after the display rotation,
     /// shrunk to the size asked for (never enlarged, even sizes), 8-bit 4:2:0,
     /// the chosen codecs at a constant quality, the first sound track unless
-    /// it is left out, no metadata of the original.
-    fn export_args(file: &Path, job: &VideoJob, video_encoder: &str, output: &Path, threads: usize) -> Vec<OsString> {
+    /// it is left out, no metadata of the original. `source` is the probe of
+    /// the original, for an encoder that needs a bit rate.
+    fn export_args(
+        file: &Path,
+        job: &VideoJob,
+        video_encoder: &str,
+        source: &probe::VideoProbe,
+        output: &Path,
+        threads: usize,
+    ) -> Vec<OsString> {
         let v = &job.recipe.video;
         let edge = job.encoding.max_edge.unwrap_or(KEEP_SIZE_EDGE);
         let mut filters: Vec<String> = video_geometry_filters(&job.recipe.geometry)
@@ -530,6 +560,13 @@ impl MediaRenderer {
                 VideoQuality::Small => "50",
             };
             push(&["-rate_control", "quality", "-quality", quality, "-hw_encoding", "0"]);
+        } else if video_encoder == VIDEOTOOLBOX {
+            // VideoToolbox has a constant quality on Apple silicon only, so
+            // every Mac gets a bit rate for the size and the frame rate
+            // (ADR 0072). Where no hardware encoder is free, macOS encodes in
+            // software. FFmpeg's default key frame distance is 12 frames.
+            let rate = videotoolbox_bit_rate(job, source).to_string();
+            push(&["-b:v", &rate, "-allow_sw", "1", "-g", "250", "-profile:v", "high"]);
         } else {
             push(&["-crf", crf]);
         }
@@ -736,7 +773,13 @@ impl ThumbnailRenderer for MediaRenderer {
             .as_ref()
             .and_then(|set| format.choose_video_encoder(set))
             .unwrap_or(format.video_encoders()[0]);
-        let args = Self::export_args(file, job, encoder, output, threads);
+        let source = if encoder == VIDEOTOOLBOX {
+            let out = self.probe_output(file).await?.map_err(AppError::Unsupported)?;
+            probe::parse_ffprobe(&String::from_utf8_lossy(&out.stdout)).map_err(AppError::Unsupported)?
+        } else {
+            probe::VideoProbe::default()
+        };
+        let args = Self::export_args(file, job, encoder, &source, output, threads);
         let clip = job.clip_ms();
         let limit = self.capped(export_time_limit(clip));
         process::run_cancellable(&self.tools.ffmpeg, &args, limit, cancel, |line| {
@@ -871,14 +914,14 @@ mod tests {
             duration_ms: Some(1000),
             audio: true,
         };
+        let unknown = probe::VideoProbe::default();
+        let export = |encoder| MediaRenderer::export_args(file, &job, encoder, &unknown, out, 64);
         let runs = [
             ("poster", poster_args(file, 320, out, None)),
             ("preview", MediaRenderer::preview_args(file, &preview, out)),
-            ("export", MediaRenderer::export_args(file, &job, "libx264", out, 64)),
-            (
-                "export with Media Foundation",
-                MediaRenderer::export_args(file, &job, "h264_mf", out, 64),
-            ),
+            ("export", export("libx264")),
+            ("export with Media Foundation", export("h264_mf")),
+            ("export with VideoToolbox", export(VIDEOTOOLBOX)),
         ];
         for (name, args) in runs {
             let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
@@ -908,18 +951,60 @@ mod tests {
         assert!(preview.iter().any(|a| a == "-fs"));
     }
 
-    /// ADR 0072: without x264, MP4 is made with the encoder of Windows. Runs
-    /// where FFmpeg has it; `IMGSTOW_REQUIRE_MEDIA_FOUNDATION=1` (CI on
-    /// Windows) makes its absence a failure.
+    #[test]
+    fn videotoolbox_gets_a_bit_rate_for_the_exported_size() {
+        let rate = |quality, max_edge, source: &probe::VideoProbe| {
+            let job = VideoJob {
+                encoding: imgstow_application::video_export::VideoEncoding {
+                    format: VideoFormat::Mp4H264,
+                    quality,
+                    max_edge,
+                    keep_audio: true,
+                },
+                recipe: EditRecipe::default(),
+                source_duration_ms: None,
+                source_has_audio: false,
+            };
+            videotoolbox_bit_rate(&job, source)
+        };
+        let source = |width, height, fps| probe::VideoProbe {
+            width: Some(width),
+            height: Some(height),
+            frame_rate: Some(fps),
+            ..Default::default()
+        };
+        let (high, medium, small) = (VideoQuality::High, VideoQuality::Medium, VideoQuality::Small);
+        let hd = source(1920, 1080, 30.0);
+        assert!((12_000_000..13_000_000).contains(&rate(high, None, &hd)));
+        assert!((6_000_000..6_500_000).contains(&rate(medium, None, &hd)));
+        assert!((3_000_000..3_300_000).contains(&rate(small, None, &hd)));
+        assert_eq!(rate(high, None, &probe::VideoProbe::default()), rate(high, None, &hd));
+        // Shrunk to the size asked for, portrait or landscape, never enlarged.
+        let uhd = source(2160, 3840, 30.0);
+        assert!(rate(high, Some(1920), &uhd).abs_diff(rate(high, None, &hd)) < 10);
+        assert_eq!(rate(high, Some(4096), &hd), rate(high, None, &hd));
+        assert_eq!(rate(small, None, &source(16, 16, 1.0)), 200_000);
+        assert_eq!(rate(high, None, &source(16_384, 16_384, 240.0)), 150_000_000);
+    }
+
     #[tokio::test]
     async fn media_foundation_makes_mp4_without_x264() {
+        system_encoder_makes_mp4("h264_mf", "IMGSTOW_REQUIRE_MEDIA_FOUNDATION").await;
+    }
+
+    #[tokio::test]
+    async fn videotoolbox_makes_mp4_without_x264() {
+        system_encoder_makes_mp4(VIDEOTOOLBOX, "IMGSTOW_REQUIRE_VIDEOTOOLBOX").await;
+    }
+
+    /// ADR 0072: without x264, MP4 is made with the encoder of the system.
+    /// Runs where FFmpeg has it; the variable `required` (set in CI on that
+    /// system) makes its absence a failure.
+    async fn system_encoder_makes_mp4(encoder: &str, required: &str) {
         let mut renderer = MediaRenderer::detect(RenderTools::discover(None)).await;
-        if !renderer.encoders.as_ref().is_some_and(|e| e.contains("h264_mf")) {
-            assert!(
-                std::env::var_os("IMGSTOW_REQUIRE_MEDIA_FOUNDATION").is_none(),
-                "FFmpeg has no h264_mf"
-            );
-            eprintln!("skipped: FFmpeg has no h264_mf");
+        if !renderer.encoders.as_ref().is_some_and(|e| e.contains(encoder)) {
+            assert!(std::env::var_os(required).is_none(), "FFmpeg has no {encoder}");
+            eprintln!("skipped: FFmpeg has no {encoder}");
             return;
         }
         renderer.encoders.as_mut().unwrap().remove("libx264");

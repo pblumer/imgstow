@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Licences and component list of a media tool package (ADR 0073).
+"""Licences and component list of a media tool package (ADR 0073, 0074).
 
   collect.py <folder with source archives> <package folder>
 
@@ -52,17 +52,25 @@ LICENCE = re.compile(r"(licen[cs]e|copying|copyright|notice|patents)[^/]*$", re.
 CODE = re.compile(r"\.(c|h|py|sh|in|cmake|cpp|m4|js)$", re.I)
 
 
+def content(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
+    file = tar.extractfile(member)
+    if file is None:
+        sys.exit(f"{member.name} is not a readable file")
+    return file.read()
+
+
 def licences(archive: Path) -> dict[str, bytes]:
-    """Licence files at the top of the archive, or one folder below."""
+    """Licence files at the top of the archive, or one folder below; a link
+    (GLib's COPYING) counts as the file it names."""
     found: dict[int, dict[str, bytes]] = {}
     with tarfile.open(archive) as tar:
         for member in tar:
             parts = Path(member.name.removeprefix("./")).parts
             depth = len(parts)
-            if not member.isfile() or not 1 < depth <= 3:
+            if not (member.isfile() or member.issym()) or not 1 < depth <= 3:
                 continue
             if LICENCE.match(parts[-1]) and not CODE.search(parts[-1]):
-                found.setdefault(depth, {})["-".join(parts[1:])] = tar.extractfile(member).read()
+                found.setdefault(depth, {})["-".join(parts[1:])] = content(tar, member)
     return found.get(2) or found.get(3) or {}
 
 
@@ -91,8 +99,9 @@ def main() -> None:
         components.append({"name": name, "version": version, "license": licence, "sha256": digest})
         if name == "LLVM runtimes":
             archive.unlink()
-    if not any(c["name"] == "MinGW-w64 runtime" for c in components):
-        # FFmpeg is built with the distribution's compiler.
+    windows = "windows" in package.name
+    if windows and not any(c["name"] == "MinGW-w64 runtime" for c in components):
+        # FFmpeg for Windows is built with the distribution's compiler.
         target = package / "licences" / "MinGW-w64-runtime"
         target.mkdir(parents=True, exist_ok=True)
         (target / "copyright").write_bytes(Path("/usr/share/doc/mingw-w64-common/copyright").read_bytes())

@@ -5,7 +5,7 @@
 //
 //   node scripts/notices.mjs <imgstow-server|imgstow-desktop> <out-dir>
 //        [--target <rust target triple>] [--name <artefact name>]
-//        [--media-tools <folder>[,<folder>]]  (packages of packaging/windows, ADR 0073)
+//        [--media-tools <folder>[,<folder>]]  (packages of packaging/windows or packaging/macos)
 //        [--debian-packages <file of `dpkg-query -W -f '${Package}\t${Version}\t${source:Package}\n'`>]
 //
 // Writes <out-dir>/THIRD-PARTY-NOTICES.txt (every licence text, identical
@@ -194,9 +194,9 @@ const debian = debianFile
       })
   : [];
 
-// ----- Bundled media tools (Windows) ---------------------------------------------
+// ----- Bundled media tools (Windows, macOS) --------------------------------------
 
-// packaging/windows/collect.py wrote what is in them and their licences.
+// packaging/collect.py wrote what is in them and their licences.
 const tools = toolFolders.flatMap((folder) =>
   JSON.parse(readFileSync(join(root, folder, 'components.json'), 'utf8')).map((c) => {
     const dir = join(root, folder, 'licences', c.name.replaceAll(' ', '-'));
@@ -244,7 +244,7 @@ This file lists the third-party components built into ${pkg}${target ? ` for ${t
 and the licence texts they ship. Identical texts are given once, with every
 component that ships them.${
   tools.length > 0
-    ? `\n\nThe media tools libvips and FFmpeg in the folder "tools" are separate programs\nunder the GNU Lesser General Public License; FFmpeg is LGPL 2.1 or later, built\nwithout its GPL parts. Their libraries are separate DLLs and may be replaced.\nThe sources they were built from are attached to the same release:\nhttps://github.com/pblumer/imgstow/releases/tag/v${version}`
+    ? `\n\nThe media tools libvips and FFmpeg in the folder "tools" are separate programs\nunder the GNU Lesser General Public License; FFmpeg is LGPL 2.1 or later, built\nwithout its GPL parts. Their libraries are separate files (DLLs, dylibs)\nand may be replaced.\nThe sources they were built from are attached to the same release:\nhttps://github.com/pblumer/imgstow/releases/tag/v${version}`
     : pkg === 'imgstow-desktop' || debian.length === 0
     ? '\n\nThe media tools libvips and FFmpeg are not part of this program: they are\ninstalled separately and keep their own licences.'
     : ''

@@ -47,7 +47,7 @@ imgstow comes in three forms that share the same interface:
 - **The cloud profile**, one server for many households. In this beta it runs only as a local test environment.
 
 Things to know before you start:
-- **This is a beta.** Version 0.1.0-beta.3 is a public test version. On Windows and macOS it is an early beta: the installers are not signed, and on macOS you install the media tools yourself.
+- **This is a beta.** Version 0.1.0-beta.3 is a public test version. On Windows and macOS it is an early beta: the installers are not signed.
 - **Your originals are never changed.** imgstow only reads the files in folders you add. Ratings, tags, albums and edits live in imgstow's catalog. The only files imgstow writes are the copies it makes into folders it manages for you, the XMP sidecars next to those copies, and the exports and backups you ask for.
 - **Back up.** Keep a backup of your originals and of the catalog, see [Backup](#backup).
 
@@ -65,7 +65,7 @@ own steps; [desktop.md](../operations/desktop.md) describes them in detail.
 
 - **Linux:** the Arch package and the .deb package (Debian 13, Ubuntu 24.04 or newer) bring the media tools libvips and FFmpeg with them.
 - **Windows (early beta):** install the MSI. From 0.1.0-beta.3 on it brings libvips and FFmpeg; for older versions see [desktop.md](../operations/desktop.md). Windows warns because the installer is not signed: choose **More info → Run anyway**.
-- **macOS (early beta, macOS 12 or newer):** install libvips and FFmpeg with Homebrew, then drag imgstow into Applications. The app is not notarized: the first time, Control-click it and choose **Open**.
+- **macOS (early beta, macOS 12 or newer):** open the DMG and drag imgstow into Applications. From 0.1.0-beta.4 on the app brings libvips and FFmpeg; for older versions see [desktop.md](../operations/desktop.md). The app is not notarized: the first time, Control-click it and choose **Open**.
 
 Compare every download with `SHA256SUMS` before you install it.
 
@@ -872,14 +872,13 @@ problem names the file and the reason.
 
 **Installation and platforms**
 - Windows and macOS are an early beta. The installers are not signed or notarized, so Windows SmartScreen and macOS Gatekeeper warn.
-- On macOS you install libvips and FFmpeg yourself.
 - On Windows imgstow does not check free disk space before imports and exports.
 - macOS network mounts and mapped Windows drives are not recognised as network storage. Keep the catalog on a local disk.
 - Checking and restoring a backup are commands in a terminal; there is no button for it in the app.
 
 **Media**
 - RAW formats are cataloged; decoding is not verified for any camera.
-- HEIC depends on how your libvips was built. The tools in the Windows installer show neither HEIC photos nor HEVC videos, the usual formats of iPhones; [desktop.md](../operations/desktop.md) says how to add them.
+- HEIC depends on how your libvips was built. The tools that come with the Windows and macOS apps show neither HEIC photos nor HEVC videos, the usual formats of iPhones; [desktop.md](../operations/desktop.md) says how to add them.
 - Animated GIFs show their first frame.
 - Motion Photos in HEIF and Samsung's trailer format show as still photos.
 - Video formats beyond MP4, MOV, WebM, MKV and AVI are not read.
