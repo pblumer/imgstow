@@ -18,7 +18,7 @@ On Windows people had to install FFmpeg and copy libvips into a folder by hand. 
 - **FFmpeg** is cross-compiled from sources pinned by SHA-256 or commit (`packaging/windows/build-ffmpeg.sh`), with libvpx, Opus, dav1d, SVT-AV1 and Media Foundation, and without `--enable-gpl`. The build stops if FFmpeg does not report LGPL 2.1 or later.
 - **HEVC** is not decoded: HEIC photos and HEVC videos show without a preview, and imgstow says that the decoder is missing. For FFmpeg's HEVC decoder this is provisional until the owner decides; `IMGSTOW_HEVC=1` would build it.
 - **Installed tools come first.** `find_tool` looks in the user's own tools folder, on `PATH`, in the folders of the package managers, and only then in `tools` beside the program. Whoever has tools with HEVC or x264 keeps them.
-- **LGPL.** The tools are separate programs with separate DLLs that can be replaced. Their licences are in `THIRD-PARTY-NOTICES.txt` and the SBOM. `packaging/windows/collect.py` stops the build for a source it does not know or without a licence file. The sources are attached to the release that has the MSI.
+- **LGPL.** The tools are separate programs with separate DLLs that can be replaced. Their licences are in `THIRD-PARTY-NOTICES.txt` and the SBOM. `packaging/collect.py` stops the build for a source it does not know or without a licence file. The sources are attached to the release that has the MSI.
 - **Checks on Windows**: loaders, encoders and licence, imgstow's media tests with these tools, and the self-test of the installed app, which must find all of them.
 
 ## Consequences

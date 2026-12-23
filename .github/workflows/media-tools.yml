@@ -10,6 +10,7 @@ on:
     paths:
       - ".github/workflows/media-tools.yml"
       - "packaging/windows/**"
+      - "packaging/collect.py"
   workflow_dispatch:
 
 permissions:
@@ -34,7 +35,7 @@ jobs:
         id: built
         with:
           path: dist
-          key: vips-windows-x64-${{ hashFiles('packaging/windows/build-vips.sh', 'packaging/windows/collect.py') }}
+          key: vips-windows-x64-${{ hashFiles('packaging/windows/build-vips.sh', 'packaging/collect.py') }}
       - name: Build
         if: steps.built.outputs.cache-hit != 'true'
         run: packaging/windows/build-vips.sh dist
@@ -67,7 +68,7 @@ jobs:
         id: built
         with:
           path: dist
-          key: ffmpeg-windows-x64-${{ hashFiles('packaging/windows/build-ffmpeg.sh', 'packaging/windows/collect.py') }}
+          key: ffmpeg-windows-x64-${{ hashFiles('packaging/windows/build-ffmpeg.sh', 'packaging/collect.py') }}
       - name: Build
         if: steps.built.outputs.cache-hit != 'true'
         run: packaging/windows/build-ffmpeg.sh dist

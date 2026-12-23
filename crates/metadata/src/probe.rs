@@ -40,6 +40,8 @@ pub struct VideoProbe {
     /// Display rotation expressed as an EXIF orientation (1, 3, 6 or 8).
     pub orientation: Option<u16>,
     pub duration_ms: Option<u64>,
+    /// Average frames per second.
+    pub frame_rate: Option<f64>,
     pub video_codec: Option<String>,
     pub audio_codec: Option<String>,
     pub capture_time: Option<CaptureTime>,
@@ -74,6 +76,13 @@ fn seconds_to_ms(value: Option<&Value>) -> Option<u64> {
         _ => return None,
     };
     (secs.is_finite() && (0.0..1e9).contains(&secs)).then(|| (secs * 1000.0).round() as u64)
+}
+
+/// A positive ratio as ffprobe writes it: `30000/1001`; `0/0` is unknown.
+fn ratio(value: &str) -> Option<f64> {
+    let (over, under) = value.split_once('/')?;
+    let ratio = over.parse::<f64>().ok()? / under.parse::<f64>().ok()?;
+    (ratio.is_finite() && ratio > 0.0).then_some(ratio)
 }
 
 /// Maps a display-matrix rotation (degrees counter-clockwise) to EXIF orientation.
@@ -185,6 +194,7 @@ pub fn parse_ffprobe(json: &str) -> Result<VideoProbe, String> {
         orientation: stream_rotation(video).and_then(rotation_to_orientation),
         duration_ms: seconds_to_ms(format.and_then(|f| f.get("duration")))
             .or_else(|| seconds_to_ms(video.get("duration"))),
+        frame_rate: video.get("avg_frame_rate").and_then(Value::as_str).and_then(ratio),
         video_codec: short_text(video.get("codec_name").and_then(Value::as_str)),
         audio_codec: short_text(audio.and_then(|a| a.get("codec_name")).and_then(Value::as_str)),
         capture_time: container_time(format_tags, video.get("tags")),

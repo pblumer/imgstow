@@ -277,12 +277,19 @@ fn locate(file: &str, first: Option<&Path>, path: &[PathBuf], later: &[PathBuf])
         .unwrap_or_else(|| PathBuf::from(file))
 }
 
-/// Tools shipped with the Windows installer: `tools` beside the program.
+/// Tools shipped with the app: `tools` beside the program on Windows
+/// (ADR 0073), in the resources of the app bundle on macOS (ADR 0074).
 fn shipped_dir() -> Option<PathBuf> {
-    if !cfg!(windows) {
-        return None;
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    if cfg!(windows) {
+        Some(dir.join("tools"))
+    } else if cfg!(target_os = "macos") {
+        // imgstow.app/Contents/MacOS/<program>
+        Some(dir.parent()?.join("Resources").join("tools"))
+    } else {
+        None
     }
-    std::env::current_exe().ok()?.parent().map(|dir| dir.join("tools"))
 }
 
 /// Folders of package managers that a desktop session leaves off `PATH`.

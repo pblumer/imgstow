@@ -4,7 +4,8 @@
 // Puts LICENSE and the third-party notices (written by scripts/notices.mjs
 // to target/notices) into the app's resources, sets the numeric MSI version
 // and leaves the licence agreement out of the DMG. `--tools` puts the files of
-// a folder (relative to the repository) into `tools` beside the program.
+// a folder (relative to the repository) into `tools` in the app's resources,
+// which on Windows is the folder of the program.
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,7 +27,7 @@ const config = {
 };
 const tools = flags.includes('--tools') ? flags[flags.indexOf('--tools') + 1] : undefined;
 if (tools) {
-  if (!existsSync(join(root, tools, 'vipsthumbnail.exe'))) throw new Error(`no media tools in ${tools}`);
+  if (!['vipsthumbnail.exe', 'vipsthumbnail'].some((f) => existsSync(join(root, tools, f)))) throw new Error(`no media tools in ${tools}`);
   config.bundle.resources[`../../${tools}/`] = 'tools/';
 }
 if (flags.includes('--msi')) {

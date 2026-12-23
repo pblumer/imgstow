@@ -61,7 +61,7 @@ $runtime cp "$container:/usr/local/mxe/pkg/." sources/
 $runtime rm "$container" > /dev/null
 cp -r build container packaging/*.sh build.sh sources/
 ls -l "$package" sources
-python3 "$here/collect.py" sources "$package"
+python3 "$here/../collect.py" sources "$package"
 rm -f "$out"/vips-windows-x64*
 (cd "$work" && zip -qr "$out/vips-windows-x64.zip" vips-windows-x64)
 tar -cf "$out/vips-windows-x64-sources.tar" -C sources .

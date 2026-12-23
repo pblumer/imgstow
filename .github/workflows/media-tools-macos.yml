@@ -1,0 +1,162 @@
+# libvips and FFmpeg for the macOS app (ADR 0074): universal LGPL builds from
+# pinned sources, tested with imgstow's media tests. The release workflow
+# calls it; on main it fills the cache that tags read. macOS runners are
+# scarce, so one is used only when a recipe changed.
+name: media tools for macOS
+
+on:
+  workflow_call:
+  push:
+    branches: [main, claude/macos-media-tools] # TEMPORARY: the branch
+    paths:
+      - ".github/workflows/media-tools-macos.yml"
+      - "packaging/macos/**"
+      - "packaging/collect.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A called workflow has the name of its caller: not the same group.
+  group: media-tools-macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  built:
+    name: macOS tools built before
+    runs-on: ubuntu-24.04
+    outputs:
+      hit: ${{ steps.tested.outputs.cache-hit }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: key
+        run: echo "key=${{ hashFiles('packaging/macos/**', 'packaging/collect.py') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tested
+        with:
+          path: dist
+          key: media-tools-macos-tested-${{ steps.key.outputs.key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tested.outputs.cache-hit == 'true'
+        with:
+          name: media-tools-macos-universal
+          path: dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tested.outputs.cache-hit == 'true'
+        with:
+          name: media-tools-macos-sources
+          path: dist/*-sources.tar
+          if-no-files-found: error
+
+  build:
+    name: libvips and FFmpeg for macOS (universal)
+    needs: built
+    if: ${{ needs.built.outputs.hit != 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 300
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+    steps: &build-steps
+      - id: started
+        run: echo started=true >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          brew install meson nasm ninja pkgconf
+          clang --version; cmake --version; meson --version; nasm --version
+      # Each is kept as soon as it is built, also when the other one fails.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ffmpeg
+        with:
+          path: dist-ffmpeg
+          key: ffmpeg-macos-${{ hashFiles('packaging/macos/build-ffmpeg.sh', 'packaging/macos/common.sh', 'packaging/macos/bundle.py', 'packaging/collect.py') }}
+      - name: Build FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: packaging/macos/build-ffmpeg.sh dist-ffmpeg
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          path: dist-ffmpeg
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: vips
+        with:
+          path: dist-vips
+          key: vips-macos-${{ hashFiles('packaging/macos/build-vips.sh', 'packaging/macos/common.sh', 'packaging/macos/bundle.py', 'packaging/collect.py') }}
+      - name: Build libvips
+        if: steps.vips.outputs.cache-hit != 'true'
+        run: packaging/macos/build-vips.sh dist-vips
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.vips.outputs.cache-hit != 'true'
+        with:
+          path: dist-vips
+          key: ${{ steps.vips.outputs.cache-primary-key }}
+      - name: Versions, licence, codecs and loaders
+        run: |
+          mkdir -p dist && mv dist-ffmpeg/* dist-vips/* dist/
+          mkdir tools
+          for t in dist/*-universal.tar.gz; do tar -xzf "$t" -C tools; done
+          vips=$PWD/tools/vips-macos-universal ff=$PWD/tools/ffmpeg-macos-universal
+          du -sh "$vips" "$ff"
+          # Both architectures, where the runner can start them.
+          for arch in "$(uname -m)" x86_64; do
+            arch "-$arch" /usr/bin/true || { echo "$arch does not run here"; continue; }
+            echo "== $arch"
+            arch "-$arch" "$vips/vipsthumbnail" --version
+            arch "-$arch" "$vips/vips" -l | grep -iE "load" > loaders.txt
+            for loader in jpegload pngload webpload tiffload gifload heifload dcrawload ppmload; do
+              grep -qi "$loader" loaders.txt || { echo "missing loader: $loader"; exit 1; }
+            done
+            arch "-$arch" "$ff/ffmpeg" -hide_banner -L | grep -i "lesser general public"
+            arch "-$arch" "$ff/ffmpeg" -hide_banner -encoders > encoders.txt
+            for encoder in h264_videotoolbox aac libvpx-vp9 libopus libsvtav1 mjpeg; do
+              grep -qw -- "$encoder" encoders.txt || { echo "missing encoder: $encoder"; exit 1; }
+            done
+            if grep -qE "libx26[45]" encoders.txt; then echo "GPL encoder present"; exit 1; fi
+          done
+          echo "$vips" >> "$GITHUB_PATH"
+          echo "$ff" >> "$GITHUB_PATH"
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: imgstow's media tests with these tools
+        env:
+          IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
+          IMGSTOW_REQUIRE_VIDEOTOOLBOX: "1"
+          IMGSTOW_TOOLS_WITHOUT_HEVC: "1"
+        run: |
+          test "$(command -v ffmpeg)" = "$PWD/tools/ffmpeg-macos-universal/ffmpeg"
+          cargo test --locked --no-fail-fast -p imgstow-media -p imgstow-metadata
+          cargo test --locked -p imgstow-media --lib videotoolbox_makes -- --nocapture
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: media-tools-macos-tested-${{ needs.built.outputs.key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-tools-macos-universal
+          path: dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-tools-macos-sources
+          path: dist/*-sources.tar
+          if-no-files-found: error
+
+  build-intel:
+    # As in ci.yml: only when the job above never got a runner.
+    name: libvips and FFmpeg for macOS (Intel fallback)
+    needs: [built, build]
+    if: >-
+      ${{ always() && needs.built.result == 'success' && needs.built.outputs.hit != 'true'
+      && needs.build.result != 'success' && needs.build.outputs.started != 'true' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    steps: *build-steps
