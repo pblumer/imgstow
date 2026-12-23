@@ -32,13 +32,14 @@ grep -qF "image=\"$base\"" build.sh
 web=build/plugins/web-deps
 sed -i '/-Draw=disabled/d; /-Dppm=false/d' $web/overrides.mk
 # Without what imgstow never uses: SVG and text (librsvg, pango and their
-# libraries), archives and palette images. Less to ship and to attack.
-sed -i 's/^\$(PKG)_DEPS     := \$(vips_DEPS)$/$(PKG)_DEPS     := $(filter-out librsvg pango libarchive libimagequant cgif,$(vips_DEPS)) libraw/' $web/vips-web.mk
+# libraries), archives and palette images. Less to ship and to attack. expat,
+# which libvips always needs, came with them.
+sed -i 's/^\$(PKG)_DEPS     := \$(vips_DEPS)$/$(PKG)_DEPS     := $(filter-out librsvg pango libarchive libimagequant cgif,$(vips_DEPS)) expat libraw/' $web/vips-web.mk
 sed -i 's/^vips_MESON_OPTS = \\$/&\n    -Drsvg=disabled \\\n    -Dpangocairo=disabled \\\n    -Dfontconfig=disabled \\\n    -Darchive=disabled \\\n    -Dimagequant=disabled \\\n    -Dcgif=disabled \\/' $web/overrides.mk
 # The packaging copies `etc`, which only fontconfig would have made.
 sed -i 's#^cp -Lr $install_dir/{share,etc} $repackage_dir#mkdir -p $install_dir/{share,etc}\n&#' packaging/package-vips.sh
 if grep -qE 'raw=disabled|ppm=false' $web/overrides.mk; then exit 1; fi
-grep -q 'cgif,$(vips_DEPS)) libraw$' $web/vips-web.mk
+grep -q 'cgif,$(vips_DEPS)) expat libraw$' $web/vips-web.mk
 grep -q 'Dcgif=disabled' $web/overrides.mk
 grep -q 'mkdir -p $install_dir' packaging/package-vips.sh
 

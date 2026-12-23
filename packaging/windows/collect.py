@@ -21,6 +21,7 @@ from pathlib import Path
 SHIPPED = [
     (r"aom-", "aom", "BSD-2-Clause"),
     (r"dav1d-", "dav1d", "BSD-2-Clause"),
+    (r"expat-", "Expat", "MIT"),
     (r"ffmpeg-", "FFmpeg", "LGPL-2.1-or-later"),
     (r"glib-", "GLib", "LGPL-2.1-or-later"),
     (r"highway-", "Highway", "Apache-2.0 OR BSD-3-Clause"),
