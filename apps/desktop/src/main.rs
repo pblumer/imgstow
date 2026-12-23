@@ -128,17 +128,10 @@ fn main() {
             let data_dir = app.path().app_data_dir()?;
             restrict_to_user(&data_dir);
             app.manage(ServerList::load(&data_dir));
-            // Bundled tools, else a `tools` folder in the data folder where
-            // people can put tools that are not installed system-wide (such
-            // as libvips from its Windows archive); then PATH and the
-            // package managers' folders (`find_tool`).
-            let tools_dir = app
-                .path()
-                .resource_dir()
-                .ok()
-                .map(|dir| dir.join("tools"))
-                .filter(|dir| dir.is_dir())
-                .or_else(|| Some(data_dir.join("tools")).filter(|dir| dir.is_dir()));
+            // A `tools` folder in the data folder, where people can put tools
+            // that are not installed system-wide. `find_tool` looks there,
+            // then for installed tools, then for those shipped with the app.
+            let tools_dir = Some(data_dir.join("tools")).filter(|dir| dir.is_dir());
             let options = HostOptions {
                 data_dir,
                 bind: ([127, 0, 0, 1], 0).into(),

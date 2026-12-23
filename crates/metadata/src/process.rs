@@ -242,33 +242,47 @@ fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(target, link).or_else(|_| std::fs::hard_link(target, link))
 }
 
-/// Locates a tool: an explicit directory first (bundled tools, or the
-/// desktop app's own tools folder), then `PATH`, then the folders where
-/// package managers put tools that an app started from the desktop may not
-/// have on its `PATH` (Homebrew on macOS, winget on Windows).
-pub fn find_tool(name: &str, bundled_dir: Option<&Path>) -> PathBuf {
+/// Locates a tool: an explicit directory first (`--tools-dir`, or the desktop
+/// app's own tools folder), then `PATH`, then the folders where package
+/// managers put tools that an app started from the desktop may not have on
+/// its `PATH` (Homebrew on macOS, winget on Windows), and last the tools
+/// shipped beside the program. Installed tools win because they may do more
+/// than the shipped ones, which have no HEVC (ADR 0073).
+pub fn find_tool(name: &str, tools_dir: Option<&Path>) -> PathBuf {
     let file = if cfg!(windows) {
         format!("{name}.exe")
     } else {
         name.to_owned()
     };
-    if let Some(dir) = bundled_dir {
-        let candidate = dir.join(&file);
-        if candidate.is_file() {
-            return candidate;
-        }
+    let path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    let mut later = well_known_dirs();
+    later.extend(shipped_dir());
+    locate(&file, tools_dir, &path, &later)
+}
+
+/// A tool on `PATH` or nowhere keeps its bare name, which the system resolves.
+fn locate(file: &str, first: Option<&Path>, path: &[PathBuf], later: &[PathBuf]) -> PathBuf {
+    let there = |dir: &Path| Some(dir.join(file)).filter(|c| c.is_file());
+    if let Some(found) = first.and_then(there) {
+        return found;
     }
-    let on_path =
-        std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&file).is_file()));
-    if !on_path
-        && let Some(candidate) = well_known_dirs()
-            .into_iter()
-            .map(|dir| dir.join(&file))
-            .find(|c| c.is_file())
-    {
-        return candidate;
+    if path.iter().any(|dir| there(dir).is_some()) {
+        return PathBuf::from(file);
     }
-    PathBuf::from(file)
+    later
+        .iter()
+        .find_map(|dir| there(dir))
+        .unwrap_or_else(|| PathBuf::from(file))
+}
+
+/// Tools shipped with the Windows installer: `tools` beside the program.
+fn shipped_dir() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    std::env::current_exe().ok()?.parent().map(|dir| dir.join("tools"))
 }
 
 /// Folders of package managers that a desktop session leaves off `PATH`.
@@ -304,6 +318,35 @@ pub async fn tool_version(program: &Path, args: &[&str]) -> AppResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_tools_come_before_shipped_ones() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = |name: &str| {
+            let dir = root.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            dir
+        };
+        let (own, path, known, shipped) = (dir("own"), dir("path"), dir("known"), dir("shipped"));
+        let find = || {
+            locate(
+                "tool",
+                Some(&own),
+                std::slice::from_ref(&path),
+                &[known.clone(), shipped.clone()],
+            )
+        };
+        assert_eq!(find(), Path::new("tool"), "nowhere: the bare name");
+        for (dir, found) in [
+            (&shipped, shipped.join("tool")),
+            (&known, known.join("tool")),
+            (&path, PathBuf::from("tool")),
+            (&own, own.join("tool")),
+        ] {
+            std::fs::write(dir.join("tool"), "").unwrap();
+            assert_eq!(find(), found);
+        }
+    }
 
     #[tokio::test]
     async fn missing_tool_is_unsupported() {

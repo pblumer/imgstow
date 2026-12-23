@@ -89,3 +89,13 @@ jobs:
             [ -e "$f" ] || continue
             echo "$f"; "$vips/vipsheader.exe" "$f" || true
           done
+          cygpath -w "$PWD/$vips" >> "$GITHUB_PATH"
+          cygpath -w "$PWD/$ff" >> "$GITHUB_PATH"
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: imgstow's media tests with these tools
+        env:
+          IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
+          IMGSTOW_REQUIRE_MEDIA_FOUNDATION: "1"
+        run: cargo test --locked --no-fail-fast -p imgstow-media -p imgstow-metadata

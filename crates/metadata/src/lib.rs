@@ -39,11 +39,12 @@ pub struct MetadataTools {
 }
 
 impl MetadataTools {
-    /// Looks for bundled tools in `bundled_dir` first, then on `PATH`.
-    pub fn discover(bundled_dir: Option<&Path>) -> Self {
+    /// Looks in `tools_dir` first, then for installed and shipped tools
+    /// (see [`process::find_tool`]).
+    pub fn discover(tools_dir: Option<&Path>) -> Self {
         Self {
-            vipsheader: process::find_tool("vipsheader", bundled_dir),
-            ffprobe: process::find_tool("ffprobe", bundled_dir),
+            vipsheader: process::find_tool("vipsheader", tools_dir),
+            ffprobe: process::find_tool("ffprobe", tools_dir),
             timeout: Duration::from_secs(30),
         }
     }
