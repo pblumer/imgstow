@@ -51,7 +51,7 @@ The sidebar already names the tools that are missing.
 
 **Not signed.**
 - The MSI is unsigned: SmartScreen warns, and the user has to choose "Run anyway".
-- The DMG has an ad-hoc signature. Apple silicon runs nothing unsigned, but the app is not notarized, so Gatekeeper asks once. The user opens it with Control-click → Open, or under System Settings → Privacy & Security.
+- The DMG has an ad-hoc signature. Apple silicon runs nothing unsigned, but the app is not notarized, so Gatekeeper asks once. The user allows it under System Settings → Privacy & Security; Control-click → Open works up to macOS 14 only.
 - Signing and notarization need certificates and the owner's separate approval.
 
 **Image.** Only a tag pushes the image:

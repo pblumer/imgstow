@@ -19,10 +19,10 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Server image on GHCR, x86_64 and ARM64, versioned, no `latest` | Done with the tag | Jobs `image` and `image-manifest` run on the tag; until then the image is built and smoke-tested in CI (ADR 0058, 0069). The package starts private on GHCR: the owner makes it public |
 | Compose examples without real passwords, buckets, keys or addresses | Done | `deploy/compose`, `deploy/cloud`; passwords without defaults |
 | Linux: Arch package and .deb using the distribution's libvips and FFmpeg | Done | Jobs `arch` and `deb` (x86_64, arm64): installed, self-test with every tool found (ADR 0069) |
-| Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Done | Jobs `windows` and `macos`: installed or mounted, self-test; `docs/operations/desktop.md` |
+| Windows MSI and macOS DMG (universal), unsigned, early beta | Done | Jobs `windows` and `macos`: installed or mounted, self-test; `docs/operations/desktop.md` |
 | Every artefact installed and smoke-tested in CI | Done | `release.yml` on every packaging change and on the tag |
 | Signing and notarization | Blocked: no certificates; signing needs the owner's separate approval | Release notes say so |
-| Media tools bundled (own LGPL builds) | Done: Windows since 0.1.0-beta.3, macOS from 0.1.0-beta.4 on (LEG-02) | ADR 0073, 0074; `media-tools.yml`, `media-tools-macos.yml`. Per release: the tools were started on Apple silicon at least once, not only on the Intel fallback |
+| Media tools bundled (own LGPL builds) | Done: Windows since 0.1.0-beta.3, macOS since 0.1.0-beta.4 (LEG-02) | ADR 0073, 0074; `media-tools.yml`, `media-tools-macos.yml`. Per release: the tools were started on Apple silicon at least once, not only on the Intel fallback |
 
 ## Documentation
 
