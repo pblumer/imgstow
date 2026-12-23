@@ -1,4 +1,4 @@
-# imgstow user manual (0.1.0-beta.3)
+# imgstow user manual (0.1.0-beta.4)
 
 This manual is for people who use imgstow: in the desktop app, or in a browser
 connected to an imgstow server. It describes what the beta does today.
@@ -47,7 +47,7 @@ imgstow comes in three forms that share the same interface:
 - **The cloud profile**, one server for many households. In this beta it runs only as a local test environment.
 
 Things to know before you start:
-- **This is a beta.** Version 0.1.0-beta.3 is a public test version. On Windows and macOS it is an early beta: the installers are not signed.
+- **This is a beta.** Version 0.1.0-beta.4 is a public test version. On Windows and macOS it is an early beta: the installers are not signed.
 - **Your originals are never changed.** imgstow only reads the files in folders you add. Ratings, tags, albums and edits live in imgstow's catalog. The only files imgstow writes are the copies it makes into folders it manages for you, the XMP sidecars next to those copies, and the exports and backups you ask for.
 - **Back up.** Keep a backup of your originals and of the catalog, see [Backup](#backup).
 
@@ -65,7 +65,7 @@ own steps; [desktop.md](../operations/desktop.md) describes them in detail.
 
 - **Linux:** the Arch package and the .deb package (Debian 13, Ubuntu 24.04 or newer) bring the media tools libvips and FFmpeg with them.
 - **Windows (early beta):** install the MSI. From 0.1.0-beta.3 on it brings libvips and FFmpeg; for older versions see [desktop.md](../operations/desktop.md). Windows warns because the installer is not signed: choose **More info → Run anyway**.
-- **macOS (early beta, macOS 12 or newer):** open the DMG and drag imgstow into Applications. From 0.1.0-beta.4 on the app brings libvips and FFmpeg; for older versions see [desktop.md](../operations/desktop.md). The app is not notarized: the first time, Control-click it and choose **Open**.
+- **macOS (early beta, macOS 12 or newer):** open the DMG and drag imgstow into Applications. From 0.1.0-beta.4 on the app brings libvips and FFmpeg; for older versions see [desktop.md](../operations/desktop.md). The app is not notarized, so macOS refuses the first start: then choose **Open Anyway** under **System Settings → Privacy & Security**.
 
 Compare every download with `SHA256SUMS` before you install it.
 

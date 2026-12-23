@@ -45,7 +45,7 @@ Windows N has no Media Foundation. Without the Media Feature Pack, MP4 export fa
 ## macOS (early beta, macOS 12 or newer)
 
 1. Open `imgstow_<version>_universal.dmg` and drag imgstow into Applications. From 0.1.0-beta.4 on, the app brings libvips and FFmpeg, in `imgstow.app/Contents/Resources/tools` (ADR 0074).
-2. The app is not notarized. The first time, Control-click it, choose **Open**, then **Open** again. Alternatively, allow it under **System Settings → Privacy & Security**.
+2. The app is not notarized. Start it once; macOS refuses. Then choose **Open Anyway** under **System Settings → Privacy & Security** and confirm. Up to macOS 14, Control-click and **Open** works too.
 
 **iPhone photos and videos (HEIC, HEVC).** The app's own tools do not decode HEVC, because the format is covered by patents. Such files show without a preview. To see them, install the tools with [Homebrew](https://brew.sh); imgstow prefers them over its own:
 

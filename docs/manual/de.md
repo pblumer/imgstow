@@ -1,4 +1,4 @@
-# Benutzerhandbuch imgstow (0.1.0-beta.3)
+# Benutzerhandbuch imgstow (0.1.0-beta.4)
 
 Dieses Handbuch richtet sich an alle, die imgstow nutzen: in der Desktop-App
 oder im Browser, verbunden mit einem imgstow-Server. Es beschreibt, was die
@@ -49,7 +49,7 @@ imgstow gibt es in drei Formen mit derselben Oberfläche:
 - **Das Cloud-Profil**, ein Server für viele Haushalte. In dieser Beta läuft es nur als lokale Testumgebung.
 
 Was du vor dem Start wissen solltest:
-- **Das ist eine Beta.** Version 0.1.0-beta.3 ist eine öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert.
+- **Das ist eine Beta.** Version 0.1.0-beta.4 ist eine öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert.
 - **Deine Originale werden nie verändert.** imgstow liest die Dateien in hinzugefügten Ordnern nur. Bewertungen, Schlagwörter, Alben und Bearbeitungen liegen im Katalog von imgstow. imgstow schreibt nur diese Dateien: die Kopien in Ordner, die es für dich verwaltet, die XMP-Sidecars neben diesen Kopien sowie die Exporte und Sicherungen, die du anforderst.
 - **Mach Sicherungen.** Sichere deine Originale und den Katalog, siehe [Sicherung](#sicherung).
 
@@ -69,7 +69,7 @@ sie im Detail.
 
 - **Linux:** Das Arch-Paket und das .deb-Paket (Debian 13, Ubuntu 24.04 oder neuer) bringen die Medienwerkzeuge libvips und FFmpeg mit.
 - **Windows (frühe Beta):** Installiere das MSI. Ab 0.1.0-beta.3 bringt es libvips und FFmpeg mit; für ältere Versionen siehe [desktop.md](../operations/desktop.md). Windows warnt, weil das Installationsprogramm nicht signiert ist: Wähle **Weitere Informationen → Trotzdem ausführen**.
-- **macOS (frühe Beta, macOS 12 oder neuer):** Öffne das DMG und zieh imgstow in «Programme». Ab 0.1.0-beta.4 bringt die App libvips und FFmpeg mit; für ältere Versionen siehe [desktop.md](../operations/desktop.md). Die App ist nicht notarisiert: Klicke sie beim ersten Mal mit gedrückter Ctrl-Taste an und wähle **Öffnen**.
+- **macOS (frühe Beta, macOS 12 oder neuer):** Öffne das DMG und zieh imgstow in «Programme». Ab 0.1.0-beta.4 bringt die App libvips und FFmpeg mit; für ältere Versionen siehe [desktop.md](../operations/desktop.md). Die App ist nicht notarisiert, darum verweigert macOS den ersten Start: Wähle danach **Dennoch öffnen** unter **Systemeinstellungen → Datenschutz & Sicherheit**.
 
 Vergleiche jeden Download mit `SHA256SUMS`, bevor du ihn installierst.
 

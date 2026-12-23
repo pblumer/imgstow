@@ -6,8 +6,8 @@ imgstow is a desktop-first photo and video library with a flexible storage model
 runs as a desktop app (Tauri), as a headless server for a household, and in the browser.
 All of them use the same Rust core, the same HTTP API and the same Svelte interface.
 
-> **Status: beta, 0.1.0-beta.3** ([release notes](docs/release/notes-0.1.0-beta.3.md),
-> [test report](docs/release/test-report-0.1.0-beta.3.md)). Not ready yet for photos you
+> **Status: beta, 0.1.0-beta.4** ([release notes](docs/release/notes-0.1.0-beta.4.md),
+> [test report](docs/release/test-report-0.1.0-beta.4.md)). Not ready yet for photos you
 > have no other copy of. imgstow references and imports folders,
 > NAS shares and S3 buckets, organises, searches, edits and exports photos and videos,
 > serves a household with accounts and share links, and runs as a cloud profile for
@@ -16,7 +16,7 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > record what was verified.
 >
 > - **Use it:** [user manual](docs/manual/en.md) ([Deutsch](docs/manual/de.md)), and the [capability matrix](docs/manual/capabilities.md) per platform and operating model.
-> - **Install it:** packages for Linux, plus an early beta on Windows and macOS that is unsigned; the Windows installer brings its media tools, and so does the macOS app from 0.1.0-beta.4 on ([install guide](docs/operations/desktop.md)). The server runs as a binary or Docker image ([server guide](docs/operations/server.md)).
+> - **Install it:** packages for Linux, plus an early beta on Windows and macOS that is unsigned; both bring their media tools ([install guide](docs/operations/desktop.md)). The server runs as a binary or Docker image ([server guide](docs/operations/server.md)).
 > - **Status:** the [release checklist](docs/release/checklist.md) and the [development program](docs/planning/development-program.md).
 
 ## What works today
