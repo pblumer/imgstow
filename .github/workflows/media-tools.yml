@@ -1,0 +1,91 @@
+# libvips and FFmpeg for the Windows installer (ADR 0073): LGPL builds from
+# pinned sources, then checked on Windows. Nothing is published from here.
+name: media tools
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/media-tools.yml"
+      - "packaging/windows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vips:
+    name: libvips for Windows (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: packaging/windows/build-vips.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vips-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  ffmpeg:
+    name: FFmpeg for Windows (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the cross compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends gcc-mingw-w64-x86-64-posix \
+            g++-mingw-w64-x86-64-posix cmake meson nasm make pkg-config zip
+      - name: Build
+        run: packaging/windows/build-ffmpeg.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  check:
+    name: tools on Windows
+    needs: [vips, ffmpeg]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: zips
+          merge-multiple: true
+      - name: Versions, licence, codecs and loaders
+        shell: bash
+        run: |
+          mkdir tools
+          for z in zips/*.zip; do 7z x -y -otools "$z" > /dev/null; done
+          vips=$(dirname "$(find tools -name vipsthumbnail.exe)")
+          ff=$(dirname "$(find tools -name ffmpeg.exe)")
+          find tools -name versions.json -exec cat {} +; ls -l "$vips" "$ff"; du -sh "$vips" "$ff"
+          "$vips/vipsthumbnail.exe" --version
+          "$vips/vips.exe" -l | grep -iE "load" | tee loaders.txt
+          for loader in jpegload pngload webpload tiffload gifload heifload dcrawload; do
+            grep -qi "$loader" loaders.txt || { echo "missing loader: $loader"; exit 1; }
+          done
+          "$ff/ffmpeg.exe" -hide_banner -L | grep -i "lesser general public"
+          "$ff/ffmpeg.exe" -hide_banner -encoders > encoders.txt
+          for encoder in h264_mf aac libvpx-vp9 libopus libsvtav1 mjpeg; do
+            grep -qw -- "$encoder" encoders.txt || { echo "missing encoder: $encoder"; exit 1; }
+          done
+          if grep -qE "libx26[45]" encoders.txt; then echo "GPL encoder present"; exit 1; fi
+          for f in tests/fixtures/media/*.{jpg,png,webp,tif,gif,avif}; do
+            [ -e "$f" ] || continue
+            echo "$f"; "$vips/vipsheader.exe" "$f" || true
+          done
