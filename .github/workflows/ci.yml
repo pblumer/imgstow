@@ -228,7 +228,11 @@ jobs:
     name: rust on macos-15 (tests without media tools)
     if: ${{ !inputs.intel_macos }}
     runs-on: macos-15
+    outputs:
+      started: ${{ steps.started.outputs.started }}
     steps: &macos-steps
+      - id: started
+        run: echo started=true >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -239,13 +243,15 @@ jobs:
 
   macos-intel:
     # Fallback: GitHub often has no Apple silicon runner ("not acquired by
-    # Runner"), which ends the job above as cancelled. Failed tests end it as
-    # failed: those are never repeated here, so an Intel run cannot hide them.
-    # The run as a whole stays red either way; this job says whether the tests
-    # pass on macOS.
+    # Runner"). Then the job above ends without having started. Once it has
+    # started, its result counts and is never repeated here, so an Intel run
+    # cannot hide failed tests. The run as a whole stays red either way; this
+    # job says whether the tests pass on macOS.
     name: rust on macos-15-intel (fallback without an Apple silicon runner)
     needs: macos
-    if: ${{ !cancelled() && (needs.macos.result == 'cancelled' || inputs.intel_macos) }}
+    if: >-
+      ${{ always() && (inputs.intel_macos
+      || (needs.macos.result != 'success' && needs.macos.outputs.started != 'true')) }}
     runs-on: macos-15-intel
     steps: *macos-steps
 

@@ -68,6 +68,8 @@ test('a group can be marked as checked and shown again', async () => {
   await nav.getByRole('button', { name: /^Trash/ }).click();
   await page.getByRole('option', { name: /^small\.jpg/ }).click();
   await page.getByRole('complementary', { name: 'Details' }).getByRole('button', { name: 'Restore' }).click();
+  // The view reads the groups once when it opens, so the photo must be back.
+  await expect(page.getByRole('status').filter({ hasText: '1 medium restored' })).toBeVisible();
   await nav.getByRole('button', { name: 'Similar photos' }).click();
   await group().getByRole('button', { name: 'Checked, keep all' }).click();
   await expect(group()).toHaveCount(0);
