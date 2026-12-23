@@ -40,7 +40,13 @@ git -C svt-av1 checkout -q FETCH_HEAD
 export CC=$host-gcc-posix CXX=$host-g++-posix AR=$host-ar STRIP=$host-strip
 export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
 # The compiler's runtime goes into the DLLs (GCC runtime library exception).
-static=(-static-libgcc -static-libstdc++ -Wl,-Bstatic,-lpthread,-Bdynamic)
+# The linker takes the first folder that has a library in any form: with only
+# the static winpthreads in ours, no libwinpthread-1.dll is needed.
+static=(-static-libgcc -static-libstdc++)
+mkdir -p "$prefix/lib"
+for lib in libpthread.a libwinpthread.a; do
+  cp "$($CC -print-file-name=$lib)" "$prefix/lib/"
+done
 
 (mkdir vpx-build && cd vpx-build && CROSS=$host- "../libvpx-$libvpx/configure" --prefix="$prefix" \
   --target=x86_64-win64-gcc --enable-static --disable-shared --disable-examples --disable-tools \
@@ -100,6 +106,7 @@ cp "$work/opus-$opus/COPYING" "$package/licences/opus.txt"
 cp "$work/dav1d-$dav1d/COPYING" "$package/licences/dav1d.txt"
 cp "$work/svt-av1/LICENSE.md" "$package/licences/SVT-AV1.txt"
 cp "$work/svt-av1/PATENTS.md" "$package/licences/SVT-AV1-patents.txt"
+cp /usr/share/doc/mingw-w64-common/copyright "$package/licences/mingw-w64-winpthreads.txt"
 cat > "$package/versions.json" <<JSON
 {"ffmpeg": "$ffmpeg", "libvpx": "$libvpx", "opus": "$opus", "dav1d": "$dav1d", "svt-av1": "$svtav1"}
 JSON
