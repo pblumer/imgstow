@@ -815,7 +815,7 @@ Order:
 | ID | Requirement | MS | Status |
 | --- | --- | --- | --- |
 | LEG-01 | License inventory incl. native libraries and codecs; no product license without approval | M0 | Implemented ([license-inventory.md](../legal/license-inventory.md); product license AGPL-3.0-only approved by the owner, ADR 0032) |
-| LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | Blocked: owner decision on codecs and product license |
+| LEG-02 | Distributable native tool builds (LGPL configuration, notices, source offers); codec patent questions | M7 | In Progress: Windows (ADR 0073, LGPL builds without HEVC, notices, sources with the release); macOS open |
 | PKG-01 | Installers: Windows MSI/EXE, macOS DMG, Linux AppImage/Arch package; signing only with authorized certificates | M7 | Implemented, unsigned (ADR 0069): MSI, universal DMG, Arch package, .deb (x86_64, ARM64), built and installed in CI; AppImage and bundled tools for Windows and macOS not in the beta; signing blocked without certificates |
 | PKG-02 | Server binary, OCI image and Compose, update/backup guide | M5 | Planned |
 | DOC-01 | README, development program, traceability, architecture, ADRs, threat model, design | M0 | Implemented |

@@ -274,7 +274,8 @@ async fn in_process_headers_match_libvips() {
     vips(&["copy", src, &format!("{}[Q=70]", out("lossy.webp"))]);
     vips(&["copy", src, &format!("{}[lossless]", out("lossless.webp"))]);
     vips(&["copy", src, &out("plain.png")]);
-    vips(&["copy", src, &out("anim.gif")]);
+    // The libvips shipped for Windows reads GIF but does not write it.
+    std::fs::copy(fixture("format-animated.gif"), dir.path().join("anim.gif")).unwrap();
     std::fs::copy(fixture("no-exif.png"), dir.path().join("really-a-png.jpg")).unwrap();
 
     let mut cases: Vec<(PathBuf, MediaFormat)> = [

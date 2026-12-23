@@ -7,7 +7,7 @@ formats are listed in the [support matrix](../formats/support-matrix.md).
 **Operating models**
 - **Desktop app**: one person on one computer; catalog on this computer, no accounts, the API only on loopback.
   - **Linux** (Arch package, .deb): beta; the packages bring libvips and FFmpeg.
-  - **Windows** (MSI) and **macOS** (DMG, macOS 12 or newer): early beta, unsigned; you install libvips and FFmpeg yourself (winget, Homebrew). See [desktop.md](../operations/desktop.md).
+  - **Windows** (MSI) and **macOS** (DMG, macOS 12 or newer): early beta, unsigned. The Windows installer brings libvips and FFmpeg without HEVC (from 0.1.0-beta.3 on); on macOS you install them yourself (Homebrew). See [desktop.md](../operations/desktop.md).
 - **Own server**: `imgstow-server` as a Linux binary or Docker image, for a household with accounts. Used from a browser, or from the desktop app's server window. See [server.md](../operations/server.md).
 - **Cloud profile**: one server for many households (tenants), each with its own PostgreSQL database and accounts. **In this beta only a local test environment; nothing is hosted for real.** See [cloud.md](../operations/cloud.md).
 
@@ -115,10 +115,10 @@ previews.
 
 | Feature | Tool | Linux packages | Windows (early beta) | macOS (early beta) | Server image (Debian) |
 | --- | --- | --- | --- | --- | --- |
-| Where the tools come from | — | Dependencies of the package | You: winget (`Gyan.FFmpeg`, `libvips.libvips`), libvips copied into `%APPDATA%\imgstow.desktop\tools` | You: Homebrew (`brew install vips ffmpeg`) | Included (`libvips-tools`, `ffmpeg`) |
-| Thumbnails and previews of JPEG, PNG, WebP, TIFF, AVIF, GIF | libvips | ✓ | ✓ once installed | ✓ once installed | ✓ |
-| HEIC/HEIF | libvips with libheif and an HEVC decoder (libde265) | Depends on the distribution's libvips | Depends on the libvips build | Depends on the Homebrew build | Depends on Debian's libvips |
-| Photo editing and photo export | libvips | ✓ | ✓ once installed | ✓ once installed | ✓ |
+| Where the tools come from | — | Dependencies of the package | Included; tools you install yourself come first | You: Homebrew (`brew install vips ffmpeg`) | Included (`libvips-tools`, `ffmpeg`) |
+| Thumbnails and previews of JPEG, PNG, WebP, TIFF, AVIF, GIF | libvips | ✓ | ✓ | ✓ once installed | ✓ |
+| HEIC/HEIF | libvips with libheif and an HEVC decoder (libde265) | Depends on the distribution's libvips | Only with a libvips of your own that has an HEVC decoder | Depends on the Homebrew build | Depends on Debian's libvips |
+| Photo editing and photo export | libvips | ✓ | ✓ | ✓ once installed | ✓ |
 | Camera RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) | libvips with LibRaw | Cataloged; decoding unverified | Cataloged; decoding unverified | Cataloged; decoding unverified | Cataloged; decoding unverified |
 | Video metadata, poster frames | FFmpeg (`ffprobe`, `ffmpeg`) | ✓ | ✓ once installed | ✓ once installed | ✓ |
 | Video playback from the original | Browser or system WebView | WebKitGTK; converted preview when it fails | WebView2 | WKWebView | The visitor's browser |
@@ -127,7 +127,7 @@ previews.
 | Video export WebM (VP9, Opus) | FFmpeg with `libvpx-vp9`, `libopus` | Offered when available | Offered when available | Offered when available | Offered when available |
 | Video export WebM (AV1, Opus) | FFmpeg with `libsvtav1`, `libopus` | Offered when available | Offered when available | Offered when available | Offered when available |
 | Live Photo playback, Motion Photos | FFmpeg for the preview where needed | ✓ | ✓ once installed | ✓ once installed | ✓ |
-| Similar photos | libvips (for decoding) | ✓ | ✓ once installed | ✓ once installed | ✓ |
+| Similar photos | libvips (for decoding) | ✓ | ✓ | ✓ once installed | ✓ |
 
 The video export dialog names the formats the installed FFmpeg cannot make.
 The details panel names codecs it cannot decode. `imgstow-desktop --self-test

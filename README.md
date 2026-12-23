@@ -16,7 +16,7 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 > record what was verified.
 >
 > - **Use it:** [user manual](docs/manual/en.md) ([Deutsch](docs/manual/de.md)), and the [capability matrix](docs/manual/capabilities.md) per platform and operating model.
-> - **Install it:** packages for Linux, plus an early beta on Windows and macOS that is unsigned and asks you to install the media tools yourself ([install guide](docs/operations/desktop.md)). The server runs as a binary or Docker image ([server guide](docs/operations/server.md)).
+> - **Install it:** packages for Linux, plus an early beta on Windows and macOS that is unsigned; the Windows installer brings its media tools from 0.1.0-beta.3 on, on macOS you install them yourself ([install guide](docs/operations/desktop.md)). The server runs as a binary or Docker image ([server guide](docs/operations/server.md)).
 > - **Status:** the [release checklist](docs/release/checklist.md) and the [development program](docs/planning/development-program.md).
 
 ## What works today
