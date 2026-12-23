@@ -6,6 +6,8 @@
 Copies the licence files of every shipped component from its source archive
 to <package>/licences/<component>/ and writes <package>/components.json
 (name, version, licence, SHA-256 of the source) for scripts/notices.mjs.
+Removes the archives of build tools and of LLVM (only its C++ runtime is
+shipped, under a licence that asks for no source) from the sources.
 Fails for a source archive it does not know and for a component without a
 licence file, so that nothing is shipped unnoticed.
 """
@@ -14,7 +16,6 @@ import json
 import re
 import sys
 import tarfile
-import urllib.request
 from pathlib import Path
 
 # Source archive (lower case) -> component and licence.
@@ -37,6 +38,7 @@ SHIPPED = [
     (r"libvpx-", "libvpx", "BSD-3-Clause"),
     (r"libwebp-", "libwebp", "BSD-3-Clause"),
     (r"(mingw-w64|gendef)-", "MinGW-w64 runtime", "ZPL-2.1 AND MIT"),
+    (r"llvm-project-", "LLVM runtimes", "Apache-2.0 WITH LLVM-exception"),
     (r"mozjpeg-|mozilla-mozjpeg-", "MozJPEG", "IJG AND BSD-3-Clause AND Zlib"),
     (r"opus-", "Opus", "BSD-3-Clause"),
     (r"proxy-libintl-", "proxy-libintl", "LGPL-2.0-or-later"),
@@ -44,9 +46,8 @@ SHIPPED = [
     (r"vips-", "libvips", "LGPL-2.1-or-later"),
     (r"zlib-ng-", "zlib-ng", "Zlib"),
 ]
-# The C++ runtime of the pinned compiler image: libc++ and libunwind.
-LLVM = "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/LICENSE.TXT"
-LLVM_SHA256 = "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+# Tools of the build, of which nothing is shipped.
+BUILD_ONLY = re.compile(r"(ccache|cmake|libtool|llvm-mingw|meson|nasm|ninja|pkgconf)-")
 LICENCE = re.compile(r"(licen[cs]e|copying|copyright|notice|patents)[^/]*$", re.I)
 CODE = re.compile(r"\.(c|h|py|sh|in|cmake|cpp|m4|js)$", re.I)
 
@@ -70,6 +71,9 @@ def main() -> None:
     archives = sorted(p for p in sources.iterdir() if re.search(r"\.(tar\.\w+|tgz)$", p.name))
     components, problems = [], []
     for archive in archives:
+        if BUILD_ONLY.match(archive.name.lower()):
+            archive.unlink()
+            continue
         known = next((k for k in SHIPPED if re.match(k[0], archive.name.lower())), None)
         if known is None:
             problems.append(f"unknown source archive: {archive.name}")
@@ -82,22 +86,16 @@ def main() -> None:
         target.mkdir(parents=True, exist_ok=True)
         for file, text in files.items():
             (target / file).write_bytes(text)
-        version = re.sub(r"\.(tar\.\w+|tgz)$", "", archive.name).rsplit("-", 1)[-1].removeprefix("v")
+        version = re.sub(r"\.(tar\.\w+|tgz)$", "", archive.name).rsplit("-", 1)[-1].removesuffix(".src").removeprefix("v")
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         components.append({"name": name, "version": version, "license": licence, "sha256": digest})
-    if (package / "libc++.dll").exists():
-        text = urllib.request.urlopen(LLVM, timeout=60).read()
-        if hashlib.sha256(text).hexdigest() != LLVM_SHA256:
-            problems.append("the LLVM licence has changed")
-        target = package / "licences" / "LLVM-runtimes"
-        target.mkdir(parents=True, exist_ok=True)
-        (target / "LICENSE.TXT").write_bytes(text)
-        components.append({"name": "LLVM runtimes", "version": "", "license": "Apache-2.0 WITH LLVM-exception"})
-    else:
-        copyright_ = Path("/usr/share/doc/mingw-w64-common/copyright")
+        if name == "LLVM runtimes":
+            archive.unlink()
+    if not any(c["name"] == "MinGW-w64 runtime" for c in components):
+        # FFmpeg is built with the distribution's compiler.
         target = package / "licences" / "MinGW-w64-runtime"
         target.mkdir(parents=True, exist_ok=True)
-        (target / "copyright").write_bytes(copyright_.read_bytes())
+        (target / "copyright").write_bytes(Path("/usr/share/doc/mingw-w64-common/copyright").read_bytes())
         components.append({"name": "MinGW-w64 runtime", "version": "", "license": "ZPL-2.1 AND MIT"})
     (package / "components.json").write_text(json.dumps(components, indent=2) + "\n")
     print(json.dumps(components, indent=2))
