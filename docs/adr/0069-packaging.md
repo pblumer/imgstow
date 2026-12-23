@@ -73,3 +73,7 @@ There is no `latest`. The image carries `org.opencontainers.image.source`, so GH
 GitHub had no Apple silicon runner for hours while `v0.1.0-beta.2` was built, and without the DMG there is no draft. The job `macos-intel` now builds and smoke-tests the same universal DMG on `macos-15-intel`, but only when the job `macos` did not succeed. The draft needs one of the two.
 
 The smoke test runs the architecture of its runner: on the fallback the x86_64 half of the app is started and the arm64 half is only checked for presence. `gh workflow run release.yml -f intel_dmg=true` tests the fallback.
+
+## Update 2026-12-23: the same fallback for the macOS tests
+
+`ci.yml` also lost its macOS job to missing runners in most runs. Its job `macos-intel` now runs the same tests on `macos-15-intel`, but only when the job `macos` was cancelled, which is how GitHub ends a job that never got a runner. Failed tests end the job as failed and are not repeated on Intel, so the fallback cannot hide an error that only Apple silicon has. The run as a whole stays red in both cases; read the two jobs. `gh workflow run ci.yml -f intel_macos=true` tests the fallback.
