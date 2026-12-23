@@ -7,7 +7,7 @@ name: media tools for macOS
 on:
   workflow_call:
   push:
-    branches: [main, claude/macos-media-tools] # TEMPORARY: the branch
+    branches: [main]
     paths:
       - ".github/workflows/media-tools-macos.yml"
       - "packaging/macos/**"

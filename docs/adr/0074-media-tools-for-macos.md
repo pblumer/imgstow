@@ -24,3 +24,4 @@ On macOS people had to install libvips and FFmpeg with Homebrew before imgstow s
 - Updates of these libraries, security fixes included, are up to imgstow for macOS too.
 - iPhone photos and videos (HEIC, HEVC) have no preview without Homebrew's tools.
 - The tools are signed ad hoc like the app. Notarization would need each of them signed with a certificate.
+- An Intel runner builds both halves but can start only the Intel one. A release whose jobs all ran on the fallback has its Apple silicon tools checked for architecture, dependencies and signature, not run; the media tests or the DMG self-test must have passed on Apple silicon before it is published.
