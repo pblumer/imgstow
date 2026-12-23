@@ -123,7 +123,7 @@ previews.
 | Video metadata, poster frames | FFmpeg (`ffprobe`, `ffmpeg`) | ✓ | ✓ once installed | ✓ once installed | ✓ |
 | Video playback from the original | Browser or system WebView | WebKitGTK; converted preview when it fails | WebView2 | WKWebView | The visitor's browser |
 | Converted previews (for videos the browser cannot play) | FFmpeg with `libvpx-vp9` and `libopus` | ✓ when the distribution's FFmpeg has them | Depends on the FFmpeg build | Depends on the FFmpeg build | ✓ |
-| Video export MP4 (H.264, AAC) | FFmpeg with `libx264`, `aac` | Offered when available | Offered when available | Offered when available | Offered when available |
+| Video export MP4 (H.264, AAC) | FFmpeg with `libx264` (on Windows also `h264_mf`), `aac` | Offered when available | Offered when available | Offered when available | Offered when available |
 | Video export WebM (VP9, Opus) | FFmpeg with `libvpx-vp9`, `libopus` | Offered when available | Offered when available | Offered when available | Offered when available |
 | Video export WebM (AV1, Opus) | FFmpeg with `libsvtav1`, `libopus` | Offered when available | Offered when available | Offered when available | Offered when available |
 | Live Photo playback, Motion Photos | FFmpeg for the preview where needed | ✓ | ✓ once installed | ✓ once installed | ✓ |

@@ -211,6 +211,17 @@ jobs:
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast
+      # MP4 export with the encoder of Windows, as an FFmpeg without x264 does
+      # it (ADR 0072). After the tests, so that they still run without tools.
+      - name: MP4 export with Media Foundation
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          IMGSTOW_REQUIRE_MEDIA_FOUNDATION: "1"
+        run: |
+          choco install ffmpeg --yes --no-progress
+          ffmpeg -hide_banner -encoders | grep h264_mf
+          cargo test --locked -p imgstow-media --lib media_foundation -- --nocapture
 
   docker:
     # Server image (DEP-02, ADR 0058): built natively on x86_64 and ARM64 and

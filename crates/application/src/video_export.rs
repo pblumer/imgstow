@@ -43,12 +43,25 @@ impl VideoFormat {
             Self::WebmVp9 | Self::WebmAv1 => "webm",
         }
     }
-    /// FFmpeg encoders: video, audio.
-    pub fn encoders(self) -> (&'static str, &'static str) {
+    /// FFmpeg video encoders that can make it, the preferred one first. An
+    /// LGPL FFmpeg has no x264; on Windows the system's encoder takes its
+    /// place (Media Foundation, ADR 0072).
+    pub fn video_encoders(self) -> &'static [&'static str] {
         match self {
-            Self::Mp4H264 => ("libx264", "aac"),
-            Self::WebmVp9 => ("libvpx-vp9", "libopus"),
-            Self::WebmAv1 => ("libsvtav1", "libopus"),
+            Self::Mp4H264 => &["libx264", "h264_mf"],
+            Self::WebmVp9 => &["libvpx-vp9"],
+            Self::WebmAv1 => &["libsvtav1"],
+        }
+    }
+    /// The video encoder to use, given the encoders FFmpeg has.
+    pub fn choose_video_encoder(self, encoders: &BTreeSet<String>) -> Option<&'static str> {
+        self.video_encoders().iter().copied().find(|e| encoders.contains(*e))
+    }
+    /// FFmpeg audio encoder.
+    pub fn audio_encoder(self) -> &'static str {
+        match self {
+            Self::Mp4H264 => "aac",
+            Self::WebmVp9 | Self::WebmAv1 => "libopus",
         }
     }
     /// Codec names ffprobe reports for the result: video, audio.
@@ -131,12 +144,15 @@ pub fn video_format_options(encoders: Option<&BTreeSet<String>>) -> Vec<VideoFor
     VideoFormat::ALL
         .into_iter()
         .map(|format| {
-            let (video, audio) = format.encoders();
-            let missing: Vec<String> = [video, audio]
-                .into_iter()
-                .filter(|e| !encoders.is_some_and(|set| set.contains(*e)))
-                .map(str::to_owned)
-                .collect();
+            let mut missing: Vec<String> = Vec::new();
+            if encoders.and_then(|set| format.choose_video_encoder(set)).is_none() {
+                // Any of them would do; the preferred one is named.
+                missing.extend(format.video_encoders().first().map(|e| (*e).to_owned()));
+            }
+            let audio = format.audio_encoder();
+            if !encoders.is_some_and(|set| set.contains(audio)) {
+                missing.push(audio.to_owned());
+            }
             let (video_codec, audio_codec) = format.codecs();
             VideoFormatOption {
                 format,
@@ -519,6 +535,20 @@ mod tests {
         let h264 = options.iter().find(|o| o.format == VideoFormat::Mp4H264).unwrap();
         assert_eq!(h264.missing_encoders, ["libx264"]);
         assert!(video_format_options(None).iter().all(|o| !o.available));
+    }
+
+    #[test]
+    fn mp4_falls_back_to_the_encoder_of_the_system() {
+        let mp4 = |names: &[&str]| {
+            let options = video_format_options(Some(&set(names)));
+            options.into_iter().find(|o| o.format == VideoFormat::Mp4H264).unwrap()
+        };
+        assert!(mp4(&["h264_mf", "aac"]).available);
+        assert_eq!(mp4(&["h264_mf"]).missing_encoders, ["aac"]);
+        let choose = |names: &[&str]| VideoFormat::Mp4H264.choose_video_encoder(&set(names));
+        assert_eq!(choose(&["h264_mf"]), Some("h264_mf"));
+        assert_eq!(choose(&["h264_mf", "libx264"]), Some("libx264"), "x264 is preferred");
+        assert_eq!(choose(&["libvpx-vp9"]), None);
     }
 
     #[test]
