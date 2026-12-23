@@ -7,6 +7,11 @@ on:
     branches: [main, "claude/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      intel_macos:
+        description: "Run the macOS tests on the Intel fallback runner (tests the fallback)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -194,15 +199,11 @@ jobs:
           path: ${{ runner.temp }}/failure.png
           if-no-files-found: ignore
 
-  portable:
-    # Builds and tests the core on the other desktop platforms. Media tools are not
-    # installed there yet, so tool-dependent tests skip with a notice.
-    name: rust on ${{ matrix.os }} (tests without media tools)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+  windows:
+    # Builds and tests the core on Windows. Media tools are not installed for
+    # these tests, so tool-dependent tests skip with a notice.
+    name: rust on windows-2025 (tests without media tools)
+    runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,7 +215,6 @@ jobs:
       # MP4 export with the encoder of Windows, as an FFmpeg without x264 does
       # it (ADR 0072). After the tests, so that they still run without tools.
       - name: MP4 export with Media Foundation
-        if: runner.os == 'Windows'
         shell: bash
         env:
           IMGSTOW_REQUIRE_MEDIA_FOUNDATION: "1"
@@ -222,6 +222,32 @@ jobs:
           choco install ffmpeg --yes --no-progress
           ffmpeg -hide_banner -encoders | grep h264_mf
           cargo test --locked -p imgstow-media --lib media_foundation -- --nocapture
+
+  macos:
+    # The same on Apple silicon, also without media tools.
+    name: rust on macos-15 (tests without media tools)
+    if: ${{ !inputs.intel_macos }}
+    runs-on: macos-15
+    steps: &macos-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked --no-fail-fast
+
+  macos-intel:
+    # Fallback: GitHub often has no Apple silicon runner ("not acquired by
+    # Runner"), which ends the job above as cancelled. Failed tests end it as
+    # failed: those are never repeated here, so an Intel run cannot hide them.
+    # The run as a whole stays red either way; this job says whether the tests
+    # pass on macOS.
+    name: rust on macos-15-intel (fallback without an Apple silicon runner)
+    needs: macos
+    if: ${{ !cancelled() && (needs.macos.result == 'cancelled' || inputs.intel_macos) }}
+    runs-on: macos-15-intel
+    steps: *macos-steps
 
   docker:
     # Server image (DEP-02, ADR 0058): built natively on x86_64 and ARM64 and

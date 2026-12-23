@@ -22,7 +22,7 @@ Every item must be done, or explicitly blocked with a reason, before `v0.1.0-bet
 | Windows MSI and macOS DMG (universal), unsigned, early beta: media tools installed by the user (winget, Homebrew) | Done | Jobs `windows` and `macos`: installed or mounted, self-test; `docs/operations/desktop.md` |
 | Every artefact installed and smoke-tested in CI | Done | `release.yml` on every packaging change and on the tag |
 | Signing and notarization | Blocked: no certificates; signing needs the owner's separate approval | Release notes say so |
-| Media tools bundled (own LGPL builds) | Blocked: owner decision 2026-12-22, after the beta (LEG-02) | ADR 0068 |
+| Media tools bundled (own LGPL builds) | Windows: Done since 0.1.0-beta.3. macOS: Open, planned next (LEG-02) | ADR 0073; `media-tools.yml` |
 
 ## Documentation
 
