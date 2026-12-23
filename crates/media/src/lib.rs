@@ -727,11 +727,14 @@ impl ThumbnailRenderer for MediaRenderer {
         cancel: &CancellationToken,
     ) -> AppResult<()> {
         let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 8));
+        // The request was checked against the encoders FFmpeg has; when they
+        // are unknown, FFmpeg itself says what it lacks.
+        let format = job.encoding.format;
         let encoder = self
             .encoders
             .as_ref()
-            .and_then(|set| job.encoding.format.choose_video_encoder(set))
-            .ok_or_else(|| AppError::Unavailable("the installed FFmpeg cannot make this format".into()))?;
+            .and_then(|set| format.choose_video_encoder(set))
+            .unwrap_or(format.video_encoders()[0]);
         let args = Self::export_args(file, job, encoder, output, threads);
         let clip = job.clip_ms();
         let limit = self.capped(export_time_limit(clip));
