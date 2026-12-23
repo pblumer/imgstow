@@ -85,7 +85,10 @@ for a in "${archs[@]}"; do
   meson_install static -Dtests=disabled
 
   unpack libaom-3.15.3.tar.gz aom
-  cmake_install -DBUILD_SHARED_LIBS=OFF -DENABLE_DOCS=0 -DENABLE_TESTS=0 -DENABLE_TESTDATA=0 -DENABLE_TOOLS=0 \
+  # It does not compile for CMAKE_OSX_ARCHITECTURES alone; its own toolchain
+  # files pass -arch as well.
+  cmake_install -DCMAKE_C_FLAGS="$flags -arch $arch" -DCMAKE_CXX_FLAGS="$flags -arch $arch" \
+    -DCMAKE_ASM_FLAGS="-arch $arch" -DBUILD_SHARED_LIBS=OFF -DENABLE_DOCS=0 -DENABLE_TESTS=0 -DENABLE_TESTDATA=0 -DENABLE_TOOLS=0 \
     -DENABLE_EXAMPLES=0 -DCONFIG_PIC=1 -DENABLE_NASM=1 -DCONFIG_WEBM_IO=0
 
   unpack libheif-1.23.7.tar.gz libheif
