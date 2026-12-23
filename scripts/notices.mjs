@@ -5,6 +5,7 @@
 //
 //   node scripts/notices.mjs <imgstow-server|imgstow-desktop> <out-dir>
 //        [--target <rust target triple>] [--name <artefact name>]
+//        [--media-tools <folder>[,<folder>]]  (packages of packaging/windows, ADR 0073)
 //        [--debian-packages <file of `dpkg-query -W -f '${Package}\t${Version}\t${source:Package}\n'`>]
 //
 // Writes <out-dir>/THIRD-PARTY-NOTICES.txt (every licence text, identical
@@ -40,6 +41,7 @@ const option = (name) => {
 };
 const target = option('--target');
 const debianFile = option('--debian-packages');
+const toolFolders = option('--media-tools')?.split(',') ?? [];
 
 const workspace = readFileSync(join(root, 'Cargo.toml'), 'utf8');
 const version = workspace.match(/\[workspace\.package\][^[]*?\nversion = "([^"]+)"/)[1];
@@ -192,6 +194,20 @@ const debian = debianFile
       })
   : [];
 
+// ----- Bundled media tools (Windows) ---------------------------------------------
+
+// packaging/windows/collect.py wrote what is in them and their licences.
+const tools = toolFolders.flatMap((folder) =>
+  JSON.parse(readFileSync(join(root, folder, 'components.json'), 'utf8')).map((c) => {
+    const dir = join(root, folder, 'licences', c.name.replaceAll(' ', '-'));
+    const files = readdirSync(dir)
+      .sort()
+      .map((f) => ({ file: f, text: readFileSync(join(dir, f), 'utf8') }));
+    if (files.length === 0) throw new Error(`no licence file of ${c.name} in ${dir}`);
+    return { ...c, files };
+  }),
+);
+
 // ----- Notices ----------------------------------------------------------------------
 
 const groups = new Map(); // text hash -> { text, owners: [] }
@@ -214,6 +230,7 @@ for (const c of rust) {
   }
 }
 for (const w of web) add(`${w.name} ${w.version} (npm)`, w.files);
+for (const t of tools) add(`${t.name} ${t.version}`.trim(), t.files);
 
 const rule = '='.repeat(78);
 let notices = `Third-party software in ${name}
@@ -226,7 +243,9 @@ https://github.com/pblumer/imgstow
 This file lists the third-party components built into ${pkg}${target ? ` for ${target}` : ''}
 and the licence texts they ship. Identical texts are given once, with every
 component that ships them.${
-  pkg === 'imgstow-desktop' || debian.length === 0
+  tools.length > 0
+    ? `\n\nThe media tools libvips and FFmpeg in the folder "tools" are separate programs\nunder the GNU Lesser General Public License; FFmpeg is LGPL 2.1 or later, built\nwithout its GPL parts. Their libraries are separate DLLs and may be replaced.\nThe sources they were built from are attached to the same release:\nhttps://github.com/pblumer/imgstow/releases/tag/v${version}`
+    : pkg === 'imgstow-desktop' || debian.length === 0
     ? '\n\nThe media tools libvips and FFmpeg are not part of this program: they are\ninstalled separately and keep their own licences.'
     : ''
 }
@@ -236,6 +255,10 @@ Components (${rust.length} Rust crates, ${web.length} web packages${debian.lengt
 `;
 for (const c of rust) notices += `  ${c.crate} ${c.version}  ${spdx(c.license) || '(see licence text)'}\n`;
 for (const w of web) notices += `  ${w.name} ${w.version} (npm)  ${w.license}\n`;
+if (tools.length > 0) {
+  notices += '\nMedia tools and their libraries:\n\n';
+  for (const t of tools) notices += `  ${`${t.name} ${t.version}`.trim()}  ${t.license}\n`;
+}
 if (debian.length > 0) {
   notices += `\nDebian packages of the image; their licences and copyrights are in\n/usr/share/doc/<package>/copyright inside the image, their sources at\nhttps://sources.debian.org:\n\n`;
   for (const d of debian) notices += `  ${d.name} ${d.version}\n`;
@@ -280,6 +303,20 @@ const components = [
       ? { hashes: [{ alg: 'SHA-512', content: Buffer.from(w.integrity.slice(7), 'base64').toString('hex') }] }
       : {}),
   })),
+  ...tools.map((t) => {
+    const id = t.name.toLowerCase().replaceAll(' ', '-');
+    const ref = t.version ? purl('generic', id, t.version) : `pkg:generic/${id}`;
+    return {
+      type: 'library',
+      'bom-ref': ref,
+      name: t.name,
+      ...(t.version ? { version: t.version } : {}),
+      purl: ref,
+      // Names such as "libtiff" and "IJG" are SPDX identifiers too.
+      licenses: licenses(t.license),
+      ...(t.sha256 ? { hashes: [{ alg: 'SHA-256', content: t.sha256 }] } : {}),
+    };
+  }),
   ...debian.map((d) => ({
     type: 'library',
     'bom-ref': purl('deb', `debian/${d.name}`, d.version),
@@ -319,6 +356,6 @@ mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'THIRD-PARTY-NOTICES.txt'), notices);
 writeFileSync(join(out, `${name}.cdx.json`), JSON.stringify(bom, null, 2) + '\n');
 console.log(
-  `${name}: ${rust.length} crates, ${web.length} web packages${debian.length ? `, ${debian.length} Debian packages` : ''}; ` +
+  `${name}: ${rust.length} crates, ${web.length} web packages${tools.length ? `, ${tools.length} media tool components` : ''}${debian.length ? `, ${debian.length} Debian packages` : ''}; ` +
     `${groups.size} licence texts, ${without.length} crates without one`,
 );

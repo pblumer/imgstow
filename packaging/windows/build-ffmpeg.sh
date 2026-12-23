@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Cross-compiles FFmpeg for Windows x86_64 on Debian or Ubuntu (ADR 0073):
 #   packaging/windows/build-ffmpeg.sh <output folder>
+# Writes ffmpeg-windows-x64.zip (programs, DLLs, licences, components.json)
+# and ffmpeg-windows-x64-sources.tar (the sources it was built from).
 # Needs: gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix cmake meson
 #        nasm make pkg-config git curl zip
 # LGPL only: neither --enable-gpl, --enable-version3 nor --enable-nonfree.
@@ -16,6 +18,7 @@ dav1d=1.5.5   dav1d_sha=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a39
 svtav1=4.3.0  svtav1_commit=e3d63405f9ba8219913a7276c2c47d10e5d022fe
 
 out=$(realpath -m "${1:?usage: build-ffmpeg.sh <output folder>}")
+here=$(dirname "$(realpath "$0")")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 host=x86_64-w64-mingw32
@@ -97,19 +100,17 @@ make -j"$jobs"
 make install
 
 package=$work/ffmpeg-windows-x64
-mkdir -p "$package/licences"
+mkdir -p "$package" "$work/sources"
 cp "$work"/install/bin/{ffmpeg,ffprobe}.exe "$work"/install/bin/*.dll "$package/"
 $STRIP --strip-unneeded "$package"/*.exe "$package"/*.dll
-cp COPYING.LGPLv2.1 "$package/licences/FFmpeg.txt"
-cp "$work/libvpx-$libvpx/LICENSE" "$package/licences/libvpx.txt"
-cp "$work/opus-$opus/COPYING" "$package/licences/opus.txt"
-cp "$work/dav1d-$dav1d/COPYING" "$package/licences/dav1d.txt"
-cp "$work/svt-av1/LICENSE.md" "$package/licences/SVT-AV1.txt"
-cp "$work/svt-av1/PATENTS.md" "$package/licences/SVT-AV1-patents.txt"
-cp /usr/share/doc/mingw-w64-common/copyright "$package/licences/mingw-w64-winpthreads.txt"
-cat > "$package/versions.json" <<JSON
-{"ffmpeg": "$ffmpeg", "libvpx": "$libvpx", "opus": "$opus", "dav1d": "$dav1d", "svt-av1": "$svtav1"}
-JSON
+cd "$work"
+mv ffmpeg.tar.xz "sources/ffmpeg-$ffmpeg.tar.xz"
+mv libvpx.tar.gz "sources/libvpx-$libvpx.tar.gz"
+mv opus.tar.gz "sources/opus-$opus.tar.gz"
+mv dav1d.tar.xz "sources/dav1d-$dav1d.tar.xz"
+git -C svt-av1 archive --prefix="SVT-AV1-$svtav1/" -o "$work/sources/SVT-AV1-$svtav1.tar.gz" HEAD
+cp "$here/build-ffmpeg.sh" sources/
+python3 "$here/collect.py" sources "$package"
 # Nothing but Windows' own DLLs may be missing from the folder.
 for file in "$package"/*.exe "$package"/*.dll; do
   $host-objdump -p "$file" | sed -n 's/.*DLL Name: //p'
@@ -123,4 +124,5 @@ while read -r dll; do
 done < "$work/imports"
 rm -f "$out/ffmpeg-windows-x64.zip"
 (cd "$work" && zip -qr "$out/ffmpeg-windows-x64.zip" ffmpeg-windows-x64)
+tar -cf "$out/ffmpeg-windows-x64-sources.tar" -C sources .
 ls -l "$out"

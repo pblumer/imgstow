@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - ".github/workflows/media-tools.yml"
       - "packaging/**"
       - "scripts/version.mjs"
       - "apps/desktop/**"
@@ -199,10 +200,14 @@ jobs:
             dist/*.cdx.json
           if-no-files-found: error
 
+  media-tools:
+    name: media tools
+    uses: ./.github/workflows/media-tools.yml
+
   windows:
-    # Early beta: unsigned, media tools installed by the user (winget).
+    # Early beta: unsigned; brings its own LGPL media tools (ADR 0073).
     name: desktop MSI (Windows x86_64, unsigned)
-    needs: version
+    needs: [version, media-tools]
     runs-on: windows-2025
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -216,14 +221,23 @@ jobs:
       - name: Install the pinned Rust toolchain (rust-toolchain.toml)
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: target/media-tools
+          pattern: "*-windows-x64"
+          merge-multiple: true
       - name: Build (MSI version mapped, ADR 0069)
         shell: bash
         run: |
+          (cd target/media-tools && for z in *.zip; do 7z x -y "$z" > /dev/null; done)
+          mkdir -p target/tools
+          cp target/media-tools/{vips,ffmpeg}-windows-x64/*.{exe,dll} target/tools/
           (cd apps/web && npm ci && npm run build)
-          node scripts/notices.mjs imgstow-desktop target/notices --target x86_64-pc-windows-msvc --name "imgstow-desktop-$VERSION-windows-x64"
-          node packaging/tauri-release.mjs "$RUNNER_TEMP/release.json" --msi
+          node scripts/notices.mjs imgstow-desktop target/notices --target x86_64-pc-windows-msvc --name "imgstow-desktop-$VERSION-windows-x64" \
+            --media-tools target/media-tools/vips-windows-x64,target/media-tools/ffmpeg-windows-x64
+          node packaging/tauri-release.mjs "$RUNNER_TEMP/release.json" --msi --tools target/tools
           cd apps/desktop && npx --yes "$TAURI_CLI" build --bundles msi --config "$RUNNER_TEMP/release.json"
-      - name: Install and smoke test (without media tools)
+      - name: Install and smoke test (with its own media tools)
         shell: pwsh
         run: |
           $msi = (Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1).FullName
@@ -232,7 +246,8 @@ jobs:
           $exe = (Get-ChildItem "$env:ProgramFiles\imgstow" -Filter *.exe -Recurse | Where-Object { $_.Name -notlike 'uninstall*' } | Select-Object -First 1).FullName
           Write-Output "installed: $exe"
           if (-not (Get-ChildItem "$env:ProgramFiles\imgstow" -Filter THIRD-PARTY-NOTICES.txt -Recurse)) { Write-Output "notices missing"; exit 1 }
-          bash packaging/smoke-desktop.sh "$exe" "$env:VERSION" none
+          bash packaging/smoke-desktop.sh "$exe" "$env:VERSION" tools
+          if (-not (Test-Path "$env:ProgramFiles\imgstow\tools\vipsthumbnail.exe")) { Write-Output "tools are not beside the program"; exit 1 }
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -408,6 +423,11 @@ jobs:
       - name: Collect the artefacts
         run: |
           gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir artefacts
+          # The media tools are in the MSI; the release has their sources (LGPL).
+          rm -r artefacts/{vips,ffmpeg}-windows-x64
+          for tool in vips ffmpeg; do
+            mv "artefacts/$tool-windows-x64-sources/$tool-windows-x64-sources.tar" "artefacts/imgstow-$VERSION-windows-$tool-sources.tar"
+          done
           mkdir dist && find artefacts -type f -exec mv {} dist/ \;
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
       - name: Draft the pre-release

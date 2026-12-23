@@ -248,7 +248,7 @@ async fn converted_previews_are_vp9_webm_and_can_be_cancelled() {
             .arg(&out)
             .output()
             .unwrap();
-        let text = String::from_utf8_lossy(&probe.stdout).into_owned();
+        let text = String::from_utf8_lossy(&probe.stdout).replace("\r\n", "\n");
         let mut expected = format!("vp9,{},{}\n", size.0, size.1);
         if let Some(a) = audio {
             expected.push_str(&format!("{a}\n"));
