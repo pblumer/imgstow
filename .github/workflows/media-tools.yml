@@ -98,4 +98,5 @@ jobs:
         env:
           IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
           IMGSTOW_REQUIRE_MEDIA_FOUNDATION: "1"
+          IMGSTOW_TOOLS_WITHOUT_HEVC: "1"
         run: cargo test --locked --no-fail-fast -p imgstow-media -p imgstow-metadata

@@ -24,13 +24,13 @@ cd "$work"
 sed -i "s#^image=\"ghcr.io/libvips/build-win64-mxe:latest\"#image=\"$base\"#" build.sh
 grep -qF "image=\"$base\"" build.sh
 
-# LibRaw, which the project builds only for its "all" variant (that one has
+# PPM, which imgstow uses between the steps of an edit, and LibRaw, which the project builds only for its "all" variant (that one has
 # GPL components).
 web=build/plugins/web-deps
-sed -i '/-Draw=disabled/d' $web/overrides.mk
+sed -i '/-Draw=disabled/d; /-Dppm=false/d' $web/overrides.mk
 sed -i 's/^\$(PKG)_DEPS     := \$(vips_DEPS)$/& libraw/' $web/vips-web.mk
 sed -i '/"proxy-libintl"/a\     printf '"'"'  "raw": "$(libraw_VERSION)",\\n'"'"'; \\' $web/vips-web.mk
-if grep -q 'raw=disabled' $web/overrides.mk; then exit 1; fi
+if grep -qE 'raw=disabled|ppm=false' $web/overrides.mk; then exit 1; fi
 grep -q '(vips_DEPS) libraw$' $web/vips-web.mk
 grep -q '"raw"' $web/vips-web.mk
 
