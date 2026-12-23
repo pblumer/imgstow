@@ -125,7 +125,7 @@ for a in "${archs[@]}"; do
     --enable-jpeg --enable-zlib --enable-lcms
 
   # macOS has libc++ only.
-  sed -i '' 's/-lstdc++/-lc++/g' "$prefix"/lib/pkgconfig/*.pc
+  find "$prefix/lib/pkgconfig" -type f -name '*.pc' -exec sed -i '' 's/-lstdc++/-lc++/g' {} +
 
   unpack vips-8.19.0.tar.xz vips
   meson_install shared -Dauto_features=enabled -Dexamples=false -Dman=false -Dpo=false -Dtests=false \
