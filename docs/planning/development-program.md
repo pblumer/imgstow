@@ -51,7 +51,7 @@ Order chosen by risk and dependency:
 
 1. DONE (partly) — exclusive lock per data directory; new data directories `0700`
    (desktop app data dir always); Windows UNC paths refused; desktop shows start
-   errors in a dialog (CAT-07). macOS/mapped-drive detection open (see CAT-07).
+   errors in a dialog (CAT-07). macOS volumes and mapped drives since ADR 0075.
 2. DONE — job events via SSE instead of polling (API-02); scan history view
    (LIB-02.3, job part).
 3. DONE — timeline grouping by year/month/day, newest/oldest, photo/video filter,
@@ -695,7 +695,7 @@ Order:
 | CAT-04 | ER diagram and migration strategy; catalog authoritative; no large BLOBs; derivatives disposable | M0 | docs + migrations | Implemented |
 | CAT-05 | Durable intent/journal protocol (staging, verify, commit, recovery, cleanup) for storage writes | M1 | crash-injection tests | Implemented for imports (per-file journal, recovery at start; crash tests for every state); deletes in managed storage follow with their own journal steps |
 | CAT-06 | Optimistic concurrency for assets, albums, edit revisions; visible conflicts | M1 | conflict tests | Implemented (asset marks, tags, albums and edit revisions; ADR 0012, 0013, 0034) |
-| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | In Progress: exclusive data-dir lock, network-FS refusal (Linux; Windows UNC paths), `VACUUM INTO`, integrity check verified. Open: mapped drive letters (Windows) and macOS network mounts need OS calls through FFI, which `unsafe_code = "forbid"` excludes; options: a safe wrapper crate (e.g. `nix::sys::statfs` on macOS) or a small audited FFI module with an ADR Moved after M2 with the owner's agreement (FFI decision). |
+| CAT-07 | Catalog safety: local FS only, consistent snapshot backup, integrity check, single writer process | M0–M1 | catalog tests | Verified: exclusive data-dir lock, `VACUUM INTO`, integrity check, network-FS refusal on Linux, macOS and Windows (ADR 0075; real shares in CI on macOS and Windows) |
 
 ### Library (§6)
 

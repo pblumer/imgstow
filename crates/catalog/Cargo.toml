@@ -23,6 +23,10 @@ rand.workspace = true
 hex.workspace = true
 tokio.workspace = true
 
+# Whether a volume is local (fsguard).
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

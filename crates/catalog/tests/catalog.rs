@@ -70,6 +70,25 @@ mod sqlite {
         assert!(reopened.integrity_check().await.unwrap().is_empty());
         drop(first);
     }
+
+    /// Needs a mounted network share, which only CI has (macOS over NFS,
+    /// Windows over a mapped drive): `IMGSTOW_TEST_NETWORK_DIR` names a
+    /// writable folder on it.
+    #[tokio::test]
+    async fn a_data_folder_on_a_network_share_is_refused() {
+        let Some(share) = std::env::var_os("IMGSTOW_TEST_NETWORK_DIR") else {
+            eprintln!("skipped: IMGSTOW_TEST_NETWORK_DIR is not set");
+            return;
+        };
+        let dir = std::path::Path::new(&share).join("catalog");
+        let opened = Catalog::open(&dir).await;
+        assert!(
+            matches!(&opened, Err(AppError::Unsupported(m)) if m.contains("network file system")),
+            "{opened:?}"
+        );
+        eprintln!("{}", opened.unwrap_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing was written");
+    }
 }
 
 mod postgres {
