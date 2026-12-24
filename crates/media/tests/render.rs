@@ -826,3 +826,96 @@ async fn perceptual_hashes_tell_variants_from_other_pictures() {
         .unwrap_err();
     assert!(matches!(err, AppError::Unsupported(_)), "{err}");
 }
+
+/// Photos of phones are often stored in Display P3. Thumbnails carry no
+/// profile, so their colours must be sRGB (ADR 0076).
+#[tokio::test]
+async fn wide_gamut_photos_keep_their_colours() {
+    if !have("vipsthumbnail") || !have("vips") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let vips = |args: &[&str]| {
+        let out = Command::new("vips").args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    vips(&["black", &path("black.v"), "64", "48", "--bands", "3"]);
+    vips(&[
+        "linear",
+        &path("black.v"),
+        &path("red.v"),
+        "0 0 0",
+        "230 60 40",
+        "--uchar",
+    ]);
+    vips(&["copy", &path("red.v"), &path("srgb.v"), "--interpretation", "srgb"]);
+    let p3 = path("p3.jpg");
+    let target = format!("{p3}[Q=100]");
+    vips(&[
+        "icc_transform",
+        &path("srgb.v"),
+        &target,
+        "p3",
+        "--input-profile",
+        "srgb",
+    ]);
+    let near = |a: &[f64], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 4.0);
+    let stored = pixel(Path::new(&p3), 30, 20);
+    assert!(!near(&stored, [230.0, 60.0, 40.0]), "stored as P3: {stored:?}");
+
+    let out = dir.path().join("thumb.jpg");
+    let renderer = MediaRenderer::detect(RenderTools::discover(None)).await;
+    renderer
+        .render(Path::new(&p3), MediaFormat::Jpeg, 32, &out)
+        .await
+        .unwrap();
+    let shown = pixel(&out, 15, 10);
+    assert!(near(&shown, [230.0, 60.0, 40.0]), "{shown:?}");
+}
+
+/// A real RAW file per format (`scripts/fetch-raw-samples.sh`): upright, whole
+/// and as bright as the camera's own preview, roughly. Needs a libvips with
+/// LibRaw (8.19), as in the installers and on Arch Linux.
+#[tokio::test]
+async fn real_raw_photos_are_upright_and_well_exposed() {
+    let Some(dir) = std::env::var_os("IMGSTOW_RAW_SAMPLES").map(PathBuf::from) else {
+        eprintln!("skipped: IMGSTOW_RAW_SAMPLES is not set");
+        return;
+    };
+    let out = tempfile::tempdir().unwrap();
+    let renderer = MediaRenderer::detect(RenderTools::discover(None)).await;
+    let mut wrong = Vec::new();
+    for (name, (width, height)) in [
+        ("canon_350d.cr2", (3, 2)),
+        ("canon_eosr_craw.cr3", (3, 2)),
+        ("fuji_xt1.raf", (3, 2)),
+        ("iphone12pro.dng", (3, 4)),
+        ("nikon_d40.nef", (3, 2)),
+        ("olympus_c5050z.orf", (3, 4)),
+        ("panasonic_gf1.rw2", (16, 9)),
+        ("sony_nex3.arw", (3, 2)),
+    ] {
+        let source = dir.join(name);
+        let format = MediaFormat::from_file_name(name).unwrap();
+        let before = digest(&source);
+        for edge in [320, 2048] {
+            let file = out.path().join(format!("{name}-{edge}.jpg"));
+            renderer.render(&source, format, edge, &file).await.unwrap();
+            let (w, h) = dimensions(&file);
+            assert_eq!(w.max(h), edge, "{name}");
+            let ratio = f64::from(w * height) / f64::from(h * width);
+            assert!((ratio - 1.0).abs() < 0.02, "{name}: {w} x {h}");
+            let average = Command::new("vips").arg("avg").arg(&file).output().unwrap();
+            let average: f64 = String::from_utf8_lossy(&average.stdout).trim().parse().unwrap();
+            eprintln!("{name} {edge}: {w} x {h}, average {average:.0}");
+            wrong.extend((!(40.0..=200.0).contains(&average)).then(|| format!("{name} {edge}: {average:.0}")));
+        }
+        assert_eq!(digest(&source), before, "{name} is unchanged");
+    }
+    assert!(wrong.is_empty(), "too dark or too bright: {wrong:?}");
+}

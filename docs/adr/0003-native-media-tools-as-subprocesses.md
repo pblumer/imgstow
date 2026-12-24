@@ -43,4 +43,4 @@ Use the command-line tools of these libraries through a small, shared subprocess
 - Packaging must ship or require the tools; which builds may be redistributed is open
   (see the license inventory: the Arch FFmpeg build is GPL-3.0).
 - RAW support through libvips' `dcrawload` is implemented but not verified (no licensed
-  RAW sample yet); no RAW support is claimed.
+  RAW sample yet); no RAW support is claimed. *Update 2026-12-24: tested, see ADR 0076.*

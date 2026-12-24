@@ -5,7 +5,7 @@
 use crate::error::{AppError, AppResult};
 use crate::model::{DerivativeRecord, DerivativeStatus};
 use crate::service::App;
-use imgstow_domain::{AssetId, EditRecipe, LibraryId};
+use imgstow_domain::{AssetId, EditRecipe, LibraryId, MediaFormat, MediaKind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
@@ -25,7 +25,16 @@ const TOUCH_AFTER: Duration = Duration::from_secs(3600);
 const EVICT_TO_PERCENT: u64 = 90;
 
 impl App {
-    fn thumbnail_path(&self, library: LibraryId, sha256: &str, edge: u32) -> PathBuf {
+    /// `c2`: photos are converted to sRGB since ADR 0076. Older files without
+    /// it have wrong colours, or are too dark for RAW, and are rendered again.
+    fn thumbnail_path(&self, library: LibraryId, sha256: &str, format: MediaFormat, edge: u32) -> PathBuf {
+        if format.kind() == MediaKind::Video {
+            return self.outdated_thumbnail_path(library, sha256, edge);
+        }
+        self.cache_file(library, sha256, &format!("{sha256}-{edge}-c2.jpg"))
+    }
+
+    fn outdated_thumbnail_path(&self, library: LibraryId, sha256: &str, edge: u32) -> PathBuf {
         self.cache_file(library, sha256, &format!("{sha256}-{edge}.jpg"))
     }
 
@@ -136,17 +145,19 @@ impl App {
     }
 
     async fn derivative(&self, asset: AssetId, edge: u32) -> AppResult<PathBuf> {
+        let mut outdated = None;
         if let Some(original) = self.readable(asset).await?
             && original.sha256.len() >= 2
             && original.sha256.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            let cached = self.thumbnail_path(original.library, &original.sha256, edge);
+            let cached = self.thumbnail_path(original.library, &original.sha256, original.format, edge);
             if tokio::fs::try_exists(&cached).await.unwrap_or(false) {
                 self.inner.metrics.thumbnail_hits.fetch_add(1, Ordering::Relaxed);
                 let path = cached.clone();
                 tokio::task::spawn_blocking(move || touch(&path));
                 return Ok(cached);
             }
+            outdated = Some(self.outdated_thumbnail_path(original.library, &original.sha256, edge));
         }
         let permit = self
             .inner
@@ -155,7 +166,14 @@ impl App {
             .acquire_owned()
             .await
             .map_err(AppError::internal)?;
-        self.render_thumbnail_with_permit(asset, edge, permit).await
+        let rendered = self.render_thumbnail_with_permit(asset, edge, permit).await;
+        // The original cannot be read right now: better the old one than none.
+        if let (Err(AppError::Unavailable(_)), Some(outdated)) = (&rendered, outdated)
+            && tokio::fs::try_exists(&outdated).await.unwrap_or(false)
+        {
+            return Ok(outdated);
+        }
+        rendered
     }
 
     pub(crate) async fn render_thumbnail_with_permit(
@@ -170,7 +188,7 @@ impl App {
         if sha256.len() < 2 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(AppError::internal("catalog contains an invalid content hash"));
         }
-        let output = self.thumbnail_path(original.library, &sha256, edge);
+        let output = self.thumbnail_path(original.library, &sha256, format, edge);
         if tokio::fs::try_exists(&output).await.unwrap_or(false) {
             // Rendered by another request while this one waited for a slot.
             return Ok(output);
@@ -207,6 +225,10 @@ impl App {
         match result {
             Ok(()) => {
                 tokio::fs::rename(&temp, &output).await.map_err(AppError::internal)?;
+                let outdated = self.outdated_thumbnail_path(original.library, &sha256, edge);
+                if outdated != output {
+                    let _ = tokio::fs::remove_file(&outdated).await;
+                }
                 if inner.renders_since_check.fetch_add(1, Ordering::Relaxed) + 1 >= RENDERS_PER_CHECK {
                     self.check_cache_budget();
                 }

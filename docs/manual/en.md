@@ -805,8 +805,8 @@ finds, run `imgstow-desktop --self-test report.json`.
 The viewer shows **No preview** for a file it cannot show, and the editor says
 why. A single file without a preview may be damaged or in a format your libvips
 cannot read. HEIC needs libvips built with libheif and an HEVC decoder. RAW
-files are cataloged, but decoding them is not verified. See the
-[support matrix](../formats/support-matrix.md).
+files need libvips 8.19 with LibRaw; older versions show only some of them. See
+the [support matrix](../formats/support-matrix.md).
 
 ### A video does not play
 
@@ -875,7 +875,7 @@ problem names the file and the reason.
 - Checking and restoring a backup are commands in a terminal; there is no button for it in the app.
 
 **Media**
-- RAW formats are cataloged; decoding is not verified for any camera.
+- RAW: one camera per format is tested, see the [support matrix](../formats/support-matrix.md). In the viewer a RAW photo can look darker or flatter than the picture on the camera. The server image shows no ORF files and only small pictures of some NEF files.
 - HEIC depends on how your libvips was built. The tools that come with the Windows and macOS apps show neither HEIC photos nor HEVC videos, the usual formats of iPhones; [desktop.md](../operations/desktop.md) says how to add them.
 - Animated GIFs show their first frame.
 - Motion Photos in HEIF and Samsung's trailer format show as still photos.

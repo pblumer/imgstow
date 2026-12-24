@@ -119,7 +119,7 @@ previews.
 | Thumbnails and previews of JPEG, PNG, WebP, TIFF, AVIF, GIF | libvips | ✓ | ✓ | ✓ | ✓ |
 | HEIC/HEIF | libvips with libheif and an HEVC decoder (libde265) | Depends on the distribution's libvips | Only with a libvips of your own that has an HEVC decoder | Only with Homebrew's libvips | Depends on Debian's libvips |
 | Photo editing and photo export | libvips | ✓ | ✓ | ✓ | ✓ |
-| Camera RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) | libvips with LibRaw | Cataloged; decoding unverified | Cataloged; decoding unverified | Cataloged; decoding unverified | Cataloged; decoding unverified |
+| Camera RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) | libvips 8.19 with LibRaw | Arch: one camera per format tested; Debian 13: like the server image; Ubuntu 24.04: not tested | One camera per format tested | One camera per format tested | Most formats; no picture for ORF, a small one for some NEF |
 | Video metadata, poster frames | FFmpeg (`ffprobe`, `ffmpeg`) | ✓ | ✓ | ✓ | ✓ |
 | Video playback from the original | Browser or system WebView | WebKitGTK; converted preview when it fails | WebView2 | WKWebView | The visitor's browser |
 | Converted previews (for videos the browser cannot play) | FFmpeg with `libvpx-vp9` and `libopus` | ✓ when the distribution's FFmpeg has them | ✓ | ✓ | ✓ |

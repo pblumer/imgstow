@@ -308,7 +308,9 @@ async fn mark_missing(app: &App, root: &StorageRoot, job: JobId) -> Result<u64, 
 /// 1: file modification times are kept in the local time zone instead of UTC.
 /// 2: title, description, creator, copyright, keywords and rating from XMP,
 ///    IPTC-IIM and XMP sidecars (ADR 0021).
-pub const METADATA_VERSION: u32 = 2;
+/// 3: capture time, camera, lens and position of every RAW format; before,
+///    only DNG had them and the others their file time (ADR 0076).
+pub const METADATA_VERSION: u32 = 3;
 
 async fn process_file(
     app: &App,

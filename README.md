@@ -94,7 +94,7 @@ All of them use the same Rust core, the same HTTP API and the same Svelte interf
 | Node.js | ≥ 22.12 | the web UI |
 | libvips CLI (`vipsthumbnail`, `vipsheader`) with HEIF support | 8.19 | photo metadata and thumbnails |
 | FFmpeg (`ffmpeg`, `ffprobe`) | 9.1 | video metadata and posters |
-| LibRaw | 0.22 | RAW via libvips (unverified) |
+| LibRaw | 0.22 | RAW via libvips (one camera per format tested) |
 | WebKitGTK 4.1 (Linux only) | 2.54 | the desktop app |
 
 On Arch Linux:

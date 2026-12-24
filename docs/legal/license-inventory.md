@@ -81,9 +81,10 @@ Versions verified locally on Arch Linux (2026-12-17):
 | Tool | Version | License of the Arch package | Used for | Notes |
 | --- | --- | --- | --- | --- |
 | libvips (`vipsthumbnail`, `vipsheader`) | 8.19.0 | LGPL-2.1-or-later | thumbnails, dimensions, RAW via `dcrawload` | its loaders pull in further libraries (libjpeg-turbo, libpng, libwebp, libtiff, librsvg, poppler, ImageMagick module …) with their own licenses; a distributed build should enable only needed loaders |
-| LibRaw | 0.22.3 | LGPL-2.1-only **or** CDDL-1.0 | RAW decoding inside libvips | RAW support not verified yet |
+| LibRaw | 0.22.3 | LGPL-2.1-only **or** CDDL-1.0 | RAW decoding inside libvips | one camera per format tested (ADR 0076) |
 | libheif | 1.23.7 | LGPL-3.0-or-later | HEIC/AVIF decoding inside libvips | the Arch build links x265 and x264 (GPL-2.0) for encoding and libde265 (LGPL-3.0); a distributed decode-only build must avoid the GPL encoders |
 | FFmpeg (`ffmpeg`, `ffprobe`) | 9.1 | **GPL-3.0** (Arch build: `--enable-gpl --enable-version3`, x264, x265) | video metadata and posters | a distributed build must be configured LGPL-only (no `--enable-gpl`, no `--enable-nonfree`), with source offer and build configuration |
+| RAW samples (`scripts/fetch-raw-samples.sh`) | fixed commit of `imazen/codec-corpus`, from raw.pixls.us | CC0-1.0 | tests with real camera files | not distributed, not in the repository |
 | exiftool | 13.68 | Artistic-1.0-Perl OR GPL-3.0-or-later | not used by imgstow code; optional for inspecting fixtures | not distributed |
 | Python + Pillow | system | PSF / MIT-CMU (HPND) | generating test fixtures (dev only) | not distributed |
 

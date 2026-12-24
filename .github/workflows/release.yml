@@ -251,6 +251,20 @@ jobs:
           if (-not (Test-Path "$env:ProgramFiles\imgstow\tools\vipsthumbnail.exe")) { Write-Output "tools are not beside the program"; exit 1 }
           $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
           if ($p.ExitCode -ne 0) { exit 1 }
+      # A real file per camera RAW format with the tools of this package (ADR 0076).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/raw-samples
+          key: raw-samples-${{ hashFiles('scripts/fetch-raw-samples.sh') }}
+          enableCrossOsArchive: true
+      - name: Real RAW files with the package's media tools
+        shell: bash
+        run: |
+          scripts/fetch-raw-samples.sh target/raw-samples
+          export IMGSTOW_RAW_SAMPLES="$PWD/target/raw-samples"
+          export PATH="$PWD/target/tools:$PATH"
+          cargo test --locked -p imgstow-metadata --test raw real_cameras -- --nocapture
+          cargo test --locked -p imgstow-media --test render real_raw -- --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: msi-x86_64
@@ -317,6 +331,20 @@ jobs:
           for file in "$app/Contents/Resources/tools"/*; do codesign --verify --strict "$file"; done
           packaging/smoke-desktop.sh "$exe" "$VERSION" tools
           hdiutil detach /tmp/imgstow-dmg
+      # A real file per camera RAW format with the tools of this package (ADR 0076).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/raw-samples
+          key: raw-samples-${{ hashFiles('scripts/fetch-raw-samples.sh') }}
+          enableCrossOsArchive: true
+      - name: Real RAW files with the package's media tools
+        shell: bash
+        run: |
+          scripts/fetch-raw-samples.sh target/raw-samples
+          export IMGSTOW_RAW_SAMPLES="$PWD/target/raw-samples"
+          export PATH="$PWD/target/tools:$PATH"
+          cargo test --locked -p imgstow-metadata --test raw real_cameras -- --nocapture
+          cargo test --locked -p imgstow-media --test render real_raw -- --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dmg-universal

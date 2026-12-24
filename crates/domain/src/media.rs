@@ -142,7 +142,7 @@ impl MediaFormat {
     /// Formats that carry EXIF in a container the metadata reader understands.
     pub fn may_contain_exif(self) -> bool {
         use MediaFormat::*;
-        matches!(self, Jpeg | Png | Webp | Tiff | Heif | Avif | Dng)
+        self.kind() == MediaKind::Raw || matches!(self, Jpeg | Png | Webp | Tiff | Heif | Avif)
     }
 }
 

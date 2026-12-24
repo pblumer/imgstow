@@ -19,6 +19,7 @@ pub mod limits;
 pub mod motion;
 pub mod probe;
 pub mod process;
+mod raw;
 pub mod sidecar;
 
 use async_trait::async_trait;

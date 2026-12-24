@@ -1973,7 +1973,7 @@ pub async fn preview(
 
 /// Serves a cached JPEG derivative with a content-derived validator.
 pub(crate) async fn serve_derivative(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResult<Response> {
-    // The cache file name is "<sha256>-<edge>.jpg": a content-derived validator.
+    // The cache file name is "<sha256>-<edge>-c2.jpg": a content-derived validator.
     let etag = path
         .file_stem()
         .and_then(|s| s.to_str())
