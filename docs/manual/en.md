@@ -1,4 +1,4 @@
-# imgstow user manual (0.1.0-beta.4)
+# imgstow user manual (0.1.0-beta.5)
 
 This manual is for people who use imgstow: in the desktop app, or in a browser
 connected to an imgstow server. It describes what the beta does today.
@@ -47,7 +47,7 @@ imgstow comes in three forms that share the same interface:
 - **The cloud profile**, one server for many households. In this beta it runs only as a local test environment.
 
 Things to know before you start:
-- **This is a beta.** Version 0.1.0-beta.4 is a public test version. On Windows and macOS it is an early beta: the installers are not signed.
+- **This is a beta.** Version 0.1.0-beta.5 is a public test version. On Windows and macOS it is an early beta: the installers are not signed.
 - **Your originals are never changed.** imgstow only reads the files in folders you add. Ratings, tags, albums and edits live in imgstow's catalog. The only files imgstow writes are the copies it makes into folders it manages for you, the XMP sidecars next to those copies, and the exports and backups you ask for.
 - **Back up.** Keep a backup of your originals and of the catalog, see [Backup](#backup).
 
