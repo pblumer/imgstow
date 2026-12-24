@@ -82,6 +82,7 @@ corrections are fine.
 | [0073](0073-media-tools-for-windows.md) | Media tools in the Windows installer | Accepted |
 | [0074](0074-media-tools-for-macos.md) | Media tools in the macOS app | Accepted |
 | [0075](0075-network-volumes-on-macos-and-windows.md) | Recognising network volumes on macOS and Windows | Accepted |
+| [0076](0076-camera-raw-metadata-and-colours.md) | Camera RAW: metadata and colours | Accepted |
 
 Template:
 

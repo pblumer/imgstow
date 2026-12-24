@@ -849,8 +849,8 @@ aus.
 Der Betrachter zeigt **Keine Vorschau** für eine Datei, die er nicht anzeigen
 kann, und der Editor sagt, warum. Eine einzelne Datei ohne Vorschau ist vielleicht beschädigt oder in einem
 Format, das dein libvips nicht lesen kann. HEIC braucht ein libvips mit libheif
-und einen HEVC-Decoder. RAW-Dateien werden katalogisiert, ihre Dekodierung ist
-aber nicht geprüft. Siehe die
+und einen HEVC-Decoder. RAW-Dateien brauchen libvips 8.19 mit
+LibRaw; ältere Versionen zeigen nur einen Teil davon. Siehe die
 [Unterstützungsmatrix](../formats/support-matrix.md).
 
 ### Ein Video lässt sich nicht abspielen
@@ -926,7 +926,7 @@ Wähle **Probleme anzeigen** in der Statusleiste oder öffne den
 - Eine Sicherung prüfen und wiederherstellen geht nur mit Befehlen im Terminal; in der App gibt es dafür keine Schaltfläche.
 
 **Medien**
-- RAW-Formate werden katalogisiert; die Dekodierung ist für keine Kamera geprüft.
+- RAW: Pro Format ist eine Kamera geprüft, siehe die [Unterstützungsmatrix](../formats/support-matrix.md). Im Betrachter kann ein RAW-Foto dunkler oder flauer aussehen als das Bild auf der Kamera. Das Server-Image zeigt keine ORF-Dateien und von manchen NEF-Dateien nur kleine Bilder.
 - HEIC hängt davon ab, wie dein libvips gebaut wurde. Die Werkzeuge, die unter Windows und macOS mitkommen, zeigen weder HEIC-Fotos noch HEVC-Videos, die üblichen Formate von iPhones; [desktop.md](../operations/desktop.md) beschreibt, wie du sie ergänzt.
 - Animierte GIFs zeigen ihr erstes Bild.
 - Motion Photos in HEIF und im Trailer-Format von Samsung erscheinen als Standbilder.

@@ -728,7 +728,7 @@ Order:
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | MED-01.1 | Photos: JPEG, PNG, WebP, TIFF, HEIC/HEIF, AVIF, GIF; unknown formats cataloged with a notice | M0–M2 | format matrix | Done: JPEG, PNG, WebP, TIFF (8/16 bit), HEIC, AVIF, GIF (first frame) verified with fixtures (`docs/formats/support-matrix.md`); unsupported files → placeholder |
-| MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | In Progress: code path via libvips/LibRaw; **unverified** (no licensed sample), listed as such in the support matrix |
+| MED-01.2 | RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2) with a tested support matrix | M2 | decode tests per camera | Verified for one camera per format (ADR 0076): metadata, thumbnails, previews; limits of older libvips versions in the support matrix |
 | MED-01.3 | Video containers/codecs, missing decoders reported, Live/Motion Photo pairs | M0–M3 | | Verified: MP4, MOV, WebM, MKV, AVI with H.264, HEVC, VP9, MJPEG verified; missing decoders named (ADR 0042); Live Photo pairs and Motion Photos (JPEG, Motion Photo 1.0 and MicroVideo) grouped and played (ADR 0045) |
 | EDIT-01 | Non-destructive editor (geometry, light, colour, details, histogram, presets, preview/export consistency, export) | M2 | golden tests, original hash | Done (M2 gate met, see m2-exit-report.md; ADR 0033–0037) |
 | VID-01.1 | Video playback with compatible previews | M3 | | Verified: originals played when browsers support container and codecs, converted WebM/VP9 previews otherwise or when the browser fails (ADR 0042) |

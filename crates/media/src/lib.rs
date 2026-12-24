@@ -9,8 +9,7 @@
 //!   applies the EXIF orientation exactly once and strips metadata.
 //! * RAW: `vipsthumbnail` through libvips' LibRaw-based `dcrawload`, where the
 //!   installed libvips provides it. This is a decode for previews, not a RAW
-//!   development; supported cameras are not verified yet (no licensed RAW
-//!   samples in the repository).
+//!   development; one camera per format is tested (ADR 0076).
 //! * Video: one representative frame chosen by FFmpeg's `thumbnail` filter
 //!   from the first frames, with the display rotation applied.
 
@@ -165,6 +164,10 @@ impl MediaRenderer {
             "--size".into(),
             // ">" = only shrink; never upscale small originals.
             format!("{max_edge}x{max_edge}>").into(),
+            // `strip` drops the colour profile, so the colours are converted
+            // first: photos of phones are often Display P3, and libvips
+            // decodes RAW to linear Rec. 2020 (ADR 0076).
+            "--export-profile=srgb".into(),
             "-o".into(),
             target,
         ];

@@ -827,3 +827,30 @@ async fn a_scan_resumed_at_once_can_still_be_stopped() {
         assert_eq!(stopped.status, JobStatus::Cancelled, "round {round}: {stopped:?}");
     }
 }
+
+/// Thumbnails from before the conversion to sRGB have wrong colours (ADR 0076).
+#[tokio::test]
+async fn outdated_thumbnails_are_rendered_again_or_kept_while_the_original_is_away() {
+    let env = env(&["a.jpg"]).await;
+    scan(&env).await;
+    let page = env
+        .app
+        .list_assets(env.library, TimelineFilter::default(), PageStart::Beginning, 10)
+        .await
+        .unwrap();
+    let asset = page.items[0].id;
+    let current = env.app.thumbnail(asset, false).await.unwrap();
+    let name = current.file_name().unwrap().to_str().unwrap();
+    let outdated = current.with_file_name(name.replace("-c2.jpg", ".jpg"));
+    assert_ne!(current, outdated);
+
+    fs::remove_file(&current).unwrap();
+    fs::write(&outdated, b"too dark").unwrap();
+    assert_eq!(env.app.thumbnail(asset, false).await.unwrap(), current);
+    assert!(!outdated.exists(), "replaced");
+
+    fs::remove_file(&current).unwrap();
+    fs::write(&outdated, b"too dark").unwrap();
+    fs::remove_dir_all(env.media()).unwrap();
+    assert_eq!(env.app.thumbnail(asset, false).await.unwrap(), outdated);
+}

@@ -95,6 +95,19 @@ jobs:
           IMGSTOW_REQUIRE_MEDIA_TOOLS: "1"
           IMGSTOW_TEST_POSTGRES: postgres://postgres@postgres:5432/postgres
           IMGSTOW_REQUIRE_POSTGRES: "1"
+      # A real file per camera RAW format, not in the repository (ADR 0076).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/raw-samples
+          key: raw-samples-${{ hashFiles('scripts/fetch-raw-samples.sh') }}
+          enableCrossOsArchive: true
+      - name: Real RAW files
+        shell: bash
+        run: |
+          scripts/fetch-raw-samples.sh target/raw-samples
+          export IMGSTOW_RAW_SAMPLES="$PWD/target/raw-samples"
+          cargo test --locked -p imgstow-metadata --test raw real_cameras -- --nocapture
+          cargo test --locked -p imgstow-media --test render real_raw -- --nocapture
       - name: API and integration tests on PostgreSQL (ADR 0063)
         run: cargo test --locked -p imgstow-api -p imgstow-integration-tests
         env:

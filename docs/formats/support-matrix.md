@@ -27,9 +27,24 @@ WebP (ADR 0035), whatever the source format.
 
 ## Camera RAW
 
-| Format | Extensions | Status |
-| --- | --- | --- |
-| DNG, Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Olympus ORF, Panasonic RW2 | dng, cr2, cr3, nef, arw, raf, orf, rw2 | **Unverified.** The files are cataloged, and decoding goes through libvips with LibRaw where it is available. No support is claimed until licensed samples per camera family are tested. |
+One real file per format is tested (ADR 0076). The files are CC0 and not part of
+the repository; `scripts/fetch-raw-samples.sh` downloads them. Other cameras of
+the same format depend on LibRaw and are not tested.
+
+| Format | Extensions | Tested camera | Date, camera, lens, GPS | Thumbnail, preview with libvips 8.19 | with Debian's libvips 8.16 (server image) |
+| --- | --- | --- | --- | --- | --- |
+| Adobe/Apple DNG | dng | iPhone 12 Pro | yes | Verified | yes |
+| Canon CR2 | cr2 | EOS 350D | yes | Verified | yes |
+| Canon CR3 | cr3 | EOS R (C-RAW) | yes | Verified | yes |
+| Nikon NEF | nef | D40 | yes | Verified | only 160 × 120 pixels |
+| Sony ARW | arw | NEX-3 | yes | Verified | yes |
+| Fujifilm RAF | raf | X-T1 (X-Trans) | yes | Verified, about 5 s per picture | yes |
+| Olympus ORF | orf | C-5050Z | yes | Verified | no picture |
+| Panasonic RW2 | rw2 | DMC-GF1 | yes | Verified | yes |
+
+"Verified" means checked on every CI run (Arch Linux) and, with the media tools of
+the Windows installer and the macOS app, for every release. The Debian column was
+checked once by hand. XMP inside RAW files is not read; sidecars are.
 
 ## Videos
 

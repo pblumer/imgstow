@@ -1,8 +1,9 @@
 //! EXIF extraction with kamadak-exif (pure Rust, no native code).
 
-use exif::{Exif, In, Tag, Value};
+use crate::raw;
+use exif::{Context, Exif, In, Tag, Value};
 use imgstow_domain::{CaptureTime, CaptureTimeSource};
-use std::io::BufReader;
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 /// Values taken from EXIF. Everything is optional; invalid values are dropped
@@ -22,37 +23,142 @@ pub struct ExifData {
 
 const MAX_TEXT_CHARS: usize = 120;
 
-/// Reads EXIF from a JPEG, TIFF-based RAW, HEIF/AVIF, PNG or WebP file.
+/// Reads EXIF from a JPEG, HEIF/AVIF, PNG, WebP, TIFF or camera RAW file.
 /// Returns `Ok(None)` when the file has no EXIF block.
 pub fn read_file(path: &Path) -> std::io::Result<Option<ExifData>> {
     let file = std::fs::File::open(path)?;
     read_from(&mut BufReader::new(file))
 }
 
-/// Reads EXIF from a container (any of the formats of [`read_file`]).
-pub fn read_from<R: std::io::BufRead + std::io::Seek>(mut reader: R) -> std::io::Result<Option<ExifData>> {
-    let parsed = exif::Reader::new()
-        .continue_on_error(true)
-        .read_from_container(&mut reader);
-    let mut partial_errors = Vec::new();
-    let exif = match parsed {
-        Ok(exif) => exif,
-        Err(exif::Error::NotFound(_)) => return Ok(None),
-        Err(exif::Error::Io(e)) => return Err(e),
-        Err(e @ exif::Error::PartialResult(_)) => match e.distill_partial_result(|errs| {
-            partial_errors.extend(errs.iter().map(|e| e.to_string()));
-        }) {
-            Ok(exif) => exif,
-            Err(e) => return Ok(Some(failed(e))),
-        },
-        Err(e) => return Ok(Some(failed(e))),
-    };
-    let mut data = extract(&exif);
-    if !partial_errors.is_empty() {
-        data.warnings
-            .push(format!("EXIF is partly damaged: {}", partial_errors.join("; ")));
+/// Reads EXIF from a container (any of the formats of [`read_file`]). The
+/// content decides, not the file name.
+pub fn read_from<R: BufRead + Seek>(mut reader: R) -> std::io::Result<Option<ExifData>> {
+    match raw::locate(&mut reader)? {
+        Some(raw::Block::Tiff { own_magic }) => read_tiff(&mut reader, own_magic),
+        Some(raw::Block::Jpeg(bytes)) => Ok(parse(|r| r.read_from_container(&mut Cursor::new(bytes)))?.map(finish)),
+        Some(raw::Block::Canon { main, exif, gps }) => {
+            // Three TIFF blocks; each holds its tags in its first directory.
+            let mut errors = Vec::new();
+            let mut read = |bytes: Option<Vec<u8>>| -> std::io::Result<Option<Exif>> {
+                let Some(parsed) = bytes.map(|b| parse(|r| r.read_raw(b))).transpose()?.flatten() else {
+                    return Ok(None);
+                };
+                match parsed {
+                    Ok((exif, e)) => {
+                        errors.extend(e);
+                        Ok(Some(exif))
+                    }
+                    Err(e) => {
+                        errors.push(e.to_string());
+                        Ok(None)
+                    }
+                }
+            };
+            let blocks = Blocks {
+                main: read(main)?,
+                exif: read(exif)?,
+                gps: read(gps)?,
+                split: true,
+            };
+            Ok(Some(with_errors(extract(&blocks), &errors)))
+        }
+        None => {
+            reader.rewind()?;
+            Ok(parse(|r| r.read_from_container(&mut reader))?.map(finish))
+        }
     }
-    Ok(Some(data))
+}
+
+/// How much of a TIFF-based file is read at first. Cameras write the tags in
+/// front of the pixels, which need not be read for them.
+const TIFF_HEAD_BYTES: u64 = 4 * 1024 * 1024;
+/// Most that is read when the tags lie further back.
+const TIFF_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// TIFF and RAW formats built on it. `own_magic`: the format
+/// has another magic number than TIFF's 42 (Olympus, Panasonic).
+fn read_tiff<R: BufRead + Seek>(reader: &mut R, own_magic: bool) -> std::io::Result<Option<ExifData>> {
+    let mut read = |limit: u64| -> std::io::Result<(bool, Vec<u8>)> {
+        reader.rewind()?;
+        let mut bytes = Vec::new();
+        reader.by_ref().take(limit).read_to_end(&mut bytes)?;
+        if own_magic {
+            raw::restore_tiff_magic(&mut bytes);
+        }
+        Ok((bytes.len() as u64 == limit, bytes))
+    };
+    let (cut, head) = read(TIFF_HEAD_BYTES)?;
+    let parsed = parse(|r| r.read_raw(head))?;
+    if !cut || matches!(&parsed, Some(Ok((_, errors))) if errors.is_empty()) {
+        return Ok(parsed.map(finish));
+    }
+    let (_, whole) = read(TIFF_MAX_BYTES)?;
+    Ok(parse(|r| r.read_raw(whole))?.map(finish))
+}
+
+type Parsed = Result<(Exif, Vec<String>), exif::Error>;
+
+/// Runs the parser; `None` without an EXIF block, non-fatal errors as text.
+fn parse(run: impl FnOnce(&exif::Reader) -> Result<Exif, exif::Error>) -> std::io::Result<Option<Parsed>> {
+    let mut reader = exif::Reader::new();
+    reader.continue_on_error(true);
+    let mut errors = Vec::new();
+    match run(&reader) {
+        Ok(exif) => Ok(Some(Ok((exif, errors)))),
+        Err(exif::Error::NotFound(_)) => Ok(None),
+        Err(exif::Error::Io(e)) => Err(e),
+        Err(e @ exif::Error::PartialResult(_)) => {
+            let distilled = e.distill_partial_result(|errs| errors.extend(errs.iter().map(|e| e.to_string())));
+            Ok(Some(distilled.map(|exif| (exif, errors))))
+        }
+        Err(e) => Ok(Some(Err(e))),
+    }
+}
+
+fn finish(parsed: Parsed) -> ExifData {
+    match parsed {
+        Ok((exif, errors)) => with_errors(
+            extract(&Blocks {
+                main: Some(exif),
+                exif: None,
+                gps: None,
+                split: false,
+            }),
+            &errors,
+        ),
+        Err(e) => failed(e),
+    }
+}
+
+fn with_errors(mut data: ExifData, errors: &[String]) -> ExifData {
+    if !errors.is_empty() {
+        data.warnings
+            .push(format!("EXIF is partly damaged: {}", errors.join("; ")));
+    }
+    data
+}
+
+/// Where the tags are: all in one block, or split by kind (Canon CR3), where
+/// every block has them in its first directory.
+struct Blocks {
+    main: Option<Exif>,
+    exif: Option<Exif>,
+    gps: Option<Exif>,
+    split: bool,
+}
+
+impl Blocks {
+    fn get(&self, tag: Tag) -> Option<&exif::Field> {
+        if !self.split {
+            return self.main.as_ref()?.get_field(tag, In::PRIMARY);
+        }
+        let block = match tag.context() {
+            Context::Exif => &self.exif,
+            Context::Gps => &self.gps,
+            _ => &self.main,
+        };
+        block.as_ref()?.get_field(Tag(Context::Tiff, tag.number()), In::PRIMARY)
+    }
 }
 
 fn failed(e: exif::Error) -> ExifData {
@@ -62,8 +168,8 @@ fn failed(e: exif::Error) -> ExifData {
     }
 }
 
-fn ascii(exif: &Exif, tag: Tag) -> Option<String> {
-    let field = exif.get_field(tag, In::PRIMARY)?;
+fn ascii(exif: &Blocks, tag: Tag) -> Option<String> {
+    let field = exif.get(tag)?;
     let Value::Ascii(values) = &field.value else {
         return None;
     };
@@ -74,12 +180,12 @@ fn ascii(exif: &Exif, tag: Tag) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
-fn uint(exif: &Exif, tag: Tag) -> Option<u32> {
-    exif.get_field(tag, In::PRIMARY)?.value.get_uint(0)
+fn uint(exif: &Blocks, tag: Tag) -> Option<u32> {
+    exif.get(tag)?.value.get_uint(0)
 }
 
-fn degrees(exif: &Exif, value: Tag, reference: Tag, negative: &str) -> Option<f64> {
-    let field = exif.get_field(value, In::PRIMARY)?;
+fn degrees(exif: &Blocks, value: Tag, reference: Tag, negative: &str) -> Option<f64> {
+    let field = exif.get(value)?;
     let Value::Rational(parts) = &field.value else {
         return None;
     };
@@ -94,7 +200,7 @@ fn degrees(exif: &Exif, value: Tag, reference: Tag, negative: &str) -> Option<f6
     Some(sign * deg)
 }
 
-fn extract(exif: &Exif) -> ExifData {
+fn extract(exif: &Blocks) -> ExifData {
     let mut data = ExifData::default();
 
     let original = ascii(exif, Tag::DateTimeOriginal);
