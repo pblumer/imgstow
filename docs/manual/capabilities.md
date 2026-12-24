@@ -1,4 +1,4 @@
-# Capability matrix (0.1.0-beta.4)
+# Capability matrix (0.1.0-beta.5)
 
 This page lists what imgstow offers in each operating model and on each
 platform. How to use each capability is in the [user manual](en.md). File

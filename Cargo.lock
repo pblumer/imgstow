@@ -2394,7 +2394,7 @@ checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "imgstow-api"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-application"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2450,7 +2450,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-catalog"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "dunce",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-desktop"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "anyhow",
  "imgstow-api",
@@ -2490,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-domain"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "proptest",
  "serde",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-integration-tests"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "imgstow-application",
@@ -2525,7 +2525,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-media"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "imgstow-application",
@@ -2540,7 +2540,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-metadata"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "imagesize",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-server"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "anyhow",
  "axum",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-storage"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "dunce",
@@ -2619,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-storage-s3"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "async-trait",
  "aws-sdk-s3",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "imgstow-takeout"
-version = "0.1.0-beta.4"
+version = "0.1.0-beta.5"
 dependencies = [
  "flate2",
  "hex",

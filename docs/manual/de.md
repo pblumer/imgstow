@@ -1,4 +1,4 @@
-# Benutzerhandbuch imgstow (0.1.0-beta.4)
+# Benutzerhandbuch imgstow (0.1.0-beta.5)
 
 Dieses Handbuch richtet sich an alle, die imgstow nutzen: in der Desktop-App
 oder im Browser, verbunden mit einem imgstow-Server. Es beschreibt, was die
@@ -49,7 +49,7 @@ imgstow gibt es in drei Formen mit derselben Oberfläche:
 - **Das Cloud-Profil**, ein Server für viele Haushalte. In dieser Beta läuft es nur als lokale Testumgebung.
 
 Was du vor dem Start wissen solltest:
-- **Das ist eine Beta.** Version 0.1.0-beta.4 ist eine öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert.
+- **Das ist eine Beta.** Version 0.1.0-beta.5 ist eine öffentliche Testversion. Unter Windows und macOS ist sie eine frühe Beta: Die Installationsprogramme sind nicht signiert.
 - **Deine Originale werden nie verändert.** imgstow liest die Dateien in hinzugefügten Ordnern nur. Bewertungen, Schlagwörter, Alben und Bearbeitungen liegen im Katalog von imgstow. imgstow schreibt nur diese Dateien: die Kopien in Ordner, die es für dich verwaltet, die XMP-Sidecars neben diesen Kopien sowie die Exporte und Sicherungen, die du anforderst.
 - **Mach Sicherungen.** Sichere deine Originale und den Katalog, siehe [Sicherung](#sicherung).
 
