@@ -212,8 +212,9 @@ jobs:
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast
-      # A share of this machine behind a drive letter (ADR 0075).
-      - name: Catalog on a mapped network drive is refused
+      # A share of this machine behind a drive letter: no catalog there (ADR
+      # 0075), and its free space is known (ADR 0027).
+      - name: Mapped network drive
         shell: pwsh
         run: |
           $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\share"
@@ -221,11 +222,30 @@ jobs:
           net use N: \\localhost\imgstow
           if ($LASTEXITCODE) { exit 1 }
           $env:IMGSTOW_TEST_NETWORK_DIR = 'N:\'
-          cargo test --locked -p imgstow-catalog --test catalog network_share -- --nocapture
+          cargo test --locked -p imgstow-catalog -p imgstow-storage --test catalog --test filesystem network_share -- --nocapture
           $result = $LASTEXITCODE
           net use N: /delete /yes
           Remove-SmbShare -Name imgstow -Force
           exit $result
+      # A virtual disk of 64 MB: too small for the reserve (ADR 0027).
+      - name: Import and export to a nearly full volume are refused
+        shell: pwsh
+        run: |
+          $disk = "$env:RUNNER_TEMP\small.vhd"
+          @"
+          create vdisk file="$disk" maximum=64
+          select vdisk file="$disk"
+          attach vdisk
+          create partition primary
+          format fs=ntfs quick label=small
+          assign letter=S
+          "@ | Set-Content -Encoding ascii "$env:RUNNER_TEMP\small.txt"
+          diskpart /s "$env:RUNNER_TEMP\small.txt"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Volume S
+          $env:IMGSTOW_TEST_SMALL_VOLUME = 'S:\'
+          cargo test --locked -p imgstow-integration-tests --test import nearly_full -- --nocapture
+          exit $LASTEXITCODE
       # MP4 export with the encoder of Windows, as an FFmpeg without x264 does
       # it (ADR 0072). After the tests, so that they still run without tools.
       - name: MP4 export with Media Foundation
@@ -254,8 +274,8 @@ jobs:
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked --no-fail-fast
-      # An NFS export of this machine, mounted over loopback (ADR 0075).
-      - name: Catalog on a network volume is refused
+      # The same with an NFS export of this machine, mounted over loopback.
+      - name: Network volume
         run: |
           # nfsd exports only the real path on the data volume.
           export_dir=/System/Volumes/Data/private/tmp/imgstow-export
@@ -269,7 +289,7 @@ jobs:
           sudo mount -t nfs -o resvport,nolocks,vers=3 "localhost:$export_dir" "$mount_dir"
           mount | grep "$mount_dir"
           IMGSTOW_TEST_NETWORK_DIR="$mount_dir" \
-            cargo test --locked -p imgstow-catalog --test catalog network_share -- --nocapture
+            cargo test --locked -p imgstow-catalog -p imgstow-storage --test catalog --test filesystem network_share -- --nocapture
           sudo umount "$mount_dir"
 
   macos-intel:

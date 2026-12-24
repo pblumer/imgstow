@@ -420,16 +420,28 @@ async fn a_managed_folder_knows_its_identity() {
     );
 }
 
+/// `IMGSTOW_TEST_NETWORK_DIR` names a writable folder on a mounted network
+/// share (CI on macOS and Windows).
+#[tokio::test]
+async fn a_network_share_tells_its_free_space() {
+    let Some(share) = std::env::var_os("IMGSTOW_TEST_NETWORK_DIR") else {
+        eprintln!("skipped: IMGSTOW_TEST_NETWORK_DIR is not set");
+        return;
+    };
+    // As given (a drive letter on Windows) and as folders are registered (UNC).
+    let share = Path::new(&share);
+    for dir in [share.to_path_buf(), dunce::canonicalize(share).unwrap()] {
+        let free = FilesystemStorage::new().free_space(&dir).await.unwrap();
+        eprintln!("{}: {free:?} bytes free", dir.display());
+        assert!(free.unwrap() > 0);
+    }
+}
+
 #[tokio::test]
 async fn free_space_and_write_probe() {
     let storage = FilesystemStorage::new();
     let dir = tempfile::tempdir().unwrap();
-    let free = storage.free_space(dir.path()).await.unwrap();
-    if cfg!(unix) {
-        assert!(free.unwrap() > 0);
-    } else {
-        assert_eq!(free, None);
-    }
+    assert!(storage.free_space(dir.path()).await.unwrap().unwrap() > 0);
     storage.probe_writable(dir.path()).await.unwrap();
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "the probe is removed");
     assert!(storage.probe_writable(&dir.path().join("missing")).await.is_err());

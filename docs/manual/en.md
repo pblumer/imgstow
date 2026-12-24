@@ -872,7 +872,6 @@ problem names the file and the reason.
 
 **Installation and platforms**
 - Windows and macOS are an early beta. The installers are not signed or notarized, so Windows SmartScreen and macOS Gatekeeper warn.
-- On Windows imgstow does not check free disk space before imports and exports.
 - Checking and restoring a backup are commands in a terminal; there is no button for it in the app.
 
 **Media**

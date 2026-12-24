@@ -35,7 +35,8 @@ the work area with `create_dir_all`, so it would have done exactly that.
   for a full export one present copy of every exported medium, for a metadata export
   only the reserve. Otherwise the start is refused (`conflict`) with the needed and the
   free amount. Free space is read with `statvfs` (through `rustix`, safe code) on Linux
-  and macOS; Windows reports none yet and skips the check.
+  and macOS; Windows reports none yet and skips the check. *Update 2026-12-24: Windows
+  measures it too, see below.*
 - Running jobs still handle a full disk per file (the copy fails, the journal keeps the
   state, ADR 0016); the check before the start avoids most of these cases.
 
@@ -55,3 +56,13 @@ the work area with `create_dir_all`, so it would have done exactly that.
   as another managed folder is refused by the "folder must be empty" rule anyway.
 - Exports and imports report missing space and permissions before they start.
 - Windows has no free-space check until a safe platform binding is chosen.
+
+## Update 2026-12-24: free space on Windows
+
+- The owner approved the crate `fs4` (MIT OR Apache-2.0). It is compiled on Windows only
+  and brings no further package; its call counts the user's quota. `sysinfo` does far more
+  than needed, and an own FFI module would end `unsafe_code = "forbid"`.
+- A volume that does not report its free space, as some network drives may, does not block
+  writing: the check is skipped with a warning in the log.
+- CI starts an import and an export on a virtual disk of 64 MB on Windows; both must be
+  refused with nothing written. It also reads the free space of a mapped network drive.

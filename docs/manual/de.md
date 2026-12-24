@@ -923,7 +923,6 @@ Wähle **Probleme anzeigen** in der Statusleiste oder öffne den
 
 **Installation und Plattformen**
 - Windows und macOS sind eine frühe Beta. Die Installationsprogramme sind weder signiert noch notarisiert, deshalb warnen Windows SmartScreen und macOS Gatekeeper.
-- Unter Windows prüft imgstow vor Importen und Exporten nicht den freien Speicherplatz.
 - Eine Sicherung prüfen und wiederherstellen geht nur mit Befehlen im Terminal; in der App gibt es dafür keine Schaltfläche.
 
 **Medien**

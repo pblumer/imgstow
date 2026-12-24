@@ -911,3 +911,49 @@ async fn uploaded_files_are_imported_like_any_source() {
     assert_eq!(env.app.clean_uploads(now + time::Duration::hours(25)).await.unwrap(), 1);
     assert!(env.app.get_upload(abandoned.id).await.is_err());
 }
+
+/// `IMGSTOW_TEST_SMALL_VOLUME` names the root of an empty volume smaller than
+/// the reserve of 256 MB (CI on Windows; on Linux a tmpfs in a user namespace).
+#[tokio::test]
+async fn nothing_is_started_on_a_volume_that_is_nearly_full() {
+    let Some(volume) = std::env::var_os("IMGSTOW_TEST_SMALL_VOLUME") else {
+        eprintln!("skipped: IMGSTOW_TEST_SMALL_VOLUME is not set");
+        return;
+    };
+    let volume = Path::new(&volume);
+    let mut env = env().await;
+    put(&env.source(), "IMG_1.jpg", b"one", 3);
+    let small = volume.join("Library");
+    env.managed = env
+        .app
+        .add_managed_folder(env.library, small.to_str().unwrap())
+        .await
+        .unwrap()
+        .id;
+    let import = plan(&env, ImportLayout::YearMonth).await;
+    let refused = env.app.start_import(import.id).await;
+    assert!(
+        matches!(&refused, Err(AppError::Conflict(m)) if m.contains("not enough free space")),
+        "{refused:?}"
+    );
+    eprintln!("{}", refused.unwrap_err());
+    assert!(snapshot(&small).is_empty(), "nothing was copied");
+    assert_eq!(
+        env.app.get_import(import.id).await.unwrap().status,
+        ImportStatus::Planned,
+        "it can be started once there is room"
+    );
+
+    let exports = volume.join("Exports");
+    fs::create_dir(&exports).unwrap();
+    let refused = env
+        .app
+        .start_export(env.library, exports.to_str().unwrap(), false, true)
+        .await;
+    assert!(
+        matches!(&refused, Err(AppError::Conflict(m)) if m.contains("not enough free space")),
+        "{refused:?}"
+    );
+    eprintln!("{}", refused.unwrap_err());
+    assert_eq!(fs::read_dir(&exports).unwrap().count(), 0, "no partial export is left");
+}
