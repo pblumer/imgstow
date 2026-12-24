@@ -133,7 +133,7 @@ Order chosen by risk and dependency:
 15. Managed storage: removing files from managed folders through the journal
     (LIB-03.6, DONE: ADR 0028; explicit option on removal, marker and size/time
     check, journal `file_deletions`), free space, permission and volume checks before writing (STO-01.2,
-    DONE: ADR 0027; identity marker, write probe, free space on Linux/macOS).
+    DONE: ADR 0027; identity marker, write probe, free space; on Windows since 2026-12-24).
 16. Integrity report with safe repair suggestions (OPS-01.3, DONE: ADR 0029;
     read-only job, findings with suggestions, Settings «Library check»).
 17. Browser upload and drag and drop into a managed folder (IMP-01, DONE: ADR 0030;
@@ -740,7 +740,7 @@ Order:
 | ID | Requirement | MS | Acceptance | Status |
 | --- | --- | --- | --- | --- |
 | STO-01.1 | File system: confined paths, RO/RW, safe names, temp path, fsync/atomic rename, copy+verify | M0–M1 | contract tests | In Progress: read-only confinement verified; write path M1 |
-| STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export (not on Windows yet), offline/swapped root detection |
+| STO-01.2 | Free space, permissions, volume ID, mount/offline status | M1 | | Implemented (ADR 0027): identity marker, write probe, free space before import/export, offline/swapped root detection |
 | STO-02 | S3 and compatible providers via AWS SDK for Rust | M4 | contract tests against local S3 | Implemented (read-only cataloging and managed S3 storage, ADR 0047, 0048; retry and fault tests; a real authorized bucket open) |
 | STO-03 | Four storage modes, migration, replication, offline cache | M4 | | In Progress (transfers ADR 0049; offline copies, storage filter, measured usage ADR 0050; backups open) |
 
@@ -831,4 +831,5 @@ Order:
 | 2026-12-17 | `imagesize` 0.15.0 (MIT; features jpeg, png, gif) | image dimensions in process instead of one `vipsheader` process per file |
 | 2026-12-18 | `quick-xml` 0.42.0 as direct dependency of `imgstow-metadata` (MIT; already in the tree via `plist`) | XMP packets and sidecars (ADR 0021) |
 | 2026-12-19 | `proptest` 1.12.0 (MIT OR Apache-2.0, default features off) as dev-dependency of domain, metadata and application | property tests of untrusted parsers (QA-06, ADR 0041); approved by the owner |
+| 2026-12-24 | `fs4` 1.1.1 (MIT OR Apache-2.0, default features off), Windows only, in the storage crate | free space of a volume (STO-01.2, ADR 0027); approved by the owner |
 | 2026-12-17 | GitHub Actions: checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, cargo-deny-action v2.1.5 (SHA-pinned) | CI (QA-02) |

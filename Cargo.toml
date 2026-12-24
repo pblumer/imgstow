@@ -97,6 +97,9 @@ tempfile = "3.27.0"
 # Free space (statvfs) and kind (statfs) of a volume without unsafe code; already in the tree through
 # tempfile, so no new package (ADR 0027).
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
+# Free space of a volume on Windows, whose API has no safe binding in the tree;
+# not compiled elsewhere (ADR 0027).
+fs4 = { version = "1.1.1", default-features = false }
 # Native change notifications for watched folders (inotify, FSEvents,
 # ReadDirectoryChangesW); CC0 (ADR 0031).
 notify = "9.0.1"

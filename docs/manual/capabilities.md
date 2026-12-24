@@ -139,6 +139,6 @@ report.json` lists the tools the desktop app found.
 | --- | --- | --- | --- |
 | Data folder of the desktop app | `~/.local/share/imgstow.desktop` | `%APPDATA%\imgstow.desktop` | `~/Library/Application Support/imgstow.desktop` |
 | Catalog on a network share refused | ✓ | ✓ | ✓ |
-| Free space checked before imports and exports | ✓ | — | ✓ |
+| Free space checked before imports and exports | ✓ | ✓ | ✓ |
 | Offline copies skip media already on the same disk | ✓ | — every pinned medium is copied | ✓ |
 | Installer warnings | — | SmartScreen (unsigned) | Gatekeeper (not notarized) |

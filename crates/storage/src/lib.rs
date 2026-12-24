@@ -199,11 +199,18 @@ fn free_bytes(dir: &Path) -> AppResult<Option<u64>> {
     Ok(Some(stat.f_bavail.saturating_mul(stat.f_frsize)))
 }
 
-/// Not measured yet: Windows needs a platform call that is not available
-/// without unsafe code or a new dependency (ADR 0027).
-#[cfg(not(unix))]
-fn free_bytes(_dir: &Path) -> AppResult<Option<u64>> {
-    Ok(None)
+/// Free bytes for this user (quotas count) on the volume of `dir`. Some network
+/// drives do not tell; that must not block writing to them, so it is unknown
+/// then and the check is skipped.
+#[cfg(windows)]
+fn free_bytes(dir: &Path) -> AppResult<Option<u64>> {
+    match fs4::available_space(dir) {
+        Ok(free) => Ok(Some(free)),
+        Err(e) => {
+            tracing::warn!(dir = %dir.display(), error = %e, "the volume does not report its free space");
+            Ok(None)
+        }
+    }
 }
 
 /// Flushes a folder's entries to disk (Unix; elsewhere the file system flushes
