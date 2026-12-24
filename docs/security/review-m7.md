@@ -75,7 +75,7 @@ None of these blocks the beta. Each is documented where it is decided.
 | Exports hold absolute paths and GPS positions; a full export holds every photo | T-26 |
 | Each account's own stars, the edit history and unedited variants are not exported | `export-v1.md` |
 | One cloud process serves many tenants: CPU and memory are not limited per tenant | T-47, T-49 |
-| macOS network mounts and mapped Windows drives are not recognised as such | T-18 |
+| macOS network mounts and mapped Windows drives are not recognised as such (after the beta: recognised, ADR 0075) | T-18 |
 
 ## Checked again in step 7
 

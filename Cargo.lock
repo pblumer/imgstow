@@ -2448,6 +2448,7 @@ dependencies = [
  "imgstow-application",
  "imgstow-domain",
  "rand",
+ "rustix",
  "serde",
  "serde_json",
  "sqlx",

@@ -197,7 +197,7 @@ What happens when the share is not reachable:
 
 Recommendations:
 - Set **Rescan automatically** for shares. Network file systems often do not report changes.
-- Keep the catalog itself on a local disk. On Linux imgstow refuses a data folder on a network share. On Windows (mapped drives) and macOS it cannot tell, so the choice is yours.
+- Keep the catalog itself on a local disk. imgstow refuses a data folder on a network share, because the catalog could be damaged there.
 - To view media while the share is away, keep them offline (see [Offline copies](#keep-media-offline)).
 
 ## S3 storage
@@ -873,7 +873,6 @@ problem names the file and the reason.
 **Installation and platforms**
 - Windows and macOS are an early beta. The installers are not signed or notarized, so Windows SmartScreen and macOS Gatekeeper warn.
 - On Windows imgstow does not check free disk space before imports and exports.
-- macOS network mounts and mapped Windows drives are not recognised as network storage. Keep the catalog on a local disk.
 - Checking and restoring a backup are commands in a terminal; there is no button for it in the app.
 
 **Media**

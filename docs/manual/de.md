@@ -207,7 +207,7 @@ Was passiert, wenn die Freigabe nicht erreichbar ist:
 
 Empfehlungen:
 - Stelle für Freigaben **Automatisch erneut scannen** ein. Netzwerkdateisysteme melden Änderungen oft nicht.
-- Leg den Katalog selbst auf eine lokale Festplatte. Unter Linux lehnt imgstow einen Datenordner auf einer Netzwerkfreigabe ab. Unter Windows (verbundene Laufwerke) und macOS kann es das nicht erkennen, die Wahl liegt also bei dir.
+- Leg den Katalog selbst auf eine lokale Festplatte. imgstow lehnt einen Datenordner auf einer Netzwerkfreigabe ab, weil der Katalog dort beschädigt werden könnte.
 - Um Medien anzusehen, während die Freigabe weg ist, halte sie offline verfügbar (siehe [Offline-Kopien](#medien-offline-verfügbar-halten)).
 
 ## S3-Speicher
@@ -924,7 +924,6 @@ Wähle **Probleme anzeigen** in der Statusleiste oder öffne den
 **Installation und Plattformen**
 - Windows und macOS sind eine frühe Beta. Die Installationsprogramme sind weder signiert noch notarisiert, deshalb warnen Windows SmartScreen und macOS Gatekeeper.
 - Unter Windows prüft imgstow vor Importen und Exporten nicht den freien Speicherplatz.
-- Netzlaufwerke unter macOS und verbundene Laufwerke unter Windows werden nicht als Netzwerkspeicher erkannt. Leg den Katalog auf eine lokale Festplatte.
 - Eine Sicherung prüfen und wiederherstellen geht nur mit Befehlen im Terminal; in der App gibt es dafür keine Schaltfläche.
 
 **Medien**

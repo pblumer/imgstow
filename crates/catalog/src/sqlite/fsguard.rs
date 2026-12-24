@@ -3,11 +3,13 @@
 //! SQLite relies on POSIX advisory locks and on write ordering guarantees that
 //! SMB/CIFS, NFS and FUSE network mounts do not reliably provide; a catalog on
 //! such a share can be corrupted by concurrent access or a dropped connection.
-//! The check is implemented for Linux by reading `/proc/self/mountinfo`. On
-//! Windows, UNC paths (`\\server\share`) are recognised; mapped drive letters
-//! and macOS mounts would need OS calls through FFI, which the workspace forbids
-//! (`unsafe_code = "forbid"`), so they are not detected yet (see the development
-//! program, CAT-07).
+//!
+//! - Linux: the type of the mount in `/proc/self/mountinfo`.
+//! - macOS: every volume that the system does not flag as local (`MNT_LOCAL`),
+//!   the same flag SQLite looks at. This includes macFUSE volumes.
+//! - Windows: UNC paths. The caller passes a canonical path, and Windows resolves
+//!   a mapped drive letter to its share (`\\?\UNC\server\share`), so mapped
+//!   drives are recognised without a call of their own.
 // The parser is platform independent and unit-tested everywhere, but only Linux calls it.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
@@ -35,6 +37,7 @@ const REMOTE_FS_TYPES: &[&str] = &[
 ];
 
 /// Returns the file system type when `dir` lies on a network file system.
+/// `dir` must be canonical.
 pub fn remote_fs_type(dir: &Path) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -46,7 +49,17 @@ pub fn remote_fs_type(dir: &Path) -> Option<String> {
     {
         is_unc(&dir.to_string_lossy()).then(|| "smb (UNC path)".to_owned())
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        /// `MNT_LOCAL` of `<sys/mount.h>`: the volume is stored on this machine.
+        const MNT_LOCAL: u32 = 0x1000;
+        let stat = rustix::fs::statfs(dir).ok()?;
+        (stat.f_flags & MNT_LOCAL == 0).then(|| {
+            let name = stat.f_fstypename.iter().take_while(|c| **c != 0);
+            name.map(|c| char::from(*c as u8)).collect()
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         let _ = dir;
         None
@@ -118,6 +131,14 @@ fn unescape_octal(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// Startup would be refused on every machine if this were wrong.
+    #[test]
+    fn a_local_folder_is_not_remote() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dunce::canonicalize(dir.path()).unwrap();
+        assert_eq!(remote_fs_type(&dir), None);
+    }
 
     #[test]
     fn unc_paths_are_recognised() {
